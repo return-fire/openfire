@@ -9,11 +9,17 @@ const SHALLOW_Y := -0.7
 const DEEP_Y := -1.5
 const WATER_Y := -0.28
 const SAND := Color8(183, 137, 92)
+## Ground under palms and bushes on grass (tiles 129–132): the plain grass tile's (88) average.
+const GRASS := Color8(118, 124, 51)
+## Every road sub-cell's colour: a straight road's average, so bends and junctions match the straights instead of
+## showing their own colour blocks.
+const ROAD_COLOR := Color8(144, 134, 122)
 
 var world: MapWorld
 var _props := {}  # cell index -> MeshInstance3D
 var _decks := {}  # cell index -> MeshInstance3D
-var _broken := {}  # destroyed bridge cells already given broken ends
+var _broken := {}  # destroyed bridge cells that have thrown their planks (once)
+var _stubs := {}  # destroyed bridge cell → its stubs (`_rebuild_stubs`)
 ## Bunker lift doors: cell index -> {left, right, open_for (seconds the doors stay open)}.
 var _pads := {}
 ## Palms and trees that sway in the wind: cell index -> MeshInstance3D.
@@ -31,7 +37,14 @@ var _heights := PackedFloat32Array()
 var _colors := PackedColorArray()
 ## Open land the clutter may grow on (no roads, props or water).
 var _open := PackedByteArray()
+## Road sub-cells: every land sub-cell of a road or gate tile (`_compute_subcells`); bridge ends test their colour.
+var _road := PackedByteArray()
 var _n := 0
+## Per map cell, from its tile (`_compute_subcells`): 1 for a bunker pad, a road tile, and anything `_refresh_cell` has
+## to look at (a shape or item; spans are added from the world), so the build loops never ask the tile again.
+var _bunker_cell := PackedByteArray()
+var _road_cell := PackedByteArray()
+var _busy_cell := PackedByteArray()
 
 
 ## Materials of the sea surface and floor, which get the bunker shaft openings cut out.
@@ -71,9 +84,10 @@ func build(w: MapWorld) -> void:
 	_build_kerbs()
 	_build_sea()
 	_build_clutter()
-	for row in MapWorld.ROWS:
-		for col in MapWorld.COLS:
-			_refresh_cell(col, row)
+	for i in MapWorld.COLS * MapWorld.ROWS:
+		if _busy_cell[i] == 1 or world.span[i] != MapWorld.Span.NONE:  # an empty cell has nothing to set up
+			@warning_ignore("integer_division")
+			_refresh_cell(i % MapWorld.COLS, i / MapWorld.COLS)
 	world.cell_changed.connect(_refresh_cell)
 	# The sea surface and floor lie across the bunker shafts: cut the openings out of both.
 	var holes: Array[Vector4] = []
@@ -96,32 +110,74 @@ func _compute_subcells() -> void:
 	_heights.resize(_n * _n)
 	_colors.resize(_n * _n)
 	_open.resize(_n * _n)
-	# A sub-cell's colour and water depend only on the tile id, so average each id's colour blocks once
-	# ({id: [[wet, deep, colour] per sub-cell]}) instead of once per map cell.
+	_road.resize(_n * _n)
+	_bunker_cell.resize(MapWorld.COLS * MapWorld.ROWS)
+	_road_cell.resize(MapWorld.COLS * MapWorld.ROWS)
+	_busy_cell.resize(MapWorld.COLS * MapWorld.ROWS)
+	# A sub-cell's colour and water depend only on the tile id, so work each id out once (`_tile_facts`) instead of once
+	# per map cell.
 	var per_id := {}
 	for row in MapWorld.ROWS:
 		for col in MapWorld.COLS:
 			var id := world.tile_id(col, row)
-			var t := TileDb.get_tile(id)
-			var item = t.get("item")
 			if not per_id.has(id):
-				per_id[id] = _tile_subcells(id, t)
-			var subs: Array = per_id[id]
-			var on_land_prop: bool = item != null and item != "road" and t.get("terrain") != "water"
-			var open := item == null and world.bridge_axis(col, row) == MapWorld.Span.NONE
+				per_id[id] = _tile_facts(id)
+			var facts: Array = per_id[id]
+			var subs: Array = facts[0]
+			var on_land_prop: bool = facts[1]
+			var ground: Color = facts[2]
+			var whole_road: bool = facts[3]
+			var is_gate: bool = facts[5]
+			var open: bool = facts[4] and world.bridge_axis(col, row) == MapWorld.Span.NONE
+			var ci := row * MapWorld.COLS + col
+			_bunker_cell[ci] = facts[6]
+			_road_cell[ci] = facts[7]
+			_busy_cell[ci] = facts[8]
 			for sy in SUBS_PER_TILE:
 				for sx in SUBS_PER_TILE:
 					var sub: Array = subs[sy * SUBS_PER_TILE + sx]
 					var color: Color = sub[2]
 					var h := LAND_Y
-					if on_land_prop and item != "gate":
-						color = SAND
+					if on_land_prop and not is_gate:
+						color = ground
 					elif float(sub[0]) >= 0.5:
 						h = DEEP_Y if sub[1] else SHALLOW_Y
 					var i := (row * SUBS_PER_TILE + sy) * _n + col * SUBS_PER_TILE + sx
+					var road := whole_road and h == LAND_Y
+					if road:
+						color = ROAD_COLOR
+					_road[i] = 1 if road else 0
 					_heights[i] = h
 					_colors[i] = color
 					_open[i] = 1 if open and h == LAND_Y else 0
+
+
+## What a tile id contributes, the same wherever it is: [its sub-cells (`_tile_subcells`), on-land prop, the ground
+## colour under a prop, road all over, no item, gate, bunker (0/1), road item (0/1), has a shape or item (0/1)].
+func _tile_facts(id: int) -> Array:
+	var t := TileDb.get_tile(id)
+	var item = t.get("item")
+	var on_land_prop: bool = item != null and item != "road" and item != "buildingPaint" and t.get("terrain") != "water"
+	# Props stand on plain ground (their own blocks are mostly the prop): sand, or grass for palms and bushes whose tile is
+	# the grass kind.
+	var ground := GRASS if item in ["palm", "bush"] and _grass_blocks(t) else SAND
+	# A road tile is road all over, so a bend is a clean square corner (the original's bends are a 3×3 block of its 4×4,
+	# which at two sub-cells a side left the outer corner sand). A gate stands on a road tile. Bridge ends keep their grey
+	# blocks only: the deck's abutment covers the rest.
+	var whole_road: bool = (item == "road" and t.get("terrain") != "bridge") or item == "gate"
+	return [_tile_subcells(id, t), on_land_prop, ground, whole_road, item == null, item == "gate",
+		1 if item == "bunker" else 0, 1 if item == "road" else 0, 1 if item != null or t.get("shape") != null else 0]
+
+
+## True when most of a tile's colour blocks are greener than red: the grass versions of the palm and bush tiles
+## (129–132; the sand ones, 120–124, are sand round the plant). In the original's maps they stand among grass.
+static func _grass_blocks(t: Dictionary) -> bool:
+	var cols: Array = t.get("colors", [])
+	var green := 0
+	for c: Array in cols:
+		if int(c[1]) > int(c[0]):
+			green += 1
+	return not cols.is_empty() and green * 2 > cols.size()
 
 
 ## [wet share, any deep water, average colour] for each of a tile's sub-cells (row-major).
@@ -159,34 +215,31 @@ func _sub_height(x: int, y: int) -> float:
 	return _heights[y * _n + x]
 
 
-func _vertex_height(vx: int, vy: int) -> float:
-	var a := _sub_height(vx - 1, vy - 1)
-	var b := _sub_height(vx, vy - 1)
-	var c := _sub_height(vx - 1, vy)
-	var d := _sub_height(vx, vy)
-	var h := (a + b + c + d) * 0.25
-	if a == LAND_Y and b == LAND_Y and c == LAND_Y and d == LAND_Y:
-		# A little facet noise on open land keeps it from reading as a flat board.
-		h += (float(hash(Vector2i(vx, vy)) % 1000) / 1000.0 - 0.5) * 0.08
-	elif h > LAND_Y - 0.01:
-		h = LAND_Y
-	return h
 
 
-func _sub_world(vx: int, vy: int) -> Vector3:
-	var size := MapWorld.TILE / SUBS_PER_TILE
-	return Vector3(vx * size - MapWorld.HALF, _vertex_height(vx, vy), vy * size - MapWorld.HALF)
 
 
 ## Terrain mesh in CHUNK_SUBS² chunks: two flat-shaded triangles per sub-cell, alternating diagonals. Vertex
-## heights are computed once for the whole grid and the arrays filled directly (no SurfaceTool per vertex).
+## heights are computed once for the whole grid and the arrays filled directly (no SurfaceTool per vertex, no call
+## per triangle: this runs for 32,000 sub-cells).
 func _build_chunks() -> void:
 	var nv := _n + 1
 	var corners := PackedVector3Array()
 	corners.resize(nv * nv)
+	var size := MapWorld.TILE / SUBS_PER_TILE
 	for vy in nv:
 		for vx in nv:
-			corners[vy * nv + vx] = _sub_world(vx, vy)
+			# `_vertex_height`, inlined.
+			var a := DEEP_Y if vx < 1 or vy < 1 or vx > _n or vy > _n else _heights[(vy - 1) * _n + vx - 1]
+			var b := DEEP_Y if vx >= _n or vy < 1 else _heights[(vy - 1) * _n + vx]
+			var c := DEEP_Y if vx < 1 or vy >= _n else _heights[vy * _n + vx - 1]
+			var d := DEEP_Y if vx >= _n or vy >= _n else _heights[vy * _n + vx]
+			var h := (a + b + c + d) * 0.25
+			if a == LAND_Y and b == LAND_Y and c == LAND_Y and d == LAND_Y:
+				h += (float(hash(Vector2i(vx, vy)) % 1000) / 1000.0 - 0.5) * 0.08
+			elif h > LAND_Y - 0.01:
+				h = LAND_Y
+			corners[vy * nv + vx] = Vector3(vx * size - MapWorld.HALF, h, vy * size - MapWorld.HALF)
 	@warning_ignore("integer_division")
 	var chunks := _n / CHUNK_SUBS
 	var per_chunk := CHUNK_SUBS * CHUNK_SUBS * 6
@@ -202,25 +255,45 @@ func _build_chunks() -> void:
 			for y in range(cy * CHUNK_SUBS, (cy + 1) * CHUNK_SUBS):
 				for x in range(cx * CHUNK_SUBS, (cx + 1) * CHUNK_SUBS):
 					var col := _colors[y * _n + x]
-					var dark := col.darkened(0.04)
 					var p00 := corners[y * nv + x]
-					var p10 := corners[y * nv + x + 1]
-					var p01 := corners[(y + 1) * nv + x]
-					var p11 := corners[(y + 1) * nv + x + 1]
 					# Bunker cells get a hole for the lift shaft (`Models.bunker_shaft`); degenerate triangles keep the
 					# arrays their fixed size.
 					@warning_ignore("integer_division")
-					if world.tile_info(x / SUBS_PER_TILE, y / SUBS_PER_TILE).get("item") == "bunker":
-						i = _put_tri(verts, normals, colors, i, p00, p00, p00, col)
-						i = _put_tri(verts, normals, colors, i, p00, p00, p00, col)
+					if _bunker_cell[(y / SUBS_PER_TILE) * MapWorld.COLS + x / SUBS_PER_TILE] == 1:
+						var flat := Plane(p00, p00, p00).normal
+						for k in 6:
+							verts[i + k] = p00
+							normals[i + k] = flat
+							colors[i + k] = col
+						i += 6
 						continue
-					# Clockwise seen from above (+y) is Godot's front face.
-					if (x + y) % 2 == 0:
-						i = _put_tri(verts, normals, colors, i, p00, p10, p11, col)
-						i = _put_tri(verts, normals, colors, i, p00, p11, p01, dark)
-					else:
-						i = _put_tri(verts, normals, colors, i, p00, p10, p01, col)
-						i = _put_tri(verts, normals, colors, i, p10, p11, p01, dark)
+					var dark := col.darkened(0.04)
+					var p10 := corners[y * nv + x + 1]
+					var p01 := corners[(y + 1) * nv + x]
+					var p11 := corners[(y + 1) * nv + x + 1]
+					# Clockwise seen from above (+y) is Godot's front face. The flat normal is Plane(a, b, c)'s (what
+					# SurfaceTool.generate_normals gave): (a − c) × (a − b), normalised.
+					var even := (x + y) % 2 == 0
+					var a := p00
+					var b := p10
+					var c := p11 if even else p01
+					var d := p00 if even else p10
+					var e := p11
+					var f := p01
+					var n1 := (a - c).cross(a - b).normalized()
+					var n2 := (d - f).cross(d - e).normalized()
+					verts[i] = a
+					verts[i + 1] = b
+					verts[i + 2] = c
+					verts[i + 3] = d
+					verts[i + 4] = e
+					verts[i + 5] = f
+					for k in 3:
+						normals[i + k] = n1
+						colors[i + k] = col
+						normals[i + 3 + k] = n2
+						colors[i + 3 + k] = dark
+					i += 6
 			var arrays := []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX] = verts
@@ -240,46 +313,57 @@ func _build_chunks() -> void:
 func _is_road(x: int, y: int) -> bool:
 	if x < 0 or y < 0 or x >= _n or y >= _n or _heights[y * _n + x] != LAND_Y:
 		return false
+	if _road[y * _n + x] == 1:
+		return true
+	# Bridge ends: only their grey sub-cells.
 	@warning_ignore("integer_division")
-	if world.tile_info(x / SUBS_PER_TILE, y / SUBS_PER_TILE).get("item") != "road":
+	if _road_cell[(y / SUBS_PER_TILE) * MapWorld.COLS + x / SUBS_PER_TILE] == 0:
 		return false
 	return _colors[y * _n + x].s < 0.24
 
 
-## Raised kerbs along the roads' edges, where a road meets open land: the original's road tiles have a light kerb
-## there. One mesh for the map.
+## Raised kerbs along the roads' edges, where a road meets open land: the original's road tiles have a kerb there,
+## kept a little lighter than the road so it reads without standing out. One mesh for the map.
 func _build_kerbs() -> void:
 	var k := MeshKit.new()
 	var size := MapWorld.TILE / SUBS_PER_TILE
-	var kerb := Color(0.52, 0.5, 0.47)
+	var kerb := Color(0.4, 0.39, 0.37)
 	var count := 0
+	# `_is_road` once per sub-cell (the edge test asks each up to five times).
+	var road := PackedByteArray()
+	road.resize(_n * _n)
 	for y in _n:
 		for x in _n:
-			if not _is_road(x, y):
+			road[y * _n + x] = 1 if _is_road(x, y) else 0
+	for y in _n:
+		for x in _n:
+			if road[y * _n + x] == 0:
 				continue
 			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var nx := x + d.x
 				var ny := y + d.y
-				if nx < 0 or ny < 0 or nx >= _n or ny >= _n or _is_road(nx, ny) or _heights[ny * _n + nx] != LAND_Y:
+				if nx < 0 or ny < 0 or nx >= _n or ny >= _n or road[ny * _n + nx] == 1 or _heights[ny * _n + nx] != LAND_Y:
 					continue
+				if _depot_pad_faces(nx, ny, d):
+					continue  # the road runs on onto the depot's pad
 				var c := Vector3((x + 0.5 + d.x * 0.5) * size - MapWorld.HALF - d.x * 0.07, 0.03, (y + 0.5 + d.y * 0.5) * size - MapWorld.HALF - d.y * 0.07)
 				var along_x := d.y != 0
 				k.box(c, Vector3(size if along_x else 0.14, 0.08, 0.14 if along_x else size), kerb, Basis.IDENTITY, kerb.lightened(0.06))
 				count += 1
 	if count > 0:
-		add_child(k.instance("Kerbs"))
+		var kerbs := k.instance("Kerbs")
+		# 0.08 wu tall: their shadow was a 1–2 px line beside them, for 92,000 shadow triangles a frame.
+		kerbs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(kerbs)
 
 
-func _put_tri(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, i: int,
-		a: Vector3, b: Vector3, c: Vector3, col: Color) -> int:
-	var nrm := Plane(a, b, c).normal  # the flat normal SurfaceTool.generate_normals gave
-	verts[i] = a
-	verts[i + 1] = b
-	verts[i + 2] = c
-	for k in 3:
-		normals[i + k] = nrm
-		colors[i + k] = col
-	return i + 3
+## True when sub-cell (x, y) is on a depot tile whose pad faces the sub-cell one `step` back (the road leading in).
+func _depot_pad_faces(x: int, y: int, step: Vector2i) -> bool:
+	@warning_ignore("integer_division")
+	var e := world.depot_entry(x / SUBS_PER_TILE, y / SUBS_PER_TILE)  # x east, z north; the grid's y runs south
+	return e != Vector2.ZERO and Vector2i(roundi(-e.x), roundi(e.y)) == step
+
+
 
 
 func _build_sea() -> void:
@@ -396,7 +480,8 @@ func _build_shore_and_yard_clutter() -> void:
 			var pos := Vector3((x + 0.5) * size - MapWorld.HALF, 0.0, (y + 0.5) * size - MapWorld.HALF)
 			var rot := Basis(Vector3.UP, roll * TAU).scaled(Vector3.ONE * (0.7 + roll * 0.8))
 			var h := _heights[y * _n + x]
-			if h == SHALLOW_Y and roll < 0.09 and _touches_land(x, y):
+			# (`_heights` holds float32: −0.7 isn't exact there, so a plain == never matched and no rock ever grew.)
+			if is_equal_approx(h, SHALLOW_Y) and roll < 0.09 and _touches_land(x, y):
 				pos.y = SHALLOW_Y + 0.25
 				rocks.append(Transform3D(rot, pos))
 				rock_colors.append(Color(0.55, 0.53, 0.5).darkened(roll))
@@ -465,8 +550,15 @@ func _collapse(mesh: Mesh, pos: Vector3, phase: float) -> void:
 			fx.puff(pos + Vector3(cos(a) * 2.0, 0.4, sin(a) * 2.0), 0.9, Color(0.78, 0.72, 0.62, 0.7), 1.6)
 
 
-## A tree that is shot down falls over (intact model rotating to the ground), bounces, and fades out.
-func _topple(mesh: Mesh, pos: Vector3, phase: float) -> void:
+## Seconds a shot-down tree takes to fall over (`_topple`).
+const TOPPLE_SEC := 0.9
+
+
+## A tree that is shot down falls over: the intact model swings to the ground towards `yaw` (its top ends up along
+## (sin, 0, cos)) and dust puffs up where it lands. A palm (`swap`) is then replaced by its destroyed model, which the
+## caller keeps hidden until then: its trunk lies the way the palm fell (`Models.palm_fall_yaw`), so the two never show
+## together. Anything else bounces, lies a while and fades out.
+func _topple(mesh: Mesh, pos: Vector3, yaw: float, swap: bool) -> void:
 	var tree := MeshInstance3D.new()
 	tree.mesh = mesh
 	add_child(tree)
@@ -474,20 +566,23 @@ func _topple(mesh: Mesh, pos: Vector3, phase: float) -> void:
 	pivot.position = pos
 	add_child(pivot)
 	tree.reparent(pivot, false)
-	pivot.rotation.y = fmod(phase * 1.7, TAU)  # which way it falls
+	pivot.rotation.y = yaw
 	var tw := create_tween()
-	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.88, 0.12).set_ease(Tween.EASE_OUT)  # bounce
-	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, 0.15).set_ease(Tween.EASE_IN)
-	tw.tween_interval(6.0)
-	tw.tween_property(pivot, "scale", Vector3(0.01, 0.01, 0.01), 1.5)
-	tw.tween_callback(pivot.queue_free)
+	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, TOPPLE_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if swap:
+		tw.tween_callback(pivot.queue_free)
+	else:
+		tw.tween_property(pivot, "rotation:x", PI / 2 * 0.88, 0.12).set_ease(Tween.EASE_OUT)  # bounce
+		tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, 0.15).set_ease(Tween.EASE_IN)
+		tw.tween_interval(6.0)
+		tw.tween_property(pivot, "scale", Vector3(0.01, 0.01, 0.01), 1.5)
+		tw.tween_callback(pivot.queue_free)
 	var fx := get_parent().get_node_or_null("Fx") as Fx
 	if fx:
-		_after(0.9, func() -> void:
-			var dir := Vector3(sin(pivot.rotation.y), 0, cos(pivot.rotation.y))
+		_after(TOPPLE_SEC, func() -> void:
+			var dir := Vector3(sin(yaw), 0, cos(yaw))
 			for k in 4:
-				fx.puff(pos + dir * (0.8 + k * 0.6) * -1.0 + Vector3(0, 0.3, 0), 0.5, Color(0.85, 0.74, 0.55, 0.6), 1.0))
+				fx.puff(pos + dir * (0.8 + k * 0.6) + Vector3(0, 0.3, 0), 0.5, Color(0.85, 0.74, 0.55, 0.6), 1.0))
 
 
 func _refresh_cell(col: int, row: int) -> void:
@@ -497,8 +592,11 @@ func _refresh_cell(col: int, row: int) -> void:
 	var t := world.tile_info(col, row)
 	var stage := world.cell_stage(col, row)
 	var mesh := Models.prop_mesh(t, stage, col, row, world.wall_ends[i])
+	var palm_falls := false
 	if _swaying.has(i) and stage == MapWorld.Stage.DESTROYED and is_inside_tree():
-		_topple((_swaying[i] as MeshInstance3D).mesh, (_swaying[i] as Node3D).position, float(col * 3 + row))
+		palm_falls = str(t.get("shape")).begins_with("BNO_PALM") or t.get("item") == "palm"
+		var yaw := Models.palm_fall_yaw(col, row) if palm_falls else fmod(float(col * 3 + row) * 1.7, TAU)
+		_topple((_swaying[i] as MeshInstance3D).mesh, (_swaying[i] as Node3D).position, yaw, palm_falls)
 	var mi: MeshInstance3D = _props.get(i)
 	# A building, wall or turret that is destroyed collapses: the old model sinks and leans as the rubble appears.
 	var cell_item = t.get("item")
@@ -512,10 +610,20 @@ func _refresh_cell(col: int, row: int) -> void:
 	else:
 		if mi == null:
 			mi = MeshInstance3D.new()
-			mi.position = pos
 			add_child(mi)
 			_props[i] = mi
+		# Plants and rocks stand off the centre as their collision does (`MapWorld.veg_offset`), wrecks where they stood.
+		var off := world.veg_offset(col, row)
+		mi.position = pos + Vector3(off.x, 0.0, -off.y)
 		mi.mesh = mesh
+		if palm_falls:
+			# The wreck appears as the falling palm lands (`_topple`), not under it.
+			mi.visible = false
+			_after(TOPPLE_SEC, func() -> void:
+				if is_instance_valid(mi):
+					mi.visible = true)
+		elif not mi.visible and stage != MapWorld.Stage.DESTROYED:
+			mi.visible = true
 	var sway_shape = t.get("shape")
 	var sways: bool = mi != null and mesh != null and stage != MapWorld.Stage.DESTROYED and (str(sway_shape).begins_with("BNO_PALM") or sway_shape == "BNO_TREE_S" or cell_item == "palm")
 	if sways:
@@ -571,27 +679,17 @@ func _refresh_cell(col: int, row: int) -> void:
 		(gate["node"] as Node).queue_free()
 		_booms.erase(i)
 
-	# A destroyed bridge section leaves broken deck ends on its neighbours (`bridgeDeckDamage.ts`).
-	if world.span[i] != MapWorld.Span.NONE or str(world.tile_info(col, row).get("shape", "")).begins_with("BNO_BRIGE"):
-		if stage == MapWorld.Stage.DESTROYED and not _broken.has(i):
+	# A destroyed bridge span keeps a stub toward each neighbour that still stands (`sub_402F80` → `sub_402EA0`), and
+	# throws its planks once (`sub_402FD0`, runs on every peer, like this refresh). Its neighbours' stubs change too.
+	if _is_span(col, row) and stage == MapWorld.Stage.DESTROYED:
+		var ew := _span_ew(col, row)
+		if not _broken.has(i):
 			_broken[i] = true
-			var ew: bool = world.span[i] == MapWorld.Span.EW or str(world.tile_info(col, row).get("shape", "")).ends_with("_H")
-			var k := MeshKit.new()
-			var dir := Vector3(1, 0, 0) if ew else Vector3(0, 0, 1)
-			var rng := RandomNumberGenerator.new()
-			rng.seed = i
-			for sgn in [-1.0, 1.0]:
-				for n in 4:
-					var off: Vector3 = dir * sgn * (1.75 - n * 0.22) + (Vector3(0, 0, 1) if ew else Vector3(1, 0, 0)) * (-1.2 + n * 0.8)
-					var plank := Basis(Vector3.UP, 0.0 if ew else PI / 2) * Basis(Vector3.BACK if ew else Vector3.RIGHT, sgn * rng.randf_range(0.3, 0.7))
-					k.box(off + Vector3(0, -0.25, 0), Vector3(0.48, 0.14, 0.7), Models.WOOD.darkened(rng.randf_range(0.0, 0.3)), plank)
-			var broken_mi := k.instance("BrokenDeck")
-			broken_mi.position = pos + Vector3(0, -0.05, 0)
-			add_child(broken_mi)
-			# `sub_402FD0`: the span throws 2–8 planks that splash down (runs on every peer, like this refresh).
 			var fx := get_parent().get_node_or_null("Fx") as Fx
 			if fx and is_inside_tree():
-				fx.bridge_planks(pos + Vector3(0, 0.05, 0), not ew)
+				fx.bridge_planks(pos + Vector3(0, 0.05, 0), not ew, world.take_span_push(col, row))
+		for d in [Vector2i.ZERO, Vector2i(1, 0) if ew else Vector2i(0, 1), Vector2i(-1, 0) if ew else Vector2i(0, -1)]:
+			_rebuild_stubs(col + d.x, row + d.y)
 
 	var axis := world.bridge_axis(col, row)
 	# Bridge-end road tiles carry the deck too (on a concrete abutment), so the bridge reaches over the shore and
@@ -610,6 +708,54 @@ func _refresh_cell(col: int, row: int) -> void:
 		deck.position = pos + Vector3(0, 0.02, 0)  # one height for every deck tile, so spans and ends line up
 		add_child(deck)
 		_decks[i] = deck
+
+
+## A bridge span cell (intact or not).
+func _is_span(col: int, row: int) -> bool:
+	return world.in_map(col, row) and (world.span[world.idx(col, row)] != MapWorld.Span.NONE or str(world.tile_info(col, row).get("shape", "")).begins_with("BNO_BRIGE"))
+
+
+func _span_ew(col: int, row: int) -> bool:
+	return world.span[world.idx(col, row)] == MapWorld.Span.EW or str(world.tile_info(col, row).get("shape", "")).ends_with("_H")
+
+
+## Whether the bridge still stands at a cell: an intact span, or a bridge end (`sub_402EA0`'s test).
+func _bridge_stands(col: int, row: int) -> bool:
+	if not world.in_map(col, row):
+		return false
+	if world.bridge_axis(col, row) != MapWorld.Span.NONE:
+		return true
+	return world.tile_info(col, row).get("bridgeEnd") != null and world.cell_stage(col, row) != MapWorld.Stage.DESTROYED
+
+
+## The stubs a destroyed span shows (`sub_402EA0`): toward each neighbour along the bridge that still stands, both ways
+## (cel 163), only the west / north one (164) or only the east / south one (165); none and it's open water.
+func _rebuild_stubs(col: int, row: int) -> void:
+	var i := world.idx(col, row) if world.in_map(col, row) else -1
+	if i < 0:
+		return
+	var old: Node = _stubs.get(i)
+	if old:
+		old.queue_free()
+		_stubs.erase(i)
+	if not _is_span(col, row) or world.cell_stage(col, row) != MapWorld.Stage.DESTROYED:
+		return
+	var ew := _span_ew(col, row)
+	var c := world.cell_center(col, row)
+	var holder := Node3D.new()
+	holder.position = MapWorld.to_3d(c.x, c.y, 0.02)  # the deck's height, so a stub lines up with what it hangs from
+	# +1 is east (EW) or north (NS, row − 1), as `Models.bridge_stub` lays it out.
+	for side in [1.0, -1.0]:
+		var n := Vector2i(col + int(side), row) if ew else Vector2i(col, row - int(side))
+		if _bridge_stands(n.x, n.y):
+			var mi := MeshInstance3D.new()
+			mi.mesh = Models.bridge_stub(ew, side)
+			holder.add_child(mi)
+	if holder.get_child_count() == 0:
+		holder.free()
+		return
+	add_child(holder)
+	_stubs[i] = holder
 
 
 ## Open the lift doors on the bunker pad at world (x, z) for `seconds`, then shut them.

@@ -69,7 +69,7 @@ var _route_guard_cache := Vector2i(-1, -1)
 var _route_guard_clock := 0.0
 var _route_guard_team := -1
 var _dead_turrets := {}
-## [grid key, col, row] → true: cells a vehicle of that kind must never enter again (it drowned there).
+## Cells a vehicle of a grid key must never enter again (it drowned there), as `_forbid_key` → true.
 var _forbidden := {}
 var _costs := {}  # same keys → PackedFloat32Array of base cell costs (INF solid)
 var _vehicle: Vehicle
@@ -159,6 +159,8 @@ func _init(p_game: Game, p_seat: Game.Seat, p_difficulty: int = 1) -> void:
 	_mine_danger.resize(MapWorld.COLS * MapWorld.ROWS)
 	_centre_water.resize(MapWorld.COLS * MapWorld.ROWS)
 	_centre_water.fill(UNKNOWN)
+	_deep_count.resize(MapWorld.COLS * MapWorld.ROWS)
+	_deep_count.fill(UNKNOWN)
 	for cell in world.turrets:
 		_stamp_danger(cell, 1)
 
@@ -323,7 +325,9 @@ func _needs_home() -> bool:
 		return true
 	if v.kind == "helicopter":
 		return v.ammo <= 0.0 and v.ammo2 <= 0.0
-	return v.ammo <= 0.0 and v.kind != "jeep"  # a jeep without grenades can still carry the flag
+	# A jeep without grenades can still carry the flag, unless its way is shut by something it has to shoot
+	# (`_breach`): then it goes home to refill or for a vehicle that can break through, instead of waiting there.
+	return v.ammo <= 0.0 and (v.kind != "jeep" or _breach.x >= 0)
 
 
 ## Still worth staying: the enemy we are shooting at is in reach and worse off than we are (and we have fuel and ammo).
@@ -878,7 +882,7 @@ func _remember_drowning(v: Vehicle) -> void:
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			if world.in_map(c0.x + dx, c0.y + dy):
-				_forbidden[[key, c0.x + dx, c0.y + dy]] = true
+				_forbidden[_forbid_key(key, c0.x + dx, c0.y + dy)] = true
 				costs[world.idx(c0.x + dx, c0.y + dy)] = INF
 	_costs[key] = costs
 	for dy in range(-2, 3):
@@ -891,7 +895,7 @@ func _block_for_jeep(cell: Vector2i) -> void:
 	if not _grids.has("jeep") or not world.in_map(cell.x, cell.y):
 		return
 	var costs: PackedFloat32Array = _costs["jeep"]
-	_forbidden[["jeep", cell.x, cell.y]] = true
+	_forbidden[_forbid_key("jeep", cell.x, cell.y)] = true
 	costs[world.idx(cell.x, cell.y)] = INF
 	_costs["jeep"] = costs
 	_apply_cell("jeep", cell.x, cell.y)
@@ -1167,7 +1171,7 @@ func _fly(_dt: float) -> Dictionary:
 		if _target:
 			aim_at = Vector2(_target.x, _target.z)
 		elif _shoot_cell.x >= 0:
-			aim_at = world.cell_center(_shoot_cell.x, _shoot_cell.y)
+			aim_at = world.cell_box_center(_shoot_cell.x, _shoot_cell.y)
 		if aim_at != Vector2.INF:
 			var standoff := HELI_AA_STANDOFF if _target and _target.is_airborne() else HELI_STANDOFF
 			var away := (here - aim_at).normalized() if here.distance_to(aim_at) > 0.1 else Vector2(0, -1)
@@ -1205,7 +1209,9 @@ func _aim_point() -> Vector2:
 		var t := p.distance_to(_here()) / float(SHOT_SPEED[_vehicle.kind])
 		return p + _target.vel * t + _aim_offset
 	if _shoot_cell.x >= 0:
-		return world.cell_center(_shoot_cell.x, _shoot_cell.y)
+		# What's there, not the cell's middle: plants and rocks stand off it (`MapWorld.veg_offset`), and a palm's
+		# trunk is only ±2 px.
+		return world.cell_box_center(_shoot_cell.x, _shoot_cell.y)
 	return Vector2.INF
 
 
@@ -1309,9 +1315,23 @@ func _grid(kind: String) -> AStarGrid2D:
 			costs[world.idx(col, row)] = base_cost(key, col, row)
 	_grids[key] = g
 	_costs[key] = costs
-	for row in MapWorld.ROWS:
-		for col in MapWorld.COLS:
-			_apply_cell(key, col, row)
+	# `_apply_cell` for every cell, inlined: 16,384 cells × 8 neighbours.
+	var cols := MapWorld.COLS
+	var rows := MapWorld.ROWS
+	for row in rows:
+		for col in cols:
+			var cost := costs[row * cols + col]
+			var cell := Vector2i(col, row)
+			if is_inf(cost):
+				g.set_point_solid(cell, true)
+				continue
+			g.set_point_solid(cell, false)
+			var crowd := 0
+			for y in range(maxi(row - 1, 0), mini(row + 2, rows)):
+				for x in range(maxi(col - 1, 0), mini(col + 2, cols)):
+					if (x != col or y != row) and costs[y * cols + x] >= 2.0:
+						crowd += 1
+			g.set_point_weight_scale(cell, cost + crowd * NEIGHBOUR_COST)
 	return g
 
 
@@ -1338,13 +1358,43 @@ const UNKNOWN := 255
 func _centre_level(col: int, row: int) -> int:
 	var i := world.idx(col, row)
 	if _centre_water[i] == UNKNOWN:
-		_centre_water[i] = int(world.cell_water(col, row)[_deep_spots()[4]])
+		_look_at_water(col, row, i)
 	return _centre_water[i]
+
+
+## Per cell: how many of its nine spots are deep water, once counted (else `UNKNOWN`); forgotten with `_centre_water`.
+var _deep_count := PackedByteArray()
+
+
+func _deep_spots_in(col: int, row: int) -> int:
+	var i := world.idx(col, row)
+	if _deep_count[i] == UNKNOWN:
+		_look_at_water(col, row, i)
+	return _deep_count[i]
+
+
+## Fills both water caches of a cell from one look at its water (the ground grid wants the count, the jeep's the
+## centre, and each used to look for itself).
+func _look_at_water(col: int, row: int, i: int) -> void:
+	var water := world.cell_water(col, row)
+	var spots := _deep_spots()
+	var deep := 0
+	for spot in spots:
+		if int(water[spot]) == 2:
+			deep += 1
+	_deep_count[i] = deep
+	_centre_water[i] = int(water[spots[4]])
+
+
+## `_forbidden`'s key for a grid key and a cell: a number, not a [key, col, row] array to build and hash per lookup
+## (`base_cost` asks for every cell of both grids).
+static func _forbid_key(key: String, col: int, row: int) -> int:
+	return (row * MapWorld.COLS + col) * 2 + (1 if key == "jeep" else 0)
 
 
 ## Path cost of entering a cell for "jeep" or "ground" (tank, ASV): INF can't pass, BREACH must be shot away.
 func base_cost(key: String, col: int, row: int) -> float:
-	if _forbidden.has([key, col, row]):
+	if _forbidden.has(_forbid_key(key, col, row)):
 		return INF  # learnt the hard way (see `_remember_drowning`, `_block_for_jeep`)
 	# Deep water drowns everything but a jeep on floats (a quarter speed). Tiles mix depths, so look at nine spots:
 	# two deep ones and a tank or ASV keeps out; one makes it a tight squeeze.
@@ -1358,10 +1408,7 @@ func base_cost(key: String, col: int, row: int) -> float:
 					return INF
 			return 4.0  # (the floats go up and down by what is under the jeep, see `_jeep_floats`)
 	else:
-		var water := world.cell_water(col, row)  # (the tile looked up once for all nine)
-		for spot in _deep_spots():
-			if int(water[spot]) == 2:
-				deep += 1
+		deep = _deep_spots_in(col, row)
 		if deep >= 2:
 			return INF
 	var wet := 0.0 if key == "jeep" else 1.5 * deep
@@ -1371,7 +1418,7 @@ func base_cost(key: String, col: int, row: int) -> float:
 	match world.solid_class(col, row):
 		"":
 			# A road or a bridge, as `MapWorld.surface` tells them (without the water lookup it makes for the rest).
-			var paved: bool = world.bridge_axis(col, row) != MapWorld.Span.NONE or world.tile_info(col, row).get("item") == "road"
+			var paved: bool = world.bridge_axis(col, row) != MapWorld.Span.NONE or world.road_tile(col, row)
 			return (0.85 if paved else 1.0) + danger + wet
 		"rock":
 			return INF if key == "jeep" else 1.2
@@ -1454,6 +1501,7 @@ func _stamp_danger(cell: Vector2i, delta: int) -> Array[Vector2i]:
 
 func _on_cell_changed(col: int, row: int) -> void:
 	_centre_water[world.idx(col, row)] = UNKNOWN
+	_deep_count[world.idx(col, row)] = UNKNOWN
 	var cell := Vector2i(col, row)
 	if cell in world.turrets and world.cell_stage(col, row) != MapWorld.Stage.INTACT and not _dead_turrets.has(cell):
 		_dead_turrets[cell] = true
@@ -1525,7 +1573,7 @@ func _stamp_mine(p: Vector2, delta: int) -> void:
 ## Never route this vehicle class through `c` again (this deployment's grids and later ones).
 func _block_cell(c: Vector2i) -> void:
 	var key := _grid_key(_vehicle.kind)
-	_forbidden[[key, c.x, c.y]] = true
+	_forbidden[_forbid_key(key, c.x, c.y)] = true
 	if _grids.has(key):
 		var costs: PackedFloat32Array = _costs[key]
 		costs[world.idx(c.x, c.y)] = INF

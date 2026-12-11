@@ -33,21 +33,23 @@ static func units_per_tick_to_rad_per_sec(units: float) -> float:
 ## weapon → speed, life, damage, struct class, flags
 const DEFS := {
 	"tankShell": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "ground": true},
-	"tankShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "aa": 0x2666, "radius": 2.2},
+	"tankShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "aa": 0x2666},
 	"asvMissile": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "ground": true, "missile": true},
-	"asvMissileAA": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "aa": 0x1c28, "missile": true, "radius": 2.8},
+	"asvMissileAA": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "aa": 0x1c28, "missile": true},
 	"heliShell": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "ground": true, "down": true},
-	"heliShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "air_only": true, "radius": 2.2},
+	"heliShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "air_only": true},
 	"heliMissile": {"speed": SHOT_SPEED, "life": 100.0 / 60, "damage": 64.0, "class": "heliMissile", "ground": true, "dive": 0x6666, "missile": true},
-	"heliMissileAA": {"speed": SHOT_SPEED, "life": 100.0 / 60, "damage": 64.0, "class": "heliMissile", "air_only": true, "missile": true, "radius": 2.8},
+	"heliMissileAA": {"speed": SHOT_SPEED, "life": 100.0 / 60, "damage": 64.0, "class": "heliMissile", "air_only": true, "missile": true},
 	"grenade": {"life": 0.0, "damage": 24.0, "class": "grenade", "ground": true},
 	"droneShot": {"speed": 26.25, "life": 1.2, "damage": 15.2, "class": "shell", "ground": true},
-	"turretMissile": {"speed": TURRET_MISSILE_SPEED, "life": TURRET_MISSILE_LIFE, "damage": TURRET_MISSILE_DAMAGE, "class": "missile", "missile": true, "hostile": true},
+	"turretMissile": {"speed": TURRET_MISSILE_SPEED, "life": TURRET_MISSILE_LIFE, "damage": TURRET_MISSILE_DAMAGE, "class": "turretMissile", "missile": true, "hostile": true},
 }
 
 var world: MapWorld
 var fx: Fx
 var vehicles: Array = []  # Array[Vehicle], filled by the game
+## Wrecks still on the map (and a vehicle still burning in its seat): they absorb rounds (`Game`).
+var wrecks: Array = []
 var _shots: Array[Dictionary] = []
 var _mines: Array[Dictionary] = []
 var _next_id := 0
@@ -88,8 +90,6 @@ func spawn(spec: Dictionary) -> void:
 		"team": spec.get("team", -1),
 		"ground": d.get("ground", false),
 		"air_only": d.get("air_only", false),
-		# Anti-air rounds fly free of the ground and use the original's vehicle hit test (`_aerial_hits`).
-		"radius": d.get("radius", 0.0),
 		"pitch": 0.0,
 		"pitch_decay": 0.0,
 		"pitch_dive": 0.0,
@@ -195,6 +195,10 @@ static var _shadow_meshes := {}
 
 
 ## Drop the cached meshes (grenades are built in the team colours; `TeamPalette.use`).
+## A mine's lamp, shared by every mine.
+static var _lamp_mesh: SphereMesh
+
+
 static func forget_meshes() -> void:
 	_projectile_meshes.clear()
 
@@ -314,29 +318,31 @@ func _physics_process(dt: float) -> void:
 	_tick_mines(dt)
 
 
-## Anti-air rounds against a vehicle, as the remake (`projectileHitsVehicle`, original `sub_414BF0`): the round is a
-## disc of `radius` that must overlap the vehicle's collision box (turned to heading + turret, as the remake does),
-## and be at the right height: within the helicopter's slab (its altitude to 10 px above, the round ±1.5 px), or for
-## a ground vehicle still low enough to meet its hull (10 px, the ASV 12, + 1.5).
-func _aerial_hits(pos: Vector3, radius: float, veh: Vehicle) -> bool:
-	var fp: Array = Vehicle.FOOTPRINT[veh.kind]
-	var yaw := veh.heading + veh.turret_yaw
-	var f := Vector2(sin(yaw), cos(yaw))
-	var r := Vector2(cos(yaw), -sin(yaw))
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for c in [f * fp[0] + r * fp[2], f * fp[0] - r * fp[2], -f * fp[1] - r * fp[2], -f * fp[1] + r * fp[2]]:
-		lo = lo.min(c)
-		hi = hi.max(c)
-	var d := Vector2(pos.x - veh.x, pos.z - veh.z)
-	var nearest := d.clamp(lo, hi)
-	if d.distance_to(nearest) > radius:
+## A round's step from `from` to `to` (x, height, z in wu) meets a vehicle, as every projectile meets one in the
+## original (`sub_426B70` → `sub_425E50` → `sub_414BF0` → `sub_414790`; ground and anti-air shots, turret missiles and
+## their tracer alike): the heights overlap as for cells (`MapWorld.round_hits`: the round spans the new height plus
+## the step's rise again; the vehicle its altitude plus its slab, 0–10 px, the ASV 0–12); the step's bounds overlap
+## the vehicle's unturned box (±12 px; the helicopter x ±12, −16…+35 px south of it, so its tail can be missed when
+## it's turned); and the new position lies inside the vehicle's outline turned to its heading (the edge sweep of the
+## original compares a relative segment with world points and never fires, so only the end point counts).
+static func round_meets_vehicle(from: Vector3, to: Vector3, veh: Vehicle) -> bool:
+	var vol := VolumeDb.vehicle(veh.kind)
+	if vol.is_empty():
 		return false
-	var y_px := pos.y * MapWorld.PX_PER_WORLD
+	var n := to.y * MapWorld.PX_PER_WORLD
+	var dz := n - from.y * MapWorld.PX_PER_WORLD
+	var base := veh.altitude * MapWorld.PX_PER_WORLD
+	if base + float(vol["zhi"]) < minf(n, n + dz) or maxf(n, n + dz) < base + float(vol["zlo"]):
+		return false
+	var px := MapWorld.PX_PER_WORLD
+	var unturned := Rect2(Vector2(veh.x - 12.0 / px, veh.z - 12.0 / px), Vector2(24.0, 24.0) / px)
 	if veh.kind == "helicopter":
-		var heli_px := veh.altitude * MapWorld.PX_PER_WORLD
-		return y_px + 1.5 >= heli_px and y_px - 1.5 <= heli_px + 10.0
-	return pos.y <= ((12.0 if veh.kind == "asv" else 10.0) + 1.5) / MapWorld.PX_PER_WORLD
+		unturned = Rect2(Vector2(veh.x - 12.0 / px, veh.z - 35.0 / px), Vector2(24.0, 51.0) / px)
+	if not unturned.intersects(Rect2(Vector2(from.x, from.z), Vector2.ZERO).expand(Vector2(to.x, to.z)), true):
+		return false
+	var d := Vector2(to.x - veh.x, to.z - veh.z)
+	var local := Vector2(d.dot(Vector2(cos(veh.heading), -sin(veh.heading))), d.dot(Vector2(sin(veh.heading), cos(veh.heading))))
+	return Geometry2D.is_point_in_polygon(local, vol["poly"])
 
 
 ## Returns true when the shot is spent.
@@ -352,7 +358,8 @@ func _step(s: Dictionary, dt: float) -> bool:
 		var v: Vector3 = s["vel"]
 		v.y -= s["gravity"] * dt
 		s["vel"] = v
-	var pos: Vector3 = s["pos"] + s["vel"] * dt
+	var from: Vector3 = s["pos"]
+	var pos: Vector3 = from + s["vel"] * dt
 	if s["pitch_decay"] > 0.0:
 		pos.y = minf(pos.y, AA_MAX_Y)
 	s["pos"] = pos
@@ -377,54 +384,47 @@ func _step(s: Dictionary, dt: float) -> bool:
 			_explode(s, pos, Impact.GROUND)
 			return true
 
-	# Vehicles.
-	for v in vehicles:
+	# Vehicles, and the wrecks of vehicles (the Destroyed Vehicle class has the same volume and absorbs rounds).
+	for v in vehicles + wrecks:
 		var veh := v as Vehicle
-		if veh == null or veh.is_destroyed() or veh == s["shooter"]:
+		if veh == null or veh == s["shooter"] or veh.drowned:
 			continue
-		# A turret missile hits its own side's vehicles too (`sub_433F60` has no team test).
-		if s["team"] == veh.team and s["team"] >= 0 and s["weapon"] != "turretMissile":
-			continue
-		if truce and s["team"] >= 0:
-			continue
+		var wreck := veh.is_destroyed()
+		if not wreck:
+			# A turret missile hits its own side's vehicles too (`sub_433F60` has no team test).
+			if s["team"] == veh.team and s["team"] >= 0 and s["weapon"] != "turretMissile":
+				continue
+			if truce and s["team"] >= 0:
+				continue
 		if s["air_only"] and not veh.is_airborne():
 			continue
-		var hit := false
-		if s["weapon"] == "turretMissile":
-			hit = _turret_missile_hits(pos, veh)
-		elif s["radius"] > 0.0:
-			hit = _aerial_hits(pos, s["radius"], veh)
-		else:
-			var vy := veh.altitude + 0.6
-			hit = Vector2(pos.x, pos.z).distance_to(Vector2(veh.x, veh.z)) < veh.radius + 0.35 and absf(pos.y - vy) < 1.3
-		if hit:
-			veh.take_damage(s["damage"])
+		if round_meets_vehicle(from, pos, veh):
+			if not wreck:
+				veh.take_damage(s["damage"])
 			_explode(s, pos, Impact.OBJECT)
 			return true
 
-	# Structures. The turret missile (weapon 4) is the same object class as every shell (`0x453500`): its cell hit
-	# `sub_433ED0` damages whatever map cell it meets, with no team test, so its own side's walls, buildings,
-	# trees and towers take it too (friendly fire); `sub_433F60` skips only its own gun. That kill earns nobody a
-	# structure. Its tracer (`Turrets.tracer_blocked`) holds the shot when the line meets its own side first.
+	# Structures: every round meets the map's volumes (`MapWorld.round_hits`), anti-air ones too. The turret missile
+	# (weapon 4) is the same object class as every shell (`0x453500`): its cell hit `sub_433ED0` damages whatever map
+	# cell it meets, with no team test, so its own side's walls, buildings, trees and towers take it too (friendly
+	# fire); `sub_433F60` skips only its own gun. That kill earns nobody a structure. Its tracer
+	# (`Turrets.tracer_blocked`) holds the shot when the line meets its own side first.
 	var turret_missile: bool = s["weapon"] == "turretMissile"
-	if s["ground"] or turret_missile:
-		var cell := world.round_hits_structure(pos.x, pos.y, pos.z)
-		if cell.x >= 0 and turret_missile and cell == s["ignore_cell"]:
-			cell = Vector2i(-1, -1)
-		if cell.x >= 0:
-			# An intact tower carries its gun object (`sub_418E30`), which takes the round first: the object
-			# impact (`sub_434A40`, record 3, MetalHit). Anything else is the map cell (`sub_4349F0`, record 4,
-			# SmallBoom). The impact sound plays as well as any stage-change blast.
-			var surface := Impact.STRUCTURE
-			if world.tile_info(cell.x, cell.y).get("item") == "turret" and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.INTACT:
-				surface = Impact.OBJECT
-			if _truce_spares(s["team"], cell):
-				pass
-			elif world.damage_cell(cell.x, cell.y, s["class"]) and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED and not turret_missile:
-				structure_destroyed.emit(s["team"], cell)
-			s["hit_cell"] = cell  # already damaged: the grenade's burst doesn't strike it again
-			_explode(s, pos, surface)
-			return true
+	var hit := world.round_hits(from, pos, s.get("ignore_cell", Vector2i(-1, -1)))
+	if not hit.is_empty():
+		var cell: Vector2i = hit["cell"]
+		# An intact tower carries its gun object (`sub_418E30`), which takes the round first: the object
+		# impact (`sub_434A40`, record 3, MetalHit). Anything else is the map cell (`sub_4349F0`, record 4,
+		# SmallBoom). The impact sound plays as well as any stage-change blast.
+		var surface := Impact.STRUCTURE
+		if world.tile_info(cell.x, cell.y).get("item") == "turret" and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.INTACT:
+			surface = Impact.OBJECT
+		if not hit["damage"] or _truce_spares(s["team"], cell):
+			pass
+		elif world.damage_cell(cell.x, cell.y, s["class"]) and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED and not turret_missile:
+			structure_destroyed.emit(s["team"], cell)
+		_explode(s, pos, surface)
+		return true
 
 	# Ground / sea.
 	if pos.y <= 0.0 and (s["ground"] or s["gravity"] > 0.0 or s["weapon"] == "turretMissile"):
@@ -438,35 +438,12 @@ func _step(s: Dictionary, dt: float) -> bool:
 	return false
 
 
-## Turret missile vs a vehicle (`projectileHitsVehicle`, not clipped to the ground): a 2.2 wu disk against the
-## vehicle's outline, then height: a ground vehicle only while the missile is down at hull height (10 px, ASV 12,
-## plus the round's 1.5), a helicopter within its 0–10 px slab.
-const TURRET_MISSILE_DISK := 2.2
-
-
 ## During a ceasefire a player's round can't damage the other side's structures.
 func _truce_spares(team: int, cell: Vector2i) -> bool:
 	if not truce or team < 0:
 		return false
 	var owner := world.cell_owner(cell.x, cell.y)
 	return owner >= 0 and owner != team
-
-
-func _turret_missile_hits(pos: Vector3, v: Vehicle) -> bool:
-	var fp: Array = Vehicle.FOOTPRINT[v.kind]
-	var h := v.heading
-	var f := Vector2(sin(h), cos(h))
-	var r := Vector2(cos(h), -sin(h))
-	var d := Vector2(pos.x - v.x, pos.z - v.z)
-	var along := clampf(d.dot(f), -float(fp[1]), float(fp[0]))
-	var across := clampf(d.dot(r), -float(fp[2]), float(fp[2]))
-	if d.distance_to(f * along + r * across) > TURRET_MISSILE_DISK:
-		return false
-	if v.kind == "helicopter":
-		var y_px := pos.y * 8.0
-		var heli_px := v.altitude * 8.0
-		return y_px + 1.5 >= heli_px and y_px - 1.5 <= heli_px + 10.0
-	return pos.y <= ((12.0 if v.kind == "asv" else 10.0) + 1.5) / 8.0
 
 
 ## What a round burst on, which picks its impact record (`sub_4347F0` → `off_453610`): 0 land, 1 water, 2 concrete
@@ -477,11 +454,14 @@ enum Impact { GROUND, OBJECT, STRUCTURE }
 func _explode(s: Dictionary, pos: Vector3, surface: Impact) -> void:
 	var hit_vehicle := surface == Impact.OBJECT
 	impact.emit(pos, s["team"], 1.6 if s["missile"] or s["weapon"] == "grenade" else 0.9)
-	# Rounds bursting on (or just over) a bridge deck damage it, drone shots too: a drone on your tail can break
-	# the bridge behind you.
-	if not hit_vehicle and pos.y < 1.5 and s["weapon"] != "turretMissile":
+	# Rounds ending on a bridge deck (its volume is −50…0.5 px, class 64) damage it, drone shots and turret missiles
+	# too: a drone on your tail can break the bridge behind you.
+	if not hit_vehicle and pos.y * MapWorld.PX_PER_WORLD <= 0.5:
 		var bc := world.cell_at(pos.x, pos.z)
 		if world.bridge_axis(bc.x, bc.y) != MapWorld.Span.NONE:
+			# Shells and missiles (object class `0x453500`, the turret's too) push the planks; grenades and drone shots don't.
+			if s["weapon"] != "grenade" and s["weapon"] != "droneShot":
+				world.note_span_push(bc.x, bc.y, Vector2(s["vel"].x, s["vel"].z))
 			# A span that breaks throws its planks (`sub_402FD0`, `TerrainView`), which make their own splashes.
 			world.damage_cell(bc.x, bc.y, s["class"])
 	var on_water := surface == Impact.GROUND and pos.y <= 0.05 and world.water_level(pos.x, pos.z) > 0
@@ -507,19 +487,14 @@ func _explode(s: Dictionary, pos: Vector3, surface: Impact) -> void:
 		var gm := mine_at(pos.x, pos.z, 0.8)
 		if gm >= 0 and _mines[gm]["arm"] <= 0.0:
 			sfx.emit("METALHIT")
-	# Grenades and missiles also scorch what they land on (bushes, small huts) like the remake's blast disk.
-	if s["weapon"] == "grenade" and not on_water:
-		var cell := world.cell_at(pos.x, pos.z)
-		if cell != s.get("hit_cell", Vector2i(-1, -1)) and world.solid_class(cell.x, cell.y) != "" and not _truce_spares(s["team"], cell):
-			if world.damage_cell(cell.x, cell.y, "grenade") and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED:
-				structure_destroyed.emit(s["team"], cell)
+	# No splash damage: the original's impact effects only play sounds (a grenade damages what it meets on the way down).
 
 
 # ── mines ─────────────────────────────────────────────────────────────────────
 # Web `weaponEffects.ts`: ASV mines arm in 2.6 s (blinking, BUTTON on each blink), field mines start armed and
 # belong to nobody. A vehicle at most 2.5 wu up within 2.95 wu + its size sets one off. The blast lasts 150 ticks,
-# 16 damage a tick inside a square that grows 0.5 → 1.5 → 2 → 2.5 wu (one 3.125 flash at tick 24), and it sets off
-# other mines inside it. Helicopter missiles below 6 wu detonate mines; grenades only clang off them.
+# 16 damage a tick inside a square that grows 0.5 → 1.5 → 2 → 2.5 wu (one 3.125 flash at tick 24), takes a hit point
+# a tick from every building inside it, and sets off other mines inside it. Helicopter missiles below 6 wu detonate mines; grenades only clang off them.
 
 const MINE_LAY_BEHIND := 2.5
 const MINE_BLAST_TICKS := 150
@@ -645,12 +620,13 @@ func _mine_visual() -> Node3D:
 	root.add_child(body)
 	var lamp := MeshInstance3D.new()
 	lamp.name = "Lamp"
-	var lm := SphereMesh.new()
-	lm.radius = 0.07
-	lm.height = 0.14
-	lm.radial_segments = 6
-	lm.rings = 3
-	lamp.mesh = lm
+	if _lamp_mesh == null:  # one for every mine
+		_lamp_mesh = SphereMesh.new()
+		_lamp_mesh.radius = 0.07
+		_lamp_mesh.height = 0.14
+		_lamp_mesh.radial_segments = 6
+		_lamp_mesh.rings = 3
+	lamp.mesh = _lamp_mesh
 	lamp.material_override = _lamp_off
 	lamp.position = Vector3(0, 0.18, 0)
 	root.add_child(lamp)
@@ -694,14 +670,6 @@ func detonate_mine(i: int) -> void:
 	sfx.emit("EXPLLAR")
 	fx.mine_blast(MapWorld.to_3d(p.x, p.y, 0.0))
 	_blasts.append({"pos": p, "ticks": 0, "acc": 0.0, "team": m["team"]})
-	# The blast also strikes what stands around it, once.
-	var c := world.cell_at(p.x, p.y)
-	for dr in range(-1, 2):
-		for dc in range(-1, 2):
-			var cc := world.cell_center(c.x + dc, c.y + dr)
-			if absf(cc.x - p.x) < 2.5 + 1.9 and absf(cc.y - p.y) < 2.5 + 1.9 and world.solid_class(c.x + dc, c.y + dr) != "":
-				if not _truce_spares(m["team"], Vector2i(c.x + dc, c.y + dr)):
-					world.damage_cell(c.x + dc, c.y + dr, "missile")
 
 
 func _blast_half(ticks: int) -> float:
@@ -725,17 +693,23 @@ func _tick_blasts(dt: float) -> void:
 			b["ticks"] += 1
 			var half := _blast_half(b["ticks"])
 			var p: Vector2 = b["pos"]
+			var team: int = b.get("team", -1)
 			for v in vehicles:
 				var veh := v as Vehicle
 				if veh == null or veh.is_destroyed() or veh.altitude > MINE_MAX_ALTITUDE:
 					continue
-				var team: int = b.get("team", -1)
 				if truce and team >= 0 and veh.team != team:
 					continue  # a team's blast spares the other side during a ceasefire
 				if absf(veh.x - p.x) < half + veh.radius * 0.5 and absf(veh.z - p.y) < half + veh.radius * 0.5:
 					veh.take_damage(MINE_BLAST_DAMAGE_PER_TICK)
 					if veh.is_destroyed() and team >= 0 and veh.team != team:
 						mine_kill.emit(team)
+			# What stands in the cube loses a hit point every tick (the original's only area damage).
+			for cell in world.blast_cells(p, half):
+				if _truce_spares(team, cell):
+					continue
+				if world.damage_cell(cell.x, cell.y, "blast") and world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED and team >= 0:
+					structure_destroyed.emit(team, cell)
 			blast_tick.emit(p, half)
 			# Chain reaction.
 			for j in range(_mines.size() - 1, -1, -1):

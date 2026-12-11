@@ -257,10 +257,15 @@ func _kill(t: Dictionary) -> void:
 	node.scale = Vector3(1.4, 0.12, 1.4)  # flattened
 	node.rotation.z = randf_range(-0.3, 0.3)
 	var splat := MeshInstance3D.new()
-	var k := MeshKit.new()
-	k.blob(Vector3.ZERO, Vector3(0.6, 0.03, 0.5), Color(0.55, 0.06, 0.05), randi(), 0.35)
-	splat.mesh = k.commit()
+	# A few splat shapes, built once each, instead of a new mesh per man (the draw still takes one `randi`, as before).
+	var shape := randi() % SPLAT_SHAPES
+	if not _splats.has(shape):
+		var k := MeshKit.new()
+		k.blob(Vector3.ZERO, Vector3(0.6, 0.03, 0.5), Color(0.55, 0.06, 0.05), shape, 0.35)
+		_splats[shape] = k.commit()
+	splat.mesh = _splats[shape]
 	splat.position = node.position + Vector3(0, 0.02, 0)
+	splat.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # tweened every frame
 	add_child(splat)
 	var tw := create_tween()
 	tw.tween_interval(DEATH_SHOW + 2.5)
@@ -289,6 +294,11 @@ func _on_blast(at: Vector2, half: float) -> void:
 
 
 ## Drop the cached soldier meshes (they are built in the team colours; `TeamPalette.use`).
+## Blood splat shapes (`_kill`): SPLAT_SHAPES seeds, each built the first time it is drawn.
+const SPLAT_SHAPES := 6
+static var _splats := {}
+
+
 static func forget_meshes() -> void:
 	_meshes.clear()
 
@@ -347,10 +357,14 @@ func _animate_all(dt: float) -> void:
 		var swing := 0.0 if still else sin(t["anim"]) * (0.25 if swim else 0.7)
 		node.position = MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y - 0.55 if swim else (0.0 if still else absf(sin(t["anim"])) * 0.05))
 		node.rotation.y = -t["heading"]
-		node.get_node("LegL").rotation.x = swing
-		node.get_node("LegR").rotation.x = -swing
-		node.get_node("ArmL").rotation.x = -swing * (1.6 if swim else 0.8)
-		node.get_node("ArmR").rotation.x = -2.4 if t["state"] == "throw" else swing * (1.6 if swim else 0.8)  # arm back over the shoulder
+		var limbs: Array = t.get("limbs", [])
+		if limbs.is_empty():  # looked up once per man, not by name every frame
+			limbs = [node.get_node("LegL"), node.get_node("LegR"), node.get_node("ArmL"), node.get_node("ArmR")]
+			t["limbs"] = limbs
+		(limbs[0] as Node3D).rotation.x = swing
+		(limbs[1] as Node3D).rotation.x = -swing
+		(limbs[2] as Node3D).rotation.x = -swing * (1.6 if swim else 0.8)
+		(limbs[3] as Node3D).rotation.x = -2.4 if t["state"] == "throw" else swing * (1.6 if swim else 0.8)  # arm back over the shoulder
 
 
 # ── network ───────────────────────────────────────────────────────────────────

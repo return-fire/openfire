@@ -101,6 +101,10 @@ var _quarter := 0  # the quarter turn that points team 0's base at the centre (`
 var _streets: Array[Vector2i] = []  # team 0's street cells (team 1's are their mirrors)
 var _street_ends: Array = []  # [cell, direction] where a team 0 street stops short of the water or its length
 var _levels := PackedByteArray()  # N×N blocks
+## Per tile, what `_shape_land` found: the one level all its blocks have (Level), or MIXED when they differ (or may), so
+## `_cut_channel` and `_pick_ground_tiles` only look at the blocks of tiles that need it.
+var _tile_level := PackedByteArray()
+const MIXED := 255
 var _tiles := PackedByteArray()
 var _reserved := PackedByteArray()  # tiles kept clear of props (bases, roads)
 var _bases: Array[Vector2i] = []
@@ -222,17 +226,45 @@ func _shape_land() -> void:
 			var edge := minf(minf(p.x, p.y), minf(COLS - p.x, ROWS - p.y))
 			v = minf(v, (edge - 6.0) / 8.0)
 			h[y * hn + x] = v
+	# Blocks: bilinear from the 3 × 3 height samples over their tile, so a tile whose samples are all clearly on one
+	# side of both thresholds has that level in every block (the margin of 0.0001 is far wider than any rounding);
+	# only the others are worked out block by block. The same levels as working out every block.
 	_levels.resize(N * N)
-	for y in N:
-		for x in N:
-			var fx := (x + 0.5) / SUB * 2.0
-			var fy := (y + 0.5) / SUB * 2.0
-			var x0 := mini(int(fx), hn - 2)
-			var y0 := mini(int(fy), hn - 2)
-			var tx := fx - x0
-			var ty := fy - y0
-			var v := lerpf(lerpf(h[y0 * hn + x0], h[y0 * hn + x0 + 1], tx), lerpf(h[(y0 + 1) * hn + x0], h[(y0 + 1) * hn + x0 + 1], tx), ty)
-			_levels[y * N + x] = Level.LAND if v > 0.0 else (Level.SHALLOW if v > -0.22 else Level.DEEP)
+	_levels.fill(Level.DEEP)
+	_tile_level.resize(COLS * ROWS)
+	for row in ROWS:
+		for col in COLS:
+			var i0 := row * 2 * hn + col * 2
+			var lo := INF
+			var hi := -INF
+			for k in [i0, i0 + 1, i0 + 2, i0 + hn, i0 + hn + 1, i0 + hn + 2, i0 + 2 * hn, i0 + 2 * hn + 1, i0 + 2 * hn + 2]:
+				lo = minf(lo, h[k])
+				hi = maxf(hi, h[k])
+			var level := MIXED
+			if hi < -0.2201:
+				level = Level.DEEP
+			elif lo > 0.0001:
+				level = Level.LAND
+			elif hi < -0.0001 and lo > -0.2199:
+				level = Level.SHALLOW
+			_tile_level[row * COLS + col] = level
+			if level == Level.DEEP:
+				continue
+			for by in SUB:
+				var y := row * SUB + by
+				for bx in SUB:
+					var x := col * SUB + bx
+					if level != MIXED:
+						_levels[y * N + x] = level
+						continue
+					var fx := (x + 0.5) / SUB * 2.0
+					var fy := (y + 0.5) / SUB * 2.0
+					var x0 := mini(int(fx), hn - 2)
+					var y0 := mini(int(fy), hn - 2)
+					var tx := fx - x0
+					var ty := fy - y0
+					var v := lerpf(lerpf(h[y0 * hn + x0], h[y0 * hn + x0 + 1], tx), lerpf(h[(y0 + 1) * hn + x0], h[(y0 + 1) * hn + x0 + 1], tx), ty)
+					_levels[y * N + x] = Level.LAND if v > 0.0 else (Level.SHALLOW if v > -0.22 else Level.DEEP)
 	_has_channel = _rng.randf() < 0.7
 	_strait = _has_channel and _rng.randf() < 0.4
 	_dir = (Vector2(_bases[1]) - Vector2(_bases[0])).normalized()
@@ -248,13 +280,25 @@ func _cut_channel() -> void:
 	var perp := Vector2(-_dir.y, _dir.x)
 	var mid := Vector2(COLS, ROWS) * 0.5
 	var half_width := 2.0 if _strait else 0.75
-	for y in N:
-		for x in N:
-			if _levels[y * N + x] != Level.LAND:
+	# Only tiles with land, near the channel's line: a block is at most 0.53 tiles along `_dir` from its tile's centre
+	# (0.375 tiles each way), so a tile whose centre is 0.75 further than the channel's half width has nothing to cut.
+	for row in ROWS:
+		for col in COLS:
+			var level := _tile_level[row * COLS + col]
+			if level == Level.DEEP or level == Level.SHALLOW:
 				continue
-			var rel := (Vector2(x, y) + Vector2(0.5, 0.5)) / SUB - mid
-			if absf(rel.dot(_dir)) < half_width and (_strait or absf(rel.dot(perp)) > 1.0):
-				_levels[y * N + x] = Level.SHALLOW
+			if absf((Vector2(col + 0.5, row + 0.5) - mid).dot(_dir)) >= half_width + 0.75:
+				continue
+			_tile_level[row * COLS + col] = MIXED
+			for by in SUB:
+				var y := row * SUB + by
+				for bx in SUB:
+					var x := col * SUB + bx
+					if _levels[y * N + x] != Level.LAND:
+						continue
+					var rel := (Vector2(x, y) + Vector2(0.5, 0.5)) / SUB - mid
+					if absf(rel.dot(_dir)) < half_width and (_strait or absf(rel.dot(perp)) > 1.0):
+						_levels[y * N + x] = Level.SHALLOW
 
 
 ## Whether `c` is on the ford's lane: kept clear of props and field pieces so the ford stays open to vehicles.
@@ -303,12 +347,22 @@ func _pick_ground_tiles() -> void:
 	var patterns := _coast_patterns()
 	for row in ROWS:
 		for col in COLS:
-			var counts := [0, 0, 0]
-			for by in SUB:
-				for bx in SUB:
-					counts[_levels[(row * SUB + by) * N + col * SUB + bx]] += 1
+			var level := _tile_level[row * COLS + col]
+			var key := 0
+			if level == MIXED:
+				# Its blocks as one base-3 number (the coast lookup's key); all alike after all, it's that level.
+				var first := _levels[row * SUB * N + col * SUB]
+				var same := true
+				for by in SUB:
+					var base := (row * SUB + by) * N + col * SUB
+					for bx in SUB:
+						var l := _levels[base + bx]
+						key = key * 3 + l
+						same = same and l == first
+				if same:
+					level = first
 			var id: int
-			if counts[Level.LAND] == SUB * SUB:
+			if level == Level.LAND:
 				var p := patches.get_noise_2d(col, row)
 				if p > 0.45:
 					id = OLIVE_IDS[_rng.randi() % OLIVE_IDS.size()]
@@ -316,32 +370,52 @@ func _pick_ground_tiles() -> void:
 					id = DARK_SAND_IDS[_rng.randi() % DARK_SAND_IDS.size()]
 				else:
 					id = SAND_IDS[_rng.randi() % SAND_IDS.size()]
-			elif counts[Level.DEEP] == SUB * SUB:
+			elif level == Level.DEEP:
 				id = DEEP_ID
-			elif counts[Level.SHALLOW] == SUB * SUB:
+			elif level == Level.SHALLOW:
 				id = SHALLOW_IDS[_rng.randi() % SHALLOW_IDS.size()]
 			else:
-				id = _best_coast(col, row, patterns)
+				id = _best_coast(key, col, row, patterns)
 			_tiles[row * COLS + col] = id
 
 
-## The coast tile whose look (and, less, whose water for play) matches this tile's blocks best.
-func _best_coast(col: int, row: int, patterns: Array) -> int:
-	var want := PackedByteArray()
-	for by in SUB:
-		for bx in SUB:
-			want.append(_levels[(row * SUB + by) * N + col * SUB + bx])
+## For each block pattern seen (`_pick_ground_tiles`' key), which coast patterns match it at the lowest cost.
+static var _best_masks := {}
+
+
+## The coast tile whose look (and, less, whose water for play) matches this tile's blocks best: the lowest whole-number
+## cost (look 2 per level off, play 1), ties between equally good tiles going either way by a random draw per pattern.
+## The patterns that share the lowest cost depend only on the blocks, so they are worked out once per pattern of
+## blocks; the draws are still made, one per pattern in order, so the generator's random stream doesn't move. (The
+## draw used to be added to each cost as up to 0.4; costs are whole numbers, so only the cheapest could ever win.)
+func _best_coast(key: int, col: int, row: int, patterns: Array) -> int:
+	var mask: PackedByteArray = _best_masks.get(key, PackedByteArray())
+	if mask.is_empty():
+		var want := PackedByteArray()
+		for by in SUB:
+			for bx in SUB:
+				want.append(_levels[(row * SUB + by) * N + col * SUB + bx])
+		var costs := PackedInt32Array()
+		var lowest := 1 << 30
+		for p in patterns:
+			var look: PackedByteArray = p[1]
+			var play: PackedByteArray = p[2]
+			var cost := 0
+			for i in want.size():
+				cost += absi(int(want[i]) - int(look[i])) * 2 + absi(int(want[i]) - int(play[i]))
+			costs.append(cost)
+			lowest = mini(lowest, cost)
+		mask.resize(costs.size())
+		for i in costs.size():
+			mask[i] = 1 if costs[i] == lowest else 0
+		_best_masks[key] = mask
 	var best_id := 0
-	var best_cost := INF
-	for p in patterns:
-		var look: PackedByteArray = p[1]
-		var play: PackedByteArray = p[2]
-		var cost := _rng.randf() * 0.4  # ties between equally good tiles go either way
-		for i in want.size():
-			cost += absi(int(want[i]) - int(look[i])) * 2.0 + absi(int(want[i]) - int(play[i]))
-		if cost < best_cost:
-			best_cost = cost
-			best_id = p[0]
+	var best := INF
+	for i in mask.size():
+		var draw := _rng.randf()
+		if mask[i] == 1 and draw < best:
+			best = draw
+			best_id = patterns[i][0]
 	return best_id
 
 

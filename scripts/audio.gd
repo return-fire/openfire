@@ -1,5 +1,5 @@
 ## Plays the game sounds from `GamePaths.sound_dir()`: the player's imported Return Fire files (wav/ effects, music/
-## cut from SCORE.WAV by `OriginalImport`), or a developer's res://media (`pnpm godot:data`, with mp3 music). Read raw,
+## cut from SCORE.WAV by `OriginalImport`), or a developer's res://media (with mp3 music). Read raw,
 ## no import step.
 class_name Audio
 extends Node
@@ -21,7 +21,10 @@ const MUSIC := {
 ## Keys that play once, not looping: the cuts the original marks "play once" or that end on their own, and the drums.
 const ONCE := ["tank_death", "jeep_death", "asv_death", "heli_death", "discovery", "flag", "sub", "drums"]
 
-var _streams := {}
+## Every sound and track read so far, by full path (and "music:<dir>:<key>" for a developer file serving a music key):
+## shared by every `Audio`, so a new match reads nothing again. `warm_up` fills it behind the title screen.
+static var _streams := {}
+static var _warm_thread: Thread
 var _players: Array[AudioStreamPlayer] = []
 var _music := AudioStreamPlayer.new()
 var _loop := AudioStreamPlayer.new()
@@ -53,20 +56,91 @@ func _dir() -> String:
 
 
 func _load(file: String) -> AudioStream:
-	if _streams.has(file):
-		return _streams[file]
 	var path := _dir().path_join(file)
-	var stream: AudioStream = null
-	if FileAccess.file_exists(path):
-		if file.ends_with(".mp3"):
-			var mp3 := AudioStreamMP3.new()
-			mp3.data = FileAccess.get_file_as_bytes(path)
-			mp3.loop = true
-			stream = mp3
-		else:
-			stream = _read_wav(FileAccess.get_file_as_bytes(path))
-	_streams[file] = stream
-	return stream
+	if not _streams.has(path):
+		_streams[path] = _read_stream(path)
+	return _streams[path]
+
+
+static func _read_stream(path: String) -> AudioStream:
+	if not FileAccess.file_exists(path):
+		return null
+	if path.ends_with(".mp3"):
+		var mp3 := AudioStreamMP3.new()
+		mp3.data = FileAccess.get_file_as_bytes(path)
+		mp3.loop = true
+		return mp3
+	if path.ends_with(".res"):
+		return ResourceLoader.load(path, "AudioStreamWAV")
+	return _read_wav(FileAccess.get_file_as_bytes(path))
+
+
+## Reads every sound effect and music track into the shared cache on a thread, so a deploy or a flag pickup never
+## stalls a frame reading a file (a track took up to 13 ms). Called behind the title screen; reads only what isn't
+## cached yet, so calling it again (after an import) costs little. Not without a window (tests, tools).
+static func warm_up() -> void:
+	if DisplayServer.get_name() == "headless" or not GamePaths.has_media():
+		return
+	if _warm_thread != null:
+		if _warm_thread.is_alive():
+			return
+		_warm_thread.wait_to_finish()
+	var dir := GamePaths.sound_dir()
+	var paths: Array[String] = []
+	for sub in ["wav", "music"]:
+		if DirAccess.dir_exists_absolute(dir.path_join(sub)):
+			for f in DirAccess.get_files_at(dir.path_join(sub)):
+				if f.get_extension().to_lower() in ["wav", "res"]:
+					paths.append(dir.path_join(sub).path_join(f))
+	for key in MUSIC:
+		paths.append(dir.path_join(MUSIC[key]))
+	paths = paths.filter(func(path: String) -> bool: return not _streams.has(path))
+	if paths.is_empty():
+		return
+	_warm_thread = Thread.new()
+	_warm_thread.start(_read_all.bind(dir, paths))
+
+
+## The warm-up thread: reads `paths` into its own dictionary, with each developer music key's own copy of its track
+## (`_music_stream`; copying an MP3 parses it again), and hands the lot to the main thread to merge.
+static func _read_all(dir: String, paths: Array[String]) -> void:
+	var read := {}
+	for path in paths:
+		read[path] = _read_stream(path)
+	for key in MUSIC:
+		var base = read.get(dir.path_join(MUSIC[key]))
+		if base != null and not FileAccess.file_exists(dir.path_join("music/%s.res" % key)):
+			read["music:%s:%s" % [dir, key]] = _music_copy(base, key)
+	_merge.call_deferred(read)
+
+
+## A music key's stream from a developer track: looping, unless the key plays once. The track itself serves, set that
+## way; a copy is made only for a key that plays once from a file another key loops (a copy of an MP3 holds all its data
+## again: copying every track held about 60 MB twice).
+static func _music_copy(s: AudioStream, key: String) -> AudioStream:
+	if s is AudioStreamMP3:
+		var loop := not key in ONCE
+		var shared := false
+		for other in MUSIC:
+			if other != key and MUSIC[other] == MUSIC[key] and (not other in ONCE) != loop:
+				shared = true
+		if shared and not loop:
+			s = s.duplicate()
+		(s as AudioStreamMP3).loop = loop
+	return s
+
+
+static func _merge(read: Dictionary) -> void:
+	for path in read:
+		if not _streams.has(path):
+			_streams[path] = read[path]
+
+
+## Waits for a warm-up still reading (on quit), so its thread ends before the engine does.
+static func finish_warm_up() -> void:
+	if _warm_thread != null:
+		_warm_thread.wait_to_finish()
+		_warm_thread = null
 
 
 ## Tolerant PCM WAV reader: some of the original files carry chunk sizes that run past the end, which Godot's own
@@ -105,14 +179,21 @@ static func _read_wav(bytes: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
-## Sound records that reuse another sample at their own rate and volume (decoded from the original's effect scripts,
-## web `weaponSfx.ts`).
+## Sound records that reuse another sample at their own volume. On PC the original plays every one-shot at its file's
+## own rate (`sub_42CF00` sets only pan and volume; the record's rate field never reaches DirectSound), so these keep
+## pitch 1: MetalHit1–4 are all MetalHi, SmallBoom is Boom, and the debris landings' SmDirt / SmConcrete are DirtHit /
+## Concrete, each at its record's volume (attenuation vol / 200 − 30 dB: 0xCCC → −13.6 dB).
 const VARIANTS := {
-	# Object hit (`0x44D380`): MetalHit1–4 at random, all MetalHi at rates 1, 1, 0.8 and 1.3.
-	"METALHIT": ["METALHI", [1.0, 1.0, 0.8, 1.3], -5.0],
-	# SmallBoom: Boom at twice its rate and ~0.55 of its volume (0xCCC vs 0x1777).
-	"SMALLBOOM": ["BOOM", [2.0], -9.2],
+	"METALHIT": ["METALHI", [1.0], -5.0],
+	"SMALLBOOM": ["BOOM", [1.0], -13.6],
+	"SMDIRT": ["DIRTHIT", [1.0], -13.6],
+	"SMCONCRETE": ["CONCRETE", [1.0], -13.6],
 }
+## The sounds the original does play at a set rate, and cuts short: the bunker lift's (`sub_40B980`, 11000 Hz × the
+## lift script's factor through `sub_42D940`): PreRaise at 0.75 (8250 Hz) stopped after 46 ticks, Raise at 0.85
+## (9350 Hz) after 240. [pitch against the file's own 11025 Hz, seconds].
+const RATED := {"PRERAIS": [8250.0 / 11025.0, 46.0 / 60.0], "RAISE": [9350.0 / 11025.0, 240.0 / 60.0]}
+var _plays := 0
 
 
 func play(sound: String, volume_db: float = -4.0) -> void:
@@ -127,6 +208,10 @@ func play(sound: String, volume_db: float = -4.0) -> void:
 		pitch = (v[1] as Array).pick_random()
 		volume_db = v[2]
 		sound = v[0]
+	var cut := 0.0
+	if RATED.has(sound):
+		pitch = RATED[sound][0]
+		cut = RATED[sound][1]
 	var s := _load("wav/%s.wav" % sound)
 	if s == null:
 		return
@@ -136,6 +221,13 @@ func play(sound: String, volume_db: float = -4.0) -> void:
 			p.volume_db = volume_db
 			p.pitch_scale = pitch
 			p.play()
+			_plays += 1
+			p.set_meta("play", _plays)
+			if cut > 0.0:
+				var tag := _plays
+				get_tree().create_timer(cut).timeout.connect(func() -> void:
+					if is_instance_valid(p) and p.get_meta("play", 0) == tag:
+						p.stop())
 			return
 
 
@@ -193,13 +285,10 @@ func _music_stream(key: String) -> AudioStream:
 		return _streams[res]
 	if not MUSIC.has(key):
 		return null
-	var own := "music:" + key  # a developer file can serve two keys, one looping and one not
+	var own := "music:%s:%s" % [_dir(), key]  # a developer file can serve two keys, one looping and one not
 	if not _streams.has(own):
 		var s := _load(MUSIC[key])
-		if s is AudioStreamMP3:
-			s = s.duplicate()
-			(s as AudioStreamMP3).loop = not key in ONCE
-		_streams[own] = s
+		_streams[own] = _music_copy(s, key) if s != null else null
 	return _streams[own]
 
 
@@ -218,10 +307,13 @@ static func frame_count(s: AudioStreamWAV) -> int:
 	return int(round(s.get_length() * s.mix_rate))
 
 
-func loop(sound: String) -> void:
+## Plays `sound` looping until another (or "") is asked for. `pitch`: the helicopter's rotor runs its loop at
+## 2621 + 2621 × rotor speed Hz (`sub_41D910`), which the game passes in every frame.
+func loop(sound: String, pitch: float = 1.0) -> void:
 	if sound == "" or not _audible or not Progress.setting("sound", true):
 		_loop.stop()
 		return
+	_loop.pitch_scale = maxf(pitch, 0.01)
 	var s := _load("wav/%s.wav" % sound) as AudioStreamWAV
 	if s == null:
 		return

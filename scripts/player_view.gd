@@ -29,15 +29,13 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
 	column.add_theme_constant_override("separation", 0)
 	add_child(column)
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(svc)
+	var view := SharpView.new(viewport)  # rendered at the window's real resolution, not the 1280×720 canvas
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(view)
 	viewport.msaa_3d = Viewport.MSAA_2X
 	viewport.audio_listener_enable_3d = false
 	viewport.scaling_3d_scale = Display.scale_3d()
 	viewport.add_to_group(Display.SCALED_GROUP)
-	svc.add_child(viewport)
 	viewport.add_child(camera)
 	camera.current = true
 
@@ -64,6 +62,14 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	death.setup(team)
 	add_child(pool)
 	pool.setup(slot, team, stats, world, map_name, bindings, solo)
+	pool.visibility_changed.connect(_pool_shown)
+	_pool_shown()
+
+
+## The pool covers this whole view at once (no fade), so the match underneath stops rendering while it is up: 4–15 ms of
+## GPU a frame back, per player in hotseat. It renders again on the frame the pool goes.
+func _pool_shown() -> void:
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if pool.visible else SubViewport.UPDATE_WHEN_PARENT_VISIBLE
 
 
 func show_pool(lives: Dictionary, sel: int, message: String) -> void:
@@ -86,7 +92,7 @@ func update_vehicle(v: Vehicle) -> void:
 
 
 func _process(_dt: float) -> void:
-	minimap.queue_redraw()
+	minimap.refresh()
 
 
 func set_player_name(n: String) -> void:

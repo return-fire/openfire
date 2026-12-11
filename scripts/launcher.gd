@@ -21,7 +21,7 @@ const PAD := 6.0
 const BOXART := preload("res://assets/launcher/boxart.jpg")
 const LOGO := preload("res://assets/logo.svg")
 
-const AMBER := Color8(245, 184, 56)
+const AMBER := Kit.AMBER
 const LAMP := {"red": Color8(255, 74, 58), "amber": Color8(255, 176, 46), "green": Color8(95, 224, 90)}
 
 enum State { MISSING, HELP, READING, READY, WRONG }
@@ -166,9 +166,7 @@ func _build() -> void:
 	_text.add_theme_font_size_override("normal_font_size", 16)
 	_text.add_theme_font_size_override("bold_font_size", 16)
 	_text.add_theme_font_size_override("mono_font_size", 15)
-	var mono := SystemFont.new()
-	mono.font_names = PackedStringArray(["Menlo", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "monospace"])
-	_text.add_theme_font_override("mono_font", mono)
+	_text.add_theme_font_override("mono_font", Kit.mono_font())
 	_text.meta_clicked.connect(func(meta: Variant) -> void: OS.shell_open(str(meta)))
 	col.add_child(_text)
 	_bar = ProgressBar.new()
@@ -415,6 +413,10 @@ func _work(path: String) -> String:
 	return "" if ok else (imp.error if imp.error != "" else "Import stopped.")
 
 
+## The last [percent, step] shown while reading.
+var _shown_progress := []
+
+
 func _set_found(found: Dictionary, imp: OriginalImport) -> void:
 	_found = found
 	_importer = imp
@@ -425,7 +427,10 @@ func _process(_dt: float) -> void:
 		return
 	if _importer:
 		var p := _importer.progress()
-		_show_progress(p[0], p[1])
+		var shown := [roundi(float(p[0]) * 100.0), p[1]]
+		if shown != _shown_progress:  # the text is re-parsed on every change: only when the percentage or step moves
+			_shown_progress = shown
+			_show_progress(p[0], p[1])
 	if _thread.is_alive():
 		return
 	var err: String = _thread.wait_to_finish()

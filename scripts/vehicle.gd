@@ -116,6 +116,19 @@ var _heli_takeoff := 0.0
 var _heli_climb_dir := 1.0
 var _heli_shot_side := false
 var _rotor_speed := 0.0
+## Skimming (`sub_41BBA0`): moving fast enough on water, with a wake behind it. `_skim_frame` is the wake's frame
+## (state +72): it starts at 4 and runs +0.2 a tick, looping 8–13 while the vehicle keeps going on shallow water;
+## otherwise it runs out to 13, wraps, and the state ends once it passes 3.
+var skimming := false
+var _skim_frame := 0.0
+## Whether the last ground move went through (`_apply_move`), the original's "moved" for the water handlers.
+var _moved := false
+
+
+## The helicopter rotor's loop rate as a pitch of its 11025 Hz file: 2621 + 2621 × rotor speed Hz (`sub_41D910`): 0.36 idling
+## on the ground (speed 0.5), 1.19 flying (4.0).
+func rotor_pitch() -> float:
+	return (2621.0 + 2621.0 * _rotor_speed) / 11025.0
 var _landing: Dictionary = {}
 var landed := false
 var _sink_px := 0.0
@@ -155,6 +168,9 @@ var _last_exhaust_speed := 0.0
 var _damage_level := 0
 var _rotor: Node3D
 var _tail_rotor: Node3D
+## The rotor blur's material and the jeep's wheel set, looked up once at setup (`_sync_visual` runs every tick).
+var _blur_mat: StandardMaterial3D
+var _wheel_set: Node3D
 
 
 func setup(p_kind: String, p_team: int, p_world: MapWorld, p_stats: Dictionary, spawn: Vector2) -> void:
@@ -180,6 +196,10 @@ func setup(p_kind: String, p_team: int, p_world: MapWorld, p_stats: Dictionary, 
 	_turret = _model.get_node_or_null("Turret")
 	_rotor = _model.get_node_or_null("Rotor")
 	_tail_rotor = _model.get_node_or_null("TailRotor")
+	var blur := _rotor.get_node_or_null("Blur") as MeshInstance3D if _rotor else null
+	if blur:
+		_blur_mat = (blur.mesh as CylinderMesh).material as StandardMaterial3D
+	_wheel_set = _model.get_node_or_null("Wheels") as Node3D
 	for w in _model.find_children("*", "Node3D", true, false):
 		if w.has_meta("radius"):
 			_wheels.append(w as Node3D)
@@ -352,6 +372,7 @@ func _apply_move(nx: float, nz: float, prev_heading: float) -> void:
 		ok = _can_move_to(nx, nz)
 	elif not ok:
 		drive_speed = -drive_speed / 4.0
+	_moved = ok
 	if ok:
 		var p := world.clamp_xz(Vector2(nx, nz))
 		x = p.x
@@ -381,14 +402,15 @@ func _update_ground(dt: float, input: Dictionary) -> void:
 	heading += steer * _turn_speed * dt
 	_apply_road_assist(drive_throttle, steer, dt)
 	var step := _step_drive_speed(drive_throttle, cap_mul, dt, coast) * dt
-	var px := x
-	var pz := z
-	_apply_move(x + sin(heading) * step, z + cos(heading) * step, prev_heading)
-	_apply_water(dt)
-	# `sub_4028C0` / `sub_402CD0`: forward over 0.5 px/tick crushes what the footprint meets (the jeep only tents).
-	if drive_speed > CRUSH_MIN_SPEED and (x != px or z != pz):
+	var nx := x + sin(heading) * step
+	var nz := z + cos(heading) * step
+	# `sub_4028C0` / `sub_402CD0`: forward over 0.5 px/tick crushes what the footprint meets at the new position (the
+	# jeep only tents), inside the move test, so it is flattened even when something else then stops the move.
+	if drive_speed > CRUSH_MIN_SPEED and step != 0.0:
 		var fp: Array = FOOTPRINT[kind]
-		world.crush_under(x, z, heading, fp[0], fp[1], fp[2], kind)
+		world.crush_under(nx, nz, heading, fp[0], fp[1], fp[2], kind)
+	_apply_move(nx, nz, prev_heading)
+	_apply_water(dt)
 
 
 func _update_steer_angle(steer: float, dt: float) -> void:
@@ -418,6 +440,43 @@ func _apply_water(dt: float) -> void:
 		_sink_px = maxf(0.0, _sink_px - SINK_PX_PER_SEC * dt)
 	else:
 		_sink_px = 0.0
+	_update_skim(level, floats, dt)
+
+
+## The original's skimming state (`sub_41BBA0`, entered from the ground handler `sub_41B940`): a vehicle that moved
+## forward at least `sub_41ADF0` · top speed / 2 on water (the water factor 0.75, 0.25 on floats) starts skimming at
+## wake frame 4. While skimming, deep water hands over to sinking (unless on floats); keeping going on shallow water
+## loops the wake (8–13), anything else lets it run out.
+func _update_skim(level: int, floats: bool, dt: float) -> void:
+	var ticks := dt * 60.0
+	if skimming:
+		var prev := _skim_frame
+		_skim_frame += 0.2 * ticks
+		if level == 2 and not floats:
+			skimming = false  # sinking takes over (`_sink_px`)
+			_skim_frame = 0.0
+			return
+		var going := level == 1 and _moved and drive_speed > 0.0
+		if _skim_frame < 13.0:
+			if not going and floorf(prev) <= 3.0 and floorf(_skim_frame) > 3.0:
+				skimming = false
+				_skim_frame = 0.0
+		else:
+			_skim_frame -= 5.0 if going else 13.0
+		return
+	if level == 0 or (level == 2 and not floats) or _sink_px > 0.0:
+		return
+	if _moved and (0.25 if floats else 0.75) * move_speed * 0.5 <= drive_speed:
+		skimming = true
+		_skim_frame = 4.0
+
+
+## How strong the wake is: 1 while it runs (frames 4–13), fading as it runs out after the wrap (0–3), 0 when not
+## skimming.
+func wake_strength() -> float:
+	if not skimming:
+		return 0.0
+	return 1.0 if _skim_frame >= 4.0 else 0.35 + _skim_frame * 0.1
 
 
 func _update_rotor(dt: float) -> void:
@@ -770,14 +829,14 @@ func _sync_visual() -> void:
 		rotation.x = -clampf(drive_speed * 0.004, -0.04, 0.04)
 	if _turret and not _wrecked_visual:
 		_turret.rotation.y = -turret_yaw
-	if _rotor:
-		var blur := _rotor.get_node_or_null("Blur") as MeshInstance3D
-		if blur:
-			((blur.mesh as CylinderMesh).material as StandardMaterial3D).albedo_color.a = clampf((_rotor_speed - 1.5) / 2.5, 0.0, 0.32)
-	if kind == "jeep":
-		var wheels := _model.get_node_or_null("Wheels")
-		if wheels:
-			wheels.scale = Vector3.ONE * (1.0 + tire_inflation * 0.35)
+	if _rotor and _blur_mat:
+		var alpha := clampf((_rotor_speed - 1.5) / 2.5, 0.0, 0.32)
+		if _blur_mat.albedo_color.a != alpha:  # the material may be shared: writing the same value would change nothing
+			_blur_mat.albedo_color.a = alpha
+	if kind == "jeep" and _wheel_set:
+		var inflated := Vector3.ONE * (1.0 + tire_inflation * 0.35)
+		if _wheel_set.scale != inflated:
+			_wheel_set.scale = inflated
 	var dl := 0 if health >= max_health * 0.5 else (1 if health >= max_health * 0.25 else 2)
 	if dl > _damage_level and not is_destroyed():
 		_add_battle_damage(dl)
@@ -936,7 +995,7 @@ func get_state() -> Dictionary:
 	return {
 		"k": kind, "t": team, "id": deploy_id,
 		"p": Vector4(x, z, heading, altitude), "tu": turret_yaw, "v": vel, "ds": drive_speed,
-		"h": health, "f": fuel, "a": ammo, "a2": ammo2, "sk": _sink_px, "rs": _rotor_speed,
+		"h": health, "f": fuel, "a": ammo, "a2": ammo2, "sk": _sink_px, "sw": _skim_frame if skimming else -1.0, "rs": _rotor_speed,
 		"fl": carrying_flag, "ti": tires_inflated, "hm": heli_missiles, "dr": drowned, "hy": _heli_yaw_rate, "lw": lowering, "ri": rising,
 		"lp": launcher_pitch, "fo": carrying_own_flag,
 	}
@@ -944,6 +1003,7 @@ func get_state() -> Dictionary:
 
 func apply_state(s: Dictionary, dt: float) -> void:
 	var p: Vector4 = s["p"]
+	var jumped := Vector2(p.x - x, p.y - z).length() > MapWorld.TILE * 2.0
 	x = p.x
 	z = p.y
 	heading = p.z
@@ -953,6 +1013,8 @@ func apply_state(s: Dictionary, dt: float) -> void:
 	horizontal_speed = vel.length()
 	drive_speed = s["ds"]
 	_sink_px = s["sk"]
+	skimming = float(s.get("sw", -1.0)) >= 0.0
+	_skim_frame = maxf(float(s.get("sw", -1.0)), 0.0)
 	_rotor_speed = s["rs"]
 	_heli_yaw_rate = s["hy"]
 	lowering = s.get("lw", 0.0)
@@ -982,3 +1044,5 @@ func apply_state(s: Dictionary, dt: float) -> void:
 			_recoil = 1.0  # the host fired: kick the barrel here too
 		_animate_parts(dt)
 	_sync_visual()
+	if jumped:
+		reset_physics_interpolation()  # a late snapshot: snap, don't slide across the gap

@@ -83,5 +83,7 @@ func _process(dt: float) -> void:
 		var tangent: Vector2 = Vector2(-sin(a), cos(a)) * signf(g["speed"])
 		node.rotation = Vector3(0, -atan2(tangent.x, tangent.y), -signf(g["speed"]) * 0.35)
 		var flap := sin(_time * 7.0 + g["phase"]) * 0.45
-		(node.get_node("WingL") as Node3D).rotation.z = flap
-		(node.get_node("WingR") as Node3D).rotation.z = -flap
+		if not g.has("wings"):
+			g["wings"] = [node.get_node("WingL"), node.get_node("WingR")]
+		(g["wings"][0] as Node3D).rotation.z = flap
+		(g["wings"][1] as Node3D).rotation.z = -flap

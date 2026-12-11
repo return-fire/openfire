@@ -1,4 +1,4 @@
-## Screen settings: window mode, window size, 3D render scale and vsync. Saved with the other settings
+## Screen settings: window mode, window size, 3D render scale, shadow quality and vsync. Saved with the other settings
 ## (`Progress`), applied at start-up and whenever they change. F11 or Alt+Enter toggles fullscreen.
 class_name Display
 extends RefCounted
@@ -12,6 +12,15 @@ const SIZES := [
 ]
 ## 3D resolution as a share of the window (the menus and console stay sharp).
 const SCALES := [0.5, 0.67, 0.75, 0.85, 1.0]
+## Sun shadow softness: the soft shadows' filtering is the biggest share of a frame's GPU time (at 1440p on an M1 Pro,
+## 11.7 ms a frame over land with High, 9.7 with Medium, 9.0 with Low). High is the look the game was made with.
+const SHADOWS := ["high", "medium", "low"]
+const SHADOW_NAMES := {"high": "High", "medium": "Medium", "low": "Low"}
+const SHADOW_FILTER := {
+	"high": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+	"medium": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+	"low": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+}
 
 
 static func _headless() -> bool:
@@ -34,6 +43,11 @@ static func render_scale() -> float:
 
 static func vsync() -> bool:
 	return bool(Progress.setting("vsync", true))
+
+
+static func shadows() -> String:
+	var s := str(Progress.setting("shadows", "high"))
+	return s if s in SHADOWS else "high"
 
 
 ## Sizes that fit the current screen's usable area (always at least the smallest).
@@ -67,6 +81,11 @@ static func set_render_scale(f: float, root: Window) -> void:
 	apply(root)
 
 
+static func set_shadows(s: String, root: Window) -> void:
+	Progress.set_setting("shadows", s)
+	apply(root)
+
+
 static func set_vsync(on: bool, root: Window) -> void:
 	Progress.set_setting("vsync", on)
 	apply(root)
@@ -93,6 +112,7 @@ static func apply(root: Window) -> void:
 	if hold:
 		return
 	root.scaling_3d_scale = scale_3d()
+	RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTER[shadows()])
 	if root.is_inside_tree():
 		for vp in root.get_tree().get_nodes_in_group(SCALED_GROUP):
 			(vp as Viewport).scaling_3d_scale = scale_3d()

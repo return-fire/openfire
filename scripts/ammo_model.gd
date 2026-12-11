@@ -14,6 +14,7 @@ func _init(weapon: String, team: int, px: Vector2 = Vector2(48, 26), shell_scale
 	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vp := SubViewport.new()
+	vp.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # a still picture, drawn every frame
 	vp.own_world_3d = true
 	vp.transparent_bg = true
 	vp.msaa_3d = Viewport.MSAA_4X

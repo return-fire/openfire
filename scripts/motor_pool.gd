@@ -61,13 +61,11 @@ func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_nam
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(svc)
+	var view := SharpView.new(_viewport)  # at the window's real resolution
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(view)
 	_viewport.own_world_3d = true
 	_viewport.msaa_3d = Viewport.MSAA_4X
-	svc.add_child(_viewport)
 	_viewport.add_child(_stage)
 	_build_scene(stats)
 	_build_panel(stats, world, map_name, bindings, solo)
@@ -404,7 +402,7 @@ func toggle_map() -> void:
 func set_map_markers(m: Array) -> void:
 	_map.markers = m
 	minimap.markers = m
-	minimap.queue_redraw()  # every frame, so a found flag blinks
+	minimap.refresh()  # redrawn when the markers change or a found flag blinks
 	if _map_overlay.visible:
 		_map.queue_redraw()
 
@@ -498,9 +496,12 @@ func _process(dt: float) -> void:
 		# The original's running light (tiles 2092 → 2093 → 2091): every third lamp lit, stepping right every 0.3 s.
 		var phase := int(_time / BAY_LED_STEP) % 3
 		var leds: Array = info["leds"]
-		for i in leds.size():
-			var lit: bool = on and i % 3 == phase
-			((leds[i] as MeshInstance3D).mesh.material as StandardMaterial3D).albedo_color = Color(1.0, 0.15, 0.1) if lit else Color(0.3, 0.05, 0.05)
+		var shown := phase if on else -1
+		if info.get("shown", -2) != shown:  # the lamps only change when the light steps or the bay turns on or off
+			info["shown"] = shown
+			for i in leds.size():
+				var lit: bool = on and i % 3 == phase
+				((leds[i] as MeshInstance3D).mesh.material as StandardMaterial3D).albedo_color = Color(1.0, 0.15, 0.1) if lit else Color(0.3, 0.05, 0.05)
 		var rotor := (_vehicles[kind] as Node3D).get_node_or_null("Rotor")
 		if rotor and on:
 			rotor.rotate_y(dt * 1.5)
@@ -541,8 +542,9 @@ func _animate(dt: float, sel_kind: String) -> void:
 ## Fit the whole cut (shaft, bays, a strip of sky) in whatever shape this player's view has.
 func _fit_camera() -> void:
 	var sz := _viewport.size
-	if sz.y <= 0:
+	if sz.y <= 0 or sz == _fitted:
 		return
+	_fitted = sz
 	var aspect := float(sz.x) / float(sz.y)
 	# Leave room at the bottom for the control panel.
 	var focus := Vector3(0, -7.4, 0)
@@ -552,6 +554,10 @@ func _fit_camera() -> void:
 	var dist := maxf(need_h / (2.0 * half), need_w / (2.0 * half * aspect))
 	_camera.position = focus + Vector3(0, 2.0, dist)
 	_camera.look_at(focus + Vector3(0, -0.4, 0), Vector3.UP)
+
+
+## The viewport size the camera was last fitted to (`_fit_camera` runs each frame, works only when it changes).
+var _fitted := Vector2i.ZERO
 
 
 ## X of running-light lamp `i` under the bay centred at `cx`, left to right.

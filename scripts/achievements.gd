@@ -3,7 +3,8 @@
 class_name Achievements
 extends RefCounted
 
-## id → {title, text, icon (MenuIcon kind), stat + goal for counters}. Order is the display order.
+## id → {title, text, icon (a symbol name; the badge drawn is `assets/badges/<id>.svg`), stat + goal for counters}.
+## Order is the display order.
 const LIST := {
 	"first_win": {"title": "Flag Bearer", "text": "Bring an enemy flag home for the first time.", "icon": "scores"},
 	"level_1": {"title": "Basic Training", "text": "Win every single-player map in level 1.", "icon": "solo"},

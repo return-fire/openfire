@@ -135,16 +135,24 @@ static func vehicle_wreck(kind: String, team: int) -> Mesh:
 			for i in 3:
 				k.box(Vector3(rng.randf_range(-0.6, 0.6), 0.04, rng.randf_range(-0.6, 0.6)), Vector3(0.22, 0.02, 0.16), Color("d4f6ff"), _rot_y(rng.randf() * TAU))  # windscreen
 		"helicopter":
-			k.taper(Vector3(0.1, 0.1, 0.6), Vector2(0.22, 0.2), Vector2(0.14, 0.12), 2.6, burnt, _rot_x(PI / 2) * _rot_z(0.06))  # boom
+			# The slim boom, broken off and lying askew; its tail with the tall swept fin (red top) and the tailplane
+			# with an end plate; the engine fairing; a skid tube; the rotor blades bent; glass from the big nose glazing.
+			var boom := _rot_x(PI / 2) * _rot_z(0.08)
+			k.taper(Vector3(0.12, 0.09, 0.7), Vector2(0.24, 0.2), Vector2(0.1, 0.09), 2.5, burnt, boom)
+			k.taper(Vector3(-0.2, 0.06, 3.2), Vector2(0.06, 0.46), Vector2(0.05, 0.26), 0.6, burnt.lightened(0.05), _rot_z(1.35) * _rot_y(0.2), Vector2(0, 0.2))
+			k.box(Vector3(-0.78, 0.06, 3.46), Vector3(0.06, 0.1, 0.24), RED.darkened(0.25), _rot_y(0.2))  # fin top
+			k.box(Vector3(0.25, 0.06, 2.45), Vector3(0.9, 0.04, 0.2), _shade(paint, -1.2), _rot_y(0.25))  # tailplane
+			k.box(Vector3(0.68, 0.1, 2.55), Vector3(0.04, 0.16, 0.18), _shade(paint, -1.5), _rot_y(0.25))  # its end plate
+			k.taper(Vector3(-0.35, 0.05, -0.1), Vector2(0.42, 0.9), Vector2(0.28, 0.66), 0.2, metal.darkened(0.2), _rot_y(0.5) * _rot_z(0.25))  # fairing
+			k.box(Vector3(0.7, 0.05, -0.6), Vector3(0.08, 0.08, 1.6), Color("6b6b6b").darkened(0.35), _rot_y(-0.35))  # skid
 			for i in 2:  # rotor blades, bent
 				var b := _rot_y(rng.randf_range(-0.6, 0.6) + i * 1.6)
 				var c := Vector3(rng.randf_range(-0.6, 0.6), 0.05, cz + rng.randf_range(-1.0, 1.0))
 				k.box(c, Vector3(0.2, 0.04, 2.4), Color("6b6b6b").darkened(0.2), b * _rot_x(0.06))
 				k.box(c + b * Vector3(0, 0.01, 1.0), Vector3(0.21, 0.045, 0.14), RED.darkened(0.3), b)
-			k.box(Vector3(-0.3, 0.1, 3.4), Vector3(0.1, 0.24, 0.5), RED.darkened(0.25), _rot_z(1.3))  # fin
-			for i in 4:
-				k.box(Vector3(rng.randf_range(-0.6, 0.6), 0.04, rng.randf_range(-1.6, -0.6)), Vector3(0.2, 0.02, 0.14), Color("c9f3ff"), _rot_y(rng.randf() * TAU))  # glass
-			for x in [-0.9, 1.0]:
+			for i in 7:
+				k.box(Vector3(rng.randf_range(-0.7, 0.7), 0.04, rng.randf_range(-1.8, -0.5)), Vector3(0.22, 0.02, 0.16), Color("c9f3ff"), _rot_y(rng.randf() * TAU))  # glass
+			for x in [-0.95, 1.05]:
 				k.cylinder(Vector3(x, 0.1, -0.4), 0.1, 0.1, 0.6, 8, Color("828282").darkened(0.3), _rot_x(-PI / 2) * _rot_z(rng.randf_range(-0.5, 0.5)))  # rocket pods
 	_cache[key] = k.commit()
 	return _cache[key]
@@ -605,93 +613,20 @@ static func _asv(root: Node3D, paint: Color, _team: int) -> void:
 	root.set_meta("deck", 1.25)
 
 
-## Helicopter: a gunship with a windscreen and side windows under a painted roof for its two crew, a lightly
-## camouflaged body (a few soft patches painted flat over it, the belly plain and darker) tapering into a long boom, the engine on its roof under a two-blade rotor
-## (red-tipped, 27 px long), stub wings with two rocket pods a side, a chin gun, a swept fin with a red tip and the
-## tail rotor on its left, all on skids.
-static func _heli(root: Node3D, paint: Color, _team: int) -> void:
-	var k := MeshKit.new()
-	var top := _shade(paint, 0.9)
-	var belly := _shade(paint, -1.8)
-	var nose := _shade(paint, -1.2)
-	var frame := _shade(paint, -2.2)
-	var glass := Color("5a9cb0")
-	var glass_top := Color("8fcadb")
-	var steel := Color("6b6b6b")
-	var dark_camo := paint.lerp(_olive(paint).darkened(0.35), 0.65)
-	var light_camo := paint.lerp(Color("c8b48a"), 0.32)
-	# Body sections, nose to tail: [z, belly y, roof y, belly half-width, roof half-width, widest half-width, its y].
-	var body := [
-		[-1.80, 0.20, 0.40, 0.08, 0.06, 0.12, 0.30],
-		[-1.62, 0.10, 0.56, 0.20, 0.14, 0.26, 0.32],
-		[-1.30, 0.04, 0.74, 0.30, 0.20, 0.38, 0.44],
-		[-0.85, 0.02, 0.90, 0.34, 0.24, 0.44, 0.54],
-		[-0.35, 0.02, 0.96, 0.36, 0.27, 0.46, 0.58],
-		[0.30, 0.04, 0.96, 0.34, 0.27, 0.44, 0.52],
-		[0.75, 0.22, 0.92, 0.24, 0.22, 0.32, 0.55],
-		[1.20, 0.46, 0.86, 0.13, 0.13, 0.17, 0.66],
-		[3.25, 0.60, 0.76, 0.06, 0.05, 0.07, 0.68],
-	]
-	var hull := [belly, paint, paint, top]
-	# Glass: the windscreen in front, then side windows under a painted roof.
-	var windows := [belly, paint, glass, top]
-	_fuselage(k, body, [[belly, nose, nose, nose], [belly, paint, glass, glass_top], windows, windows, hull, hull, hull, hull], nose, paint)
-	for j in [2, 4]:  # frames: round the windscreen, behind the side windows
-		var r := _hex(body[j])
-		for f in ([2, 3, 4] if j == 2 else [2, 4]):
-			_beam(k, r[f] * Vector3(1.04, 1.0, 1.0) + Vector3(0, 0.012, 0), r[f + 1] * Vector3(1.04, 1.0, 1.0) + Vector3(0, 0.012, 0), 0.05, frame)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1996
-	var blobs: Array = []
-	for i in 16:
-		var z := rng.randf_range(-0.3, 3.1)
-		var reach := 0.8 if z < 0.9 else 0.32
-		blobs.append(_blob(rng, Vector2(rng.randf_range(-reach, reach), z), Vector2(rng.randf_range(0.1, 0.18), rng.randf_range(0.15, 0.28))))
-	_camo(k, body, 4, blobs, [dark_camo, light_camo])
-	# Chin gun under the nose.
-	k.cylinder(Vector3(0, 0.0, -1.42), 0.11, 0.09, 0.1, 8, frame)
-	k.box(Vector3(0, -0.02, -1.66), Vector3(0.05, 0.05, 0.42), DARK)
-	# Engine on the roof: a cowling with dark intakes, exhausts at the back, the rotor mast on top.
-	var cowl := _shade(paint, -0.5)
-	_bevel(k, Vector3(0, 1.07, 0.05), Vector3(0.5, 0.22, 0.95), cowl, 0.05, Basis.IDENTITY, _shade(cowl, 0.9))
-	for s in [-1.0, 1.0]:
-		k.box(Vector3(s * 0.255, 1.06, -0.28), Vector3(0.03, 0.12, 0.22), DARK)  # intakes
-		k.cylinder(Vector3(s * 0.15, 1.06, 0.5), 0.07, 0.08, 0.2, 6, Color("4b4b4b"), _rot_x(PI / 2 + 0.4), DARK)  # exhausts
-	k.cylinder(Vector3(0, 1.18, 0), 0.07, 0.06, 0.1, 6, steel)  # mast
-	# Stub wings with two rocket pods a side (grey, a red band, yellow noses).
-	for s in [-1.0, 1.0]:
-		k.box(Vector3(s * 0.78, 0.36, -0.2), Vector3(0.8, 0.06, 0.42), cowl, _rot_z(s * -0.06), _shade(cowl, 0.9))
-		for x in [0.95, 1.22]:
-			var px: float = s * x
-			k.cylinder(Vector3(px, 0.22, 0.05), 0.1, 0.1, 0.7, 8, Color("828282"), _rot_x(-PI / 2), DARK)
-			k.cylinder(Vector3(px, 0.22, -0.48), 0.105, 0.105, 0.1, 8, RED, _rot_x(-PI / 2))
-			k.cylinder(Vector3(px, 0.22, -0.64), 0.1, 0.05, 0.08, 8, HAZARD, _rot_x(-PI / 2))
-			k.box(Vector3(px, 0.3, -0.2), Vector3(0.04, 0.08, 0.2), steel)  # pylon
-		var rack := Marker3D.new()  # rear of the rocket pods: where a missile's back-blast comes out
-		rack.name = "RackL" if s < 0 else "RackR"
-		rack.position = Vector3(s * 1.08, 0.22, 0.05)
-		root.add_child(rack)
-	# Tail: stabiliser across the boom with red tips, a swept fin with a red top, a small fin under the boom.
-	k.box(Vector3(0, 0.72, 2.75), Vector3(1.1, 0.04, 0.26), paint, Basis.IDENTITY, top)
-	for s in [-1.0, 1.0]:
-		k.box(Vector3(s * 0.5, 0.72, 2.75), Vector3(0.1, 0.05, 0.27), RED)
-	k.taper(Vector3(0, 0.74, 3.12), Vector2(0.06, 0.42), Vector2(0.05, 0.26), 0.5, paint, Basis.IDENTITY, Vector2(0, 0.16), top)
-	k.taper(Vector3(0, 1.24, 3.28), Vector2(0.05, 0.26), Vector2(0.045, 0.2), 0.1, RED, Basis.IDENTITY, Vector2(0, 0.03))
-	k.taper(Vector3(0, 0.62, 3.2), Vector2(0.05, 0.3), Vector2(0.04, 0.16), 0.22, paint, _rot_x(PI), Vector2(0, -0.06))
-	root.add_child(k.instance("Body"))
+## The main rotor at `height` (before the skid lift) and `z` along the body (forward is −z): a hub and `reach`-long
+## blades with red tips, and the motion-blur disc the vehicle fades in with rotor speed.
+static func _heli_rotor(root: Node3D, height: float, reach: float, blades: int = 2, z: float = 0.0) -> void:
 	var rotor := Node3D.new()
 	rotor.name = "Rotor"
-	rotor.position = Vector3(0, 10.0 * PX, 0)
+	rotor.position = Vector3(0, height, z)
 	var r := MeshKit.new()
 	r.cylinder(Vector3(0, -0.04, 0), 0.16, 0.12, 0.1, 8, Color("4b4b4b"))
-	var reach := 27.2 * PX
-	for i in 2:  # one long blade through the hub
-		r.xf = Transform3D(_rot_y(PI / 2 + PI * i), Vector3.ZERO)
+	for i in blades:
+		r.xf = Transform3D(_rot_y(PI / 2 + TAU * i / blades), Vector3.ZERO)
 		r.box(Vector3(reach * 0.5, 0, 0), Vector3(reach, 0.05, 0.22), Color("5a5a5a"), Basis.IDENTITY, Color("707070"))
 		r.box(Vector3(reach - 0.2, 0, 0), Vector3(0.4, 0.06, 0.23), RED)
 	r.xf = Transform3D.IDENTITY
 	rotor.add_child(r.instance("Blades"))
-	# Motion-blur disc, faded in with rotor speed by the vehicle.
 	var disc := MeshInstance3D.new()
 	disc.name = "Blur"
 	var dm := CylinderMesh.new()
@@ -708,28 +643,118 @@ static func _heli(root: Node3D, paint: Color, _team: int) -> void:
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rotor.add_child(disc)
 	root.add_child(rotor)
+
+
+## The tail rotor (two blades, red tips) at `pos`, on the left of the fin.
+static func _heli_tail_rotor(root: Node3D, pos: Vector3, span: float = 0.7) -> void:
 	var tail := Node3D.new()
 	tail.name = "TailRotor"
-	tail.position = Vector3(-0.08, 0.98, 3.3)
+	tail.position = pos
 	var tr := MeshKit.new()
 	for i in 2:
-		tr.box(Vector3.ZERO, Vector3(0.03, 0.7, 0.1), Color("5a5a5a"), _rot_x(PI / 2 * i))
+		tr.box(Vector3.ZERO, Vector3(0.03, span, 0.1), Color("5a5a5a"), _rot_x(PI / 2 * i))
 		for e in [-1.0, 1.0]:
-			tr.box(Vector3(0, 0.3 * e, 0).rotated(Vector3.RIGHT, PI / 2 * i), Vector3(0.04, 0.1, 0.11), RED, _rot_x(PI / 2 * i))
+			tr.box(Vector3(0, span * 0.43 * e, 0).rotated(Vector3.RIGHT, PI / 2 * i), Vector3(0.04, 0.1, 0.11), RED, _rot_x(PI / 2 * i))
 	tail.add_child(tr.instance("TailBlades"))
 	root.add_child(tail)
-	# Landing skids, the body lifted onto them.
-	var lift := 0.22
+
+
+## Rocket-pod markers: where a missile's back-blast comes out, left and right.
+static func _heli_racks(root: Node3D, x: float, y: float, z: float) -> void:
+	for s in [-1.0, 1.0]:
+		var rack := Marker3D.new()
+		rack.name = "RackL" if s < 0 else "RackR"
+		rack.position = Vector3(s * x, y, z)
+		root.add_child(rack)
+
+
+## Lifts everything built so far by `lift` and stands it on skids `half_width` out, from `front` to `back` (z).
+static func _heli_skids(root: Node3D, lift: float, half_width: float, front: float, back: float, steel: Color) -> void:
 	for c in root.get_children():
 		(c as Node3D).position.y += lift
 	var sk := MeshKit.new()
+	var length := back - front
 	for s in [-1.0, 1.0]:
-		sk.box(Vector3(s * 0.5, 0.045, -0.45), Vector3(0.08, 0.08, 2.1), steel, Basis.IDENTITY, Color("8a8a8a"))  # skid
-		sk.box(Vector3(s * 0.5, 0.08, -1.52), Vector3(0.08, 0.08, 0.18), steel, _rot_x(-0.6))  # upturned toe
-		for z in [-1.05, 0.15]:
-			sk.box(Vector3(s * 0.42, lift * 0.5 + 0.05, z), Vector3(0.06, lift + 0.08, 0.07), steel, _rot_z(s * 0.35))  # struts
+		sk.box(Vector3(s * half_width, 0.045, (front + back) * 0.5), Vector3(0.08, 0.08, length), steel, Basis.IDENTITY, Color("8a8a8a"))
+		sk.box(Vector3(s * half_width, 0.08, front - 0.02), Vector3(0.08, 0.08, 0.18), steel, _rot_x(-0.6))  # upturned toe
+		for z in [front + length * 0.22, front + length * 0.78]:
+			sk.box(Vector3(s * (half_width - 0.08), lift * 0.5 + 0.05, z), Vector3(0.06, lift + 0.08, 0.07), steel, _rot_z(s * 0.35))
 	root.add_child(sk.instance("Skids"))
-	root.set_meta("deck", 0.96 + lift)
+
+
+## Helicopter: a light observation helicopter, our own design. A rounded nose glazed down to the chin and back along the upper sides to the
+## door frame, rear cabin windows, the underside sweeping up from the cabin into a high, slender boom, a streamlined
+## engine fairing on the roof with an exhaust stack and a tall mast, a tailplane with end plates halfway down the boom,
+## a tall swept fin with a small one below and the tail rotor at its top, the classic's stub wings with two pods a side.
+static func _heli(root: Node3D, paint: Color, _team: int) -> void:
+	var k := MeshKit.new()
+	var top := _shade(paint, 0.9)
+	var belly := _shade(paint, -1.8)
+	var frame := _shade(paint, -2.2)
+	var glass := Color("5a9cb0")
+	var glass_top := Color("8fcadb")
+	var window := Color("2a3a44")
+	var steel := Color("6b6b6b")
+	var cowl := _shade(paint, -0.5)
+	# Body sections nose to tail [z, belly y, roof y, belly half-width, roof half-width, widest half-width, its y].
+	var body := [
+		[-1.85, 0.30, 0.44, 0.08, 0.06, 0.12, 0.36],
+		[-1.62, 0.10, 0.70, 0.20, 0.14, 0.27, 0.38],
+		[-1.25, 0.03, 0.92, 0.31, 0.23, 0.39, 0.45],
+		[-0.80, 0.02, 1.00, 0.34, 0.26, 0.42, 0.49],
+		[-0.15, 0.04, 1.00, 0.34, 0.26, 0.42, 0.50],
+		[0.30, 0.24, 0.98, 0.27, 0.23, 0.33, 0.60],
+		[0.80, 0.58, 0.90, 0.11, 0.10, 0.13, 0.74],
+		[3.25, 0.68, 0.80, 0.05, 0.045, 0.06, 0.74],
+	]
+	var hull := [belly, paint, paint, top]
+	_fuselage(k, body, [[belly, glass, glass, glass_top], [belly, glass, glass, glass_top], [belly, paint, glass, top], hull, hull, hull, hull], glass, paint)
+	# Frames: round the windscreen's back edge, and the door frame behind the side glazing.
+	for j in [2, 3]:
+		var ring := _hex(body[j])
+		for f in ([2, 3, 4] if j == 2 else [1, 2, 4, 5]):
+			_beam(k, ring[f] * Vector3(1.04, 1.0, 1.0) + Vector3(0, 0.012, 0), ring[(f + 1) % 6] * Vector3(1.04, 1.0, 1.0) + Vector3(0, 0.012, 0), 0.045, frame)
+	# Rear cabin windows, flush on each side.
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(s * 0.415, 0.66, -0.48), Vector3(0.02, 0.24, 0.46), window)
+		k.box(Vector3(s * 0.418, 0.4, -0.15), Vector3(0.02, 0.5, 0.035), frame)  # back edge of the door
+	# Engine fairing on the roof: a streamlined hump, intakes on its sides, an exhaust stack at its back.
+	k.taper(Vector3(0, 0.98, -0.25), Vector2(0.44, 1.05), Vector2(0.3, 0.8), 0.24, cowl, Basis.IDENTITY, Vector2(0, 0.12), _shade(cowl, 0.9))
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(s * 0.2, 1.1, -0.45), Vector3(0.03, 0.1, 0.22), DARK)  # intake
+	k.cylinder(Vector3(0, 1.16, 0.28), 0.07, 0.08, 0.22, 6, Color("4b4b4b"), _rot_x(PI / 2 - 0.5), DARK)  # exhaust
+	# Tall mast from the fairing to the hub.
+	k.cylinder(Vector3(0, 1.2, HELI_ROTOR_Z), 0.12, 0.1, 0.06, 8, _shade(cowl, -0.6))  # collar
+	k.cylinder(Vector3(0, 1.24, HELI_ROTOR_Z), 0.055, 0.05, 0.3, 6, steel)  # shaft
+	# Tailplane halfway down the boom with small end plates; tall swept fin, a small fin below.
+	k.box(Vector3(0, 0.75, 2.35), Vector3(1.0, 0.04, 0.22), paint, Basis.IDENTITY, top)
+	for s in [-1.0, 1.0]:
+		k.taper(Vector3(s * 0.5, 0.66, 2.36), Vector2(0.03, 0.22), Vector2(0.03, 0.16), 0.2, paint, Basis.IDENTITY, Vector2(0, 0.04), top)
+		k.box(Vector3(s * 0.5, 0.86, 2.4), Vector3(0.035, 0.03, 0.17), RED)
+	k.taper(Vector3(0, 0.78, 3.0), Vector2(0.06, 0.48), Vector2(0.05, 0.26), 0.62, paint, Basis.IDENTITY, Vector2(0, 0.24), top)
+	k.taper(Vector3(0, 1.4, 3.24), Vector2(0.05, 0.26), Vector2(0.045, 0.2), 0.1, RED, Basis.IDENTITY, Vector2(0, 0.03))
+	k.taper(Vector3(0, 0.7, 3.06), Vector2(0.05, 0.34), Vector2(0.04, 0.18), 0.3, paint, _rot_x(PI), Vector2(0, -0.1))
+	# The classic's stub wings, two rocket pods a side; a gun under the chin.
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(s * 0.74, 0.38, -0.45), Vector3(0.8, 0.06, 0.42), cowl, _rot_z(s * -0.06), _shade(cowl, 0.9))
+		for x in [0.9, 1.17]:
+			var px: float = s * x
+			k.cylinder(Vector3(px, 0.24, -0.2), 0.1, 0.1, 0.7, 8, Color("828282"), _rot_x(-PI / 2), DARK)
+			k.cylinder(Vector3(px, 0.24, -0.73), 0.105, 0.105, 0.1, 8, RED, _rot_x(-PI / 2))
+			k.cylinder(Vector3(px, 0.24, -0.89), 0.1, 0.05, 0.08, 8, HAZARD, _rot_x(-PI / 2))
+			k.box(Vector3(px, 0.32, -0.45), Vector3(0.04, 0.08, 0.2), steel)  # pylon
+	k.cylinder(Vector3(0, 0.02, -1.4), 0.09, 0.08, 0.08, 8, frame)
+	k.box(Vector3(0, -0.01, -1.6), Vector3(0.05, 0.05, 0.36), DARK)
+	root.add_child(k.instance("Body"))
+	_heli_racks(root, 1.03, 0.24, -0.2)
+	_heli_rotor(root, 1.58, 26.0 * PX, 2, HELI_ROTOR_Z)
+	_heli_tail_rotor(root, Vector3(-0.09, 1.14, 3.22), 0.65)
+	_heli_skids(root, 0.26, 0.5, -1.45, 0.55, steel)
+	root.set_meta("deck", 1.0 + 0.26)
+
+
+## Where the helicopter's rotor stands along its body (forward is −z): over the front of the cabin.
+const HELI_ROTOR_Z := -0.42
 
 
 # ── props ─────────────────────────────────────────────────────────────────────
@@ -766,7 +791,7 @@ static func _build_prop(k: MeshKit, shape: String, item: String, stage: int, tea
 		_bunker_pad(k, paint)
 		return
 	if shape.begins_with("BNO_PALM") or (item == "palm" and shape == ""):
-		_palm(k, variant, destroyed, _height(tile, 2.6))
+		_palm(k, variant, destroyed, _height(tile, 2.6), shape == "BNO_PALM_2S")
 		return
 	if shape == "BNO_TREE_S":
 		_tree(k, variant, destroyed)
@@ -836,50 +861,87 @@ static func _build_prop(k: MeshKit, shape: String, item: String, stage: int, tea
 # ── nature ────────────────────────────────────────────────────────────────────
 
 
-static func _palm(k: MeshKit, variant: int, destroyed: bool, h: float) -> void:
+## Which way a shot palm falls (a pivot yaw: the top swings to (sin, 0, cos)): along the trunk its destroyed model leaves
+## lying, so the falling palm lands where the wreck will be (`TerrainView._topple`).
+static func palm_fall_yaw(col: int, row: int) -> float:
+	var a := _palm_log_yaw((col * 7 + row * 13) % 4)  # the variant, as `prop_mesh` picks it
+	return atan2(cos(a), -sin(a))  # `_log` lays it along (cos a, 0, −sin a)
+
+
+static func _palm_log_yaw(variant: int) -> float:
+	return variant * 1.6 - 0.35
+
+
+## A palm: one curved ringed trunk under a crown of drooping fronds, or (`double`, the original's BNO_PALM_2S, which
+## falls to BNO_DEST_TREE_D) a short trunk that forks into two, each with a smaller crown. Destroyed: the stump and
+## the trunk (or both trunks) lying beside it with the crown flat on the sand.
+static func _palm(k: MeshKit, variant: int, destroyed: bool, h: float, double: bool = false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = variant * 13 + 5
 	var trunk := WOOD.lightened(0.08)
 	if destroyed:
 		# Snapped: a splintered stump, the trunk lying beside it, the crown flat on the sand with burnt tips.
-		var a := variant * 1.6 - 0.35
+		var a := _palm_log_yaw(variant)
 		k.xf = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.8), Vector3.ZERO)  # stays inside its cell
 		_bevel(k, Vector3(0, 0.24, 0), Vector3(0.5, 0.48, 0.5), trunk, 0.03)
 		_splinters(k, Vector3(0, 0.46, 0), 0.5, rng)
 		var from := Vector3(0.35, 0.2, 0.15)
-		var end := _log(k, from, a, 2.0, 0.2, 0.13, 5, trunk)
-		_splinters(k, from, 0.4, rng, _rot_y(a) * _rot_z(PI / 2))
-		_ground_crown(k, end + _rot_y(a) * Vector3(0.25, -0.06, 0), 7, rng, 0.3)
+		if double:
+			# The two trunks lying in a V from the fork, each with its own crown.
+			for j in 2:
+				var aj := a + j * 0.95
+				var fj := from + _rot_y(aj) * Vector3(0, 0, 0.12 * (j * 2 - 1))
+				var endj := _log(k, fj, aj, 1.55 - j * 0.25, 0.16, 0.1, 4, trunk)
+				_ground_crown(k, endj + _rot_y(aj) * Vector3(0.2, -0.06, 0), 6, rng, 0.3, 0.75)
+			_splinters(k, from, 0.4, rng, _rot_y(a) * _rot_z(PI / 2))
+		else:
+			var end := _log(k, from, a, 2.0, 0.2, 0.13, 5, trunk)
+			_splinters(k, from, 0.4, rng, _rot_y(a) * _rot_z(PI / 2))
+			_ground_crown(k, end + _rot_y(a) * Vector3(0.25, -0.06, 0), 7, rng, 0.3)
 		k.xf = Transform3D.IDENTITY
 		return
-	# Curved, ringed trunk: segments that each lean a bit further.
-	var segs := 6
 	var dir := _rot_y(variant * 1.7 + 0.4)
-	var p := Vector3.ZERO
-	var lean := 0.0
+	var step := 0.05 + variant * 0.012
+	if not double:
+		_palm_crown(k, _palm_trunk(k, Vector3.ZERO, dir, 0.0, step, h, 6, 0.24, 0.13, trunk), rng, 7, 1.0, variant)
+		return
+	# Forked: a short shared trunk, then two that lean apart (the second a little shorter), each with a crown.
+	var fork := _palm_trunk(k, Vector3.ZERO, dir, 0.0, step, h * 0.32, 2, 0.24, 0.19, trunk)
+	for j in 2:
+		var yaw := dir * _rot_y(PI * j + 0.5)
+		var top := _palm_trunk(k, fork, yaw, 0.34, step + 0.06, h * (0.78 - j * 0.16), 4, 0.17, 0.1, trunk)
+		_palm_crown(k, top, rng, 6, 0.7, variant + j)
+
+
+## A ringed palm trunk from `from`: `segs` blocky segments, radius `r0` to `r1`, each leaning `step` further over
+## (round the x axis of `yaw`, starting at `lean`). Returns its top.
+static func _palm_trunk(k: MeshKit, from: Vector3, yaw: Basis, lean: float, step: float, h: float, segs: int, r0: float, r1: float, trunk: Color) -> Vector3:
+	var p := from
 	for i in segs:
-		lean += 0.05 + variant * 0.012
-		var b := dir * _rot_x(lean)
+		lean += step
+		var b := yaw * _rot_x(lean)
 		var seg_h := h / segs
-		var r0 := lerpf(0.24, 0.13, float(i) / segs)
-		var r1 := lerpf(0.24, 0.13, float(i + 1) / segs)
-		_bevel(k, p + b * Vector3(0, seg_h * 0.5, 0), Vector3((r0 + r1), seg_h * 1.02, (r0 + r1)), trunk.darkened(0.08 * (i % 2)), 0.03, b)  # blocky trunk segment
+		var ra := lerpf(r0, r1, float(i) / segs)
+		var rb := lerpf(r0, r1, float(i + 1) / segs)
+		_bevel(k, p + b * Vector3(0, seg_h * 0.5, 0), Vector3((ra + rb), seg_h * 1.02, (ra + rb)), trunk.darkened(0.08 * (i % 2)), 0.03, b)  # blocky trunk segment
 		p += b * Vector3(0, seg_h, 0)
-	var top := p
-	# Drooping two-piece fronds.
-	var fronds := 7
+	return p
+
+
+## A palm crown at `top`: `fronds` drooping two-piece fronds and three coconuts, scaled by `s`.
+static func _palm_crown(k: MeshKit, top: Vector3, rng: RandomNumberGenerator, fronds: int, s: float, variant: int) -> void:
 	for i in fronds:
 		var a := TAU * i / fronds + rng.randf_range(-0.2, 0.2)
 		var yaw := _rot_y(a)
 		var green := LEAF.lightened(rng.randf_range(-0.05, 0.12))
 		var inner := yaw * _rot_x(0.2)
-		k.taper(top, Vector2(0.12, 0.08), Vector2(0.7, 0.05), 0.06, green, inner * _rot_x(-PI / 2), Vector2(0, 0))
-		k.box(top + inner * Vector3(0, 0, -0.55), Vector3(0.6, 0.05, 1.1), green, inner)
+		k.taper(top, Vector2(0.12, 0.08) * s, Vector2(0.7, 0.05) * s, 0.06 * s, green, inner * _rot_x(-PI / 2), Vector2(0, 0))
+		k.box(top + inner * Vector3(0, 0, -0.55 * s), Vector3(0.6 * s, 0.05, 1.1 * s), green, inner)
 		var outer := yaw * _rot_x(-0.75)
-		var tip := top + inner * Vector3(0, 0, -1.1)
-		k.box(tip + outer * Vector3(0, 0, -0.45), Vector3(0.42, 0.05, 0.95), green.darkened(0.08), outer)
+		var tip := top + inner * Vector3(0, 0, -1.1 * s)
+		k.box(tip + outer * Vector3(0, 0, -0.45 * s), Vector3(0.42 * s, 0.05, 0.95 * s), green.darkened(0.08), outer)
 	for i in 3:
-		k.blob(top + _rot_y(TAU * i / 3.0) * Vector3(0.18, -0.15, 0), Vector3.ONE * 0.13, Color(0.35, 0.24, 0.12), variant + i, 0.1)
+		k.blob(top + _rot_y(TAU * i / 3.0) * Vector3(0.18 * s, -0.15 * s, 0), Vector3.ONE * 0.13 * s, Color(0.35, 0.24, 0.12), variant + i, 0.1)
 
 
 ## Log lying along yaw `a` from `from`, in ringed segments like a standing trunk. Returns its far end.
@@ -900,8 +962,9 @@ static func _splinters(k: MeshKit, at: Vector3, r: float, rng: RandomNumberGener
 		k.taper(at + basis * Vector3(cos(a) * r * 0.55, 0, sin(a) * r * 0.55), Vector2(0.11, 0.09), Vector2(0.02, 0.02), rng.randf_range(0.12, 0.3), WOOD.lightened(0.35), basis * _rot_z(rng.randf_range(-0.3, 0.3)))
 
 
-## A palm crown lying flat round `c`: the standing palm's two-piece fronds, a share with burnt outer halves.
-static func _ground_crown(k: MeshKit, c: Vector3, n: int, rng: RandomNumberGenerator, burnt: float) -> void:
+## A palm crown lying flat round `c`: the standing palm's two-piece fronds (scaled by `s`), a share with burnt outer
+## halves.
+static func _ground_crown(k: MeshKit, c: Vector3, n: int, rng: RandomNumberGenerator, burnt: float, s: float = 1.0) -> void:
 	for i in n:
 		var yaw := _rot_y(TAU * i / n + rng.randf_range(-0.25, 0.25))
 		var green := LEAF.lightened(rng.randf_range(-0.05, 0.1))
@@ -909,11 +972,11 @@ static func _ground_crown(k: MeshKit, c: Vector3, n: int, rng: RandomNumberGener
 		if rng.randf() < burnt:
 			outer = Color(0.42, 0.32, 0.14).lerp(Color(0.16, 0.13, 0.1), rng.randf_range(0.0, 0.6))
 		var b := yaw * _rot_x(rng.randf_range(0.0, 0.12))
-		k.box(c + b * Vector3(0, 0, -0.6), Vector3(0.62, 0.05, 1.15), green, b)
+		k.box(c + b * Vector3(0, 0, -0.6 * s), Vector3(0.62 * s, 0.05, 1.15 * s), green, b)
 		var b2 := yaw * _rot_y(rng.randf_range(-0.35, 0.35)) * _rot_x(-0.04)
-		k.box(c + b * Vector3(0, 0, -1.15) + b2 * Vector3(0, 0, -0.42), Vector3(0.42, 0.05, 0.9), outer, b2)
+		k.box(c + b * Vector3(0, 0, -1.15 * s) + b2 * Vector3(0, 0, -0.42 * s), Vector3(0.42 * s, 0.05, 0.9 * s), outer, b2)
 	for i in 3:
-		k.blob(c + _rot_y(TAU * i / 3.0 + 0.4) * Vector3(0.3, 0.02, 0), Vector3.ONE * 0.13, Color(0.35, 0.24, 0.12), 40 + i, 0.1)
+		k.blob(c + _rot_y(TAU * i / 3.0 + 0.4) * Vector3(0.3 * s, 0.02, 0), Vector3.ONE * 0.13 * s, Color(0.35, 0.24, 0.12), 40 + i, 0.1)
 
 
 static func _tree(k: MeshKit, variant: int, destroyed: bool) -> void:
@@ -1064,33 +1127,76 @@ static func _planter_wreck(k: MeshKit, shape: String, rng: RandomNumberGenerator
 # ── military structures ───────────────────────────────────────────────────────
 
 
-## Bunker pad, after the reference: black/yellow hazard border, a raised grey steel frame with bolt heads, and in
-## the middle the lift (two sliding door halves, `pad_door`) over the shaft (`bunker_shaft`; the terrain has a
-## hole there).
+## Bunker pad: a black/yellow hazard border striped at 45°, a raised light steel frame (bolted across the ends), and in the
+## middle the lift (two sliding door halves, `pad_door`) over the shaft (`bunker_shaft`; the terrain has a hole there).
 static func _bunker_pad(k: MeshKit, _paint: Color) -> void:
-	var steel := Color(0.56, 0.56, 0.56)
+	var steel := Color(0.68, 0.68, 0.67)
+	var base := Color(0.38, 0.37, 0.35)
 	# Base: a ring round the opening (the middle is the open shaft).
 	var o := SHAFT_HALF
 	var ring := 2.01 - o
 	for side in [-1.0, 1.0]:
-		k.box(Vector3(0, 0.08, side * (o + ring * 0.5)), Vector3(4.02, 0.16, ring), DARK)
-		k.box(Vector3(side * (o + ring * 0.5), 0.08, 0), Vector3(ring, 0.16, o * 2.0), DARK)
-	# Hazard border, diagonal-looking blocks.
-	for i in 10:
-		var a := -1.8 + i * 0.4
-		var c := HAZARD if i % 2 == 0 else DARK.lightened(0.05)
-		for side in [-1.0, 1.0]:
-			k.box(Vector3(a, 0.2, side * 1.88), Vector3(0.4, 0.1, 0.24), c)
-			k.box(Vector3(side * 1.88, 0.2, a), Vector3(0.24, 0.1, 0.4), c if side < 0 else (DARK.lightened(0.05) if i % 2 == 0 else HAZARD))
-	# Raised steel frame round the lift opening, with bolt heads.
+		k.box(Vector3(0, 0.08, side * (o + ring * 0.5)), Vector3(4.02, 0.16, ring), base)
+		k.box(Vector3(side * (o + ring * 0.5), 0.08, 0), Vector3(ring, 0.16, o * 2.0), base)
+	_hazard_border(k, 1.76, 2.0, 0.25)
+	# Raised steel frame round the lift opening: wide bolted bars across the ends, slim plain ones down the sides
+	# (hugging the doors).
+	var side_bar := 0.22
 	for side in [-1.0, 1.0]:
 		_bevel(k, Vector3(0, 0.26, side * 1.56), Vector3(3.5, 0.2, 0.42), steel, 0.04)
-		_bevel(k, Vector3(side * 1.56, 0.26, 0), Vector3(0.42, 0.2, 2.7), steel, 0.04)
+		_bevel(k, Vector3(side * (o + side_bar * 0.5), 0.26, 0), Vector3(side_bar, 0.2, 2.7), steel, 0.04)
 		for i in 4:
-			var t := -1.2 + i * 0.8
-			k.box(Vector3(t, 0.38, side * 1.56), Vector3(0.14, 0.06, 0.14), steel.darkened(0.15))
-			k.box(Vector3(side * 1.56, 0.38, t), Vector3(0.14, 0.06, 0.14), steel.darkened(0.15))
+			k.box(Vector3(-1.2 + i * 0.8, 0.38, side * 1.56), Vector3(0.14, 0.06, 0.14), steel.darkened(0.15))
 	# The lift doors are separate nodes (`pad_door`) so they can slide open; underneath is the shaft.
+
+
+## A square hazard border between half-widths `inner` and `outer`, its top at `top`: dark strips laid round like a
+## pinwheel (each owns one corner, so no two overlap and fight over the same pixels), under yellow stripes at 45° drawn
+## as one pattern over the whole border (lines x + z = c), so they run on unbroken round the corners.
+static func _hazard_border(k: MeshKit, inner: float, outer: float, top: float) -> void:
+	var depth := outer - inner
+	var stripe := 0.2  # yellow width along a side; the dark gaps are the same
+	var y := top + 0.006
+	var strips: Array[Rect2] = []
+	for a in 4:
+		var r := _rot_y(a * PI / 2)
+		k.box(r * Vector3((inner - outer) * 0.5, top - 0.05, (inner + outer) * 0.5), Vector3(outer + inner, 0.1, depth), DARK, r)
+		var c0 := r * Vector3(-outer, 0, inner)
+		var c1 := r * Vector3(inner, 0, outer)
+		strips.append(Rect2(Vector2(minf(c0.x, c1.x), minf(c0.z, c1.z)), Vector2(absf(c1.x - c0.x), absf(c1.z - c0.z))))
+	var reach := outer * 2.0 + 1.0
+	var c := -outer * 2.0 - stripe
+	while c < outer * 2.0:
+		# The band c ≤ x + z ≤ c + stripe, as a long parallelogram, cut to each strip.
+		var band := [Vector2(-reach, c + reach), Vector2(reach, c - reach), Vector2(reach, c + stripe - reach), Vector2(-reach, c + stripe + reach)]
+		for s in strips:
+			var poly := _clip_axis(_clip_axis(band, 0, s.position.x, s.end.x), 1, s.position.y, s.end.y)
+			for i in range(1, poly.size() - 1):
+				var p0: Vector2 = poly[0]
+				var p1: Vector2 = poly[i]
+				var p2: Vector2 = poly[i + 1]
+				var mid := (p0 + p1 + p2) / 3.0
+				k.tri(Vector3(p0.x, y, p0.y), Vector3(p1.x, y, p1.y), Vector3(p2.x, y, p2.y), HAZARD, Vector3(mid.x, y - 1.0, mid.y))
+		c += stripe * 2.0
+
+
+## A convex polygon of Vector2s cut to lo ≤ p[axis] ≤ hi (axis 0: x, 1: the second coordinate).
+static func _clip_axis(poly: Array, axis: int, lo: float, hi: float) -> Array:
+	for edge in [[lo, 1.0], [hi, -1.0]]:
+		var out := []
+		for i in poly.size():
+			var a: Vector2 = poly[i]
+			var b: Vector2 = poly[(i + 1) % poly.size()]
+			var a_in: bool = (a[axis] - edge[0]) * edge[1] >= 0.0
+			var b_in: bool = (b[axis] - edge[0]) * edge[1] >= 0.0
+			if a_in:
+				out.append(a)
+			if a_in != b_in:
+				out.append(a.lerp(b, (edge[0] - a[axis]) / (b[axis] - a[axis])))
+		poly = out
+		if poly.is_empty():
+			break
+	return poly
 
 
 ## Half-width of the lift opening (inside the steel frame); vehicles riding the lift are clipped to it.
@@ -1295,15 +1401,20 @@ static func _flag_wall_size(foot: Vector2, inset: float, body: float, y: float) 
 	return foot - Vector2.ONE * inset * 2.0 * (y / body)
 
 
-## The pad in front of a depot (its own road tile in the original): concrete out to the tile edge with a band of
+## Half-width of a depot's pad: narrower than the tile, so sand shows either side and the pad reads as the side to
+## park on.
+const DEPOT_PAD_HALF := 1.3
+
+
+## The pad in front of a depot: concrete out to the tile edge on the entry side, sand either side of it, with a band of
 ## yellow and grey stripes along the edge.
 static func _depot_pad(k: MeshKit, ground: Color = CONCRETE.darkened(0.08)) -> void:
 	var z0 := -2.0
 	var z1 := -2.0 + MapWorld.DEPOT_PAD
-	k.box(Vector3(0, 0.04, (z0 + z1) * 0.5), Vector3(3.8, 0.08, z1 - z0), ground)
+	k.box(Vector3(0, 0.04, (z0 + z1) * 0.5), Vector3(DEPOT_PAD_HALF * 2.0, 0.08, z1 - z0), ground)
 	var a := z0 + 0.12
 	var b := z0 + 0.66
-	var edge := 1.65
+	var edge := DEPOT_PAD_HALF - 0.15
 	k.box(Vector3(0, 0.085, (a + b) * 0.5), Vector3(edge * 2.0, 0.01, b - a), STONE)
 	var x := -edge
 	while x < edge + 0.3:
@@ -2234,10 +2345,22 @@ static func _outpost(k: MeshKit, brick: Color, damaged: bool) -> void:
 
 ## Rotating gun head (yaw on the node, its tubes along −Z) after the original's turret head (16 px square, 3.5 px
 ## tall, cels 847–851): a flat housing in the team's colour with stepped panels on top and a red lamp at its front
-## edge, a rack of five rocket tubes lying over the front, and tube ends across the back.
+## edge, a rack of five rocket tubes lying over the front, and tube ends across the back. Every head shares its team's
+## mesh (a big map has 500 turrets).
 static func turret_head(team: int) -> Node3D:
 	var head := Node3D.new()
 	head.name = "TurretHead"
+	var mi := MeshInstance3D.new()
+	mi.name = "Head"
+	mi.mesh = _turret_head_mesh(team)
+	head.add_child(mi)
+	return head
+
+
+static func _turret_head_mesh(team: int) -> Mesh:
+	var key := "turret_head|%d" % team
+	if _cache.has(key):
+		return _cache[key]
 	var k := MeshKit.new()
 	var brick := TeamPalette.body(team)
 	var h := 3.5 * PX
@@ -2256,9 +2379,8 @@ static func turret_head(team: int) -> Node3D:
 		k.box(Vector3(x, h - 0.17, -0.55), Vector3(0.36, 0.36, 0.08), VENT)  # band round the rack
 	for i in 4:  # tube ends across the back (cel 851)
 		k.box(Vector3(-0.6 + i * 0.4, h * 0.5, 1.0), Vector3(0.26, 0.26, 0.04), PANE_DARK)
-	var mi := k.instance("Head")
-	head.add_child(mi)
-	return head
+	_cache[key] = k.commit()
+	return _cache[key]
 
 
 ## Bridge deck for one cell, axis EW (along x) or NS.
@@ -2285,11 +2407,61 @@ static func bridge_deck(ew: bool, abutment: bool = false) -> Mesh:
 	return mesh
 
 
+## What's left of a broken bridge span on one side (`sub_402EA0`: a stub only toward a neighbour that still stands):
+## half the deck (its planks, stringers, rail and posts) from the cell's edge on `side` (+1: east for EW, north for
+## NS; −1: west or south) to a splintered edge at the middle, two planks hanging into the gap.
+static func bridge_stub(ew: bool, side: float) -> Mesh:
+	var key := "stub|%s|%d" % [ew, int(side)]
+	if _cache.has(key):
+		return _cache[key]
+	var k := MeshKit.new()
+	k.xf = Transform3D(Basis.IDENTITY if ew else _rot_y(PI / 2), Vector3.ZERO)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7 + int(side) + (10 if ew else 0)
+	for i in 3:  # whole planks from the edge in, stopping short of the middle so the break shows
+		k.box(Vector3(side * (1.75 - i * 0.5), 0.0, 0), Vector3(0.48, 0.18, 3.0), WOOD.lightened(0.1 + 0.05 * (i % 2)))
+	k.box(Vector3(side * 0.42, -0.12, rng.randf_range(-0.6, 0.6)), Vector3(0.44, 0.16, rng.randf_range(1.2, 1.9)), WOOD.lightened(0.1), _rot_z(side * 0.35))  # the broken one, sagging
+	for s in [-1.0, 1.0]:
+		var reach := rng.randf_range(1.35, 1.6)  # stringers and rail snap at slightly different places
+		k.box(Vector3(side * (2.01 - reach * 0.5), -0.2, s * 1.1), Vector3(reach, 0.3, 0.3), WOOD.darkened(0.25))
+		k.box(Vector3(side * (2.01 - reach * 0.45), 0.55, s * 1.5), Vector3(reach * 0.9, 0.1, 0.1), WOOD.darkened(0.15))
+		k.box(Vector3(side * 1.5, 0.3, s * 1.5), Vector3(0.14, 0.6, 0.14), WOOD.darkened(0.3))  # post
+		k.box(Vector3(side * 0.5, -0.6, s * 0.6), Vector3(0.44, 0.14, 0.9), WOOD.darkened(rng.randf_range(0.0, 0.3)), _rot_z(side * rng.randf_range(0.9, 1.3)))  # hanging plank
+	if side > 0.0:
+		k.box(Vector3(0.5, -1.0, 0), Vector3(0.35, 1.6, 2.4), WOOD.darkened(0.4))  # the cell's trestle stands on this half
+		k.box(Vector3(0.5, -0.8, 0), Vector3(0.12, 0.12, 2.6), WOOD.darkened(0.35), _rot_x(0.6))
+	var mesh := k.commit()
+	_cache[key] = mesh
+	return mesh
+
+
 ## Idle-punishment gun drone: a squat flying pod with four ducted rotors ("Rotor*" nodes spin), twin guns and a
 ## red eye. Faces local −Z.
 static func drone() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Drone"
+	var body_mi := MeshInstance3D.new()
+	body_mi.name = "Body"
+	body_mi.mesh = _drone_mesh()
+	root.add_child(body_mi)
+	for s in [-1.0, 1.0]:
+		for z in [-0.6, 0.6]:
+			var rotor := Node3D.new()
+			rotor.name = "Rotor"
+			rotor.position = Vector3(s * 1.05, 0.04, z * 1.1)
+			var blades := MeshInstance3D.new()
+			blades.name = "Blades"
+			blades.mesh = _drone_blades_mesh()
+			rotor.add_child(blades)
+			root.add_child(rotor)
+	root.scale = Vector3.ONE * 1.2
+	return root
+
+
+## The drone's body and its rotor blades, built once (a drone launched mid-match no longer builds them then).
+static func _drone_mesh() -> Mesh:
+	if _cache.has("drone"):
+		return _cache["drone"]
 	var k := MeshKit.new()
 	var body := Color(0.32, 0.33, 0.36)
 	k.taper(Vector3(0, -0.25, 0), Vector2(1.0, 1.4), Vector2(0.8, 1.0), 0.5, body, Basis.IDENTITY, Vector2(0, 0.1))
@@ -2302,19 +2474,18 @@ static func drone() -> Node3D:
 			for a in 10:
 				var b := _rot_y(TAU * a / 10.0)
 				k.box(Vector3(s * 1.05, -0.02, z * 1.1) + b * Vector3(0, 0, 0.42), Vector3(0.27, 0.14, 0.05), body.darkened(0.25), b)  # duct ring
-	root.add_child(k.instance("Body"))
-	for s in [-1.0, 1.0]:
-		for z in [-0.6, 0.6]:
-			var rotor := Node3D.new()
-			rotor.name = "Rotor"
-			rotor.position = Vector3(s * 1.05, 0.04, z * 1.1)
-			var r := MeshKit.new()
-			r.box(Vector3.ZERO, Vector3(0.75, 0.02, 0.1), DARK.lightened(0.2))
-			r.box(Vector3.ZERO, Vector3(0.1, 0.02, 0.75), DARK.lightened(0.2))
-			rotor.add_child(r.instance("Blades"))
-			root.add_child(rotor)
-	root.scale = Vector3.ONE * 1.2
-	return root
+	_cache["drone"] = k.commit()
+	return _cache["drone"]
+
+
+static func _drone_blades_mesh() -> Mesh:
+	if _cache.has("drone_blades"):
+		return _cache["drone_blades"]
+	var r := MeshKit.new()
+	r.box(Vector3.ZERO, Vector3(0.75, 0.02, 0.1), DARK.lightened(0.2))
+	r.box(Vector3.ZERO, Vector3(0.1, 0.02, 0.75), DARK.lightened(0.2))
+	_cache["drone_blades"] = r.commit()
+	return _cache["drone_blades"]
 
 
 ## The map submarine: a dark hull with a conning tower and a missile hatch; the hazard raises and lowers it.
@@ -2339,20 +2510,22 @@ static func submarine() -> Node3D:
 static func pad_door(team: int, side: float = -1.0, lit: bool = false) -> Mesh:
 	var key := "pad_door|%d|%d|%s" % [team, int(side), lit]
 	if not _cache.has(key):
-		# Plates in the team's colour (half the opening, 1.35 × 2.7), and this door's half of the raised grey centre
-		# hatch on its inner edge (local +x for the left door, −x for the right). As in the original, a darker shade
-		# of the team colour, lighter (`lit`) while the player can go down.
+		# One flat plate in the team's colour (half the opening, 1.35 × 2.7; no seams, which read as planks in brown),
+		# inner edge at local +x for the left door, −x for the right. A slightly darker shade of the team colour,
+		# lighter (`lit`) while the player can go down.
 		var k := MeshKit.new()
-		var rust := team_color(team).lightened(0.15) if lit else team_color(team).darkened(0.35)
-		var steel := Color(0.56, 0.56, 0.56)
+		var plate := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
+		var steel := Color(0.68, 0.68, 0.67)
 		var inner := -side
-		k.box(Vector3(0, 0, 0), Vector3(1.35, 0.06, 2.7), rust.darkened(0.1))
-		for i in 3:
-			k.box(Vector3(-0.45 + i * 0.45, 0.04, 0), Vector3(0.4, 0.04, 2.6), rust.lightened(0.04 * (i % 2)))  # plates
-		_bevel(k, Vector3(inner * 0.42, 0.12, 0), Vector3(0.5, 0.18, 1.5), steel, 0.04)  # half of the centre hatch
-		for z in [-0.5, 0.5]:
-			k.box(Vector3(inner * 0.5, 0.24, z), Vector3(0.12, 0.06, 0.12), steel.darkened(0.15))  # bolt heads
-		k.box(Vector3(inner * 0.36, 0.25, -0.1), Vector3(0.12, 0.1, 0.6), steel.darkened(0.25))  # latch
-		k.box(Vector3(inner * 0.2, 0.25, 0.25), Vector3(0.3, 0.1, 0.12), steel.darkened(0.25))
+		k.box(Vector3(0, 0.02, 0), Vector3(1.35, 0.1, 2.7), plate)
+		# One steel bar across both doors, each carrying its half (from the seam out `reach`): closed, they read as a
+		# single bar; it parts as the doors slide. A bracket holds each half and a hasp sits on the seam (left door).
+		var seam := inner * 0.675
+		var reach := 0.9
+		var bar := steel.darkened(0.1)
+		k.box(Vector3(seam - inner * reach * 0.5, 0.12, 0), Vector3(reach, 0.1, 0.2), bar, Basis.IDENTITY, steel)
+		_bevel(k, Vector3(seam - inner * (reach - 0.18), 0.15, 0), Vector3(0.16, 0.16, 0.36), steel.darkened(0.25), 0.03)  # bracket
+		if side < 0.0:
+			_bevel(k, Vector3(seam, 0.16, 0), Vector3(0.2, 0.18, 0.28), steel.darkened(0.35), 0.03)  # hasp over the seam
 		_cache[key] = k.commit()
 	return _cache[key]

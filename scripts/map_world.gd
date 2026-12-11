@@ -15,9 +15,11 @@ const PX_PER_WORLD := 8.0
 enum Stage { INTACT, DAMAGED, DESTROYED }
 enum Span { NONE, EW, NS }
 
-## Original structure damage per hit (`STRUCTURE_HIT_POINTS`).
+## Original structure damage per hit: a cell loses max(1, damage >> 16) hit points (`sub_4377F0`, tower guns
+## `sub_437720`), the same for every kind of building (no armour or multipliers in the building table). The turret
+## missile (weapon 4, 0x18000) and the grenade do 1, the ASV missile (0x20000) 2, the heli missile (0x40000) 4.
 const BRIDGE_DECK_HP := 5
-const HIT_POINTS := {"shell": 1, "grenade": 1, "missile": 2, "heliMissile": 4}
+const HIT_POINTS := {"shell": 1, "grenade": 1, "missile": 2, "heliMissile": 4, "turretMissile": 1, "blast": 1}
 
 ## Straight wall half thickness (10 px), see `cell_box`.
 const WALL_HALF_THICK := 10.0 / 8.0
@@ -38,6 +40,18 @@ var flag_buildings: Array = [[], []]
 var turrets: Array[Vector2i] = []
 var gates: Array[Vector2i] = []
 var depots: Array = []  # [{cell, kind, owner}]
+## Vegetation and rocks stand a little off their cell's centre, the same way every time a map is played (`sub_4027C0`,
+## `sub_402840`): 256 shifts, −12…+12 px on each axis, picked by the cell's col and row & 15 from a table built from
+## the sum of the map's tile bytes. Models and collision move together. Off for the editor's tile atlas.
+var jitter := true:
+	set(on):
+		jitter = on
+		_forget_polygons()
+var _jitter := PackedVector2Array()
+## The shapes the original shifts (they carry the `sub_402840` hook), their wrecks staying where they stood. Not the
+## pine (`BNO_TREE_S`), planters or tents.
+const JITTERED := ["BNO_BUSH_1S", "BNO_BUSH_2S", "BNO_PALM_1S", "BNO_PALM_2S", "BNO_CACTUS", "BNO_ROCK_1S", "BNO_ROCK_2S",
+	"BNO_ROCK_1T", "BNO_ROCK_2T"]
 
 
 static func to_3d(x: float, z: float, y: float = 0.0) -> Vector3:
@@ -46,6 +60,8 @@ static func to_3d(x: float, z: float, y: float = 0.0) -> Vector3:
 
 func load_rfm(map: RfmMap) -> void:
 	TileDb.ensure_loaded()
+	_ensure_tables()
+	_forget_polygons()
 	rfm = map
 	tiles = map.tiles.duplicate()
 	stage.resize(COLS * ROWS)
@@ -54,6 +70,10 @@ func load_rfm(map: RfmMap) -> void:
 	hits.fill(0)
 	wall_ends.resize(COLS * ROWS)
 	wall_ends.fill(0)
+	var seed := 0
+	for b in map.tiles:
+		seed += b
+	_jitter = jitter_table(seed)
 	_compute_spans()
 	for row in ROWS:
 		for col in COLS:
@@ -72,6 +92,89 @@ func load_rfm(map: RfmMap) -> void:
 					gates.append(cell)
 				"fuelDepot", "ammoDepot":
 					depots.append({"cell": cell, "kind": item, "owner": int(owner)})
+
+
+# ── per-tile answers ──────────────────────────────────────────────────────────
+
+
+## What a cell is depends only on its tile byte and its stage, so the questions asked every tick (solid or not, whose,
+## which shape and volumes) are answered once per tile byte from tiles.json and volumes.json and then read from arrays,
+## instead of going through the tile's Dictionary and string matches each time. The cells' volumes in world space are
+## kept per cell too (`_cell_polygons`), until the cell's stage changes.
+const _SOLID_NAMES: Array[String] = ["", "struct", "gate", "palm", "bush", "rock", "tent"]
+static var _solid_of := PackedByteArray()  # tile → index in _SOLID_NAMES (standing)
+static var _owner_of := PackedInt32Array()  # tile → owning team, −1 for none
+static var _jittered_of := PackedByteArray()  # tile → 1 when its shape stands off the centre (JITTERED)
+static var _shape_of: Array[String] = []  # stage · 256 + tile → `stage_shape`
+static var _round_vols: Array = []  # stage · 256 + tile → VolumeDb volumes of that shape (rounds, blasts)
+static var _move_vols: Array = []  # stage · 256 + tile → Array[PackedVector2Array] round the centre (`cell_volumes`)
+static var _brige_axis_of := PackedByteArray()  # tile → Span of a BNO_BRIGE_H / _V shape, NONE for anything else
+static var _brige_shape_of := PackedByteArray()  # tile → 1 when its shape is any BNO_BRIGE (a destroyed one too)
+static var _water_of: Array = []  # tile → its water squares (the tile data's own array), or all land
+static var _road_of := PackedByteArray()  # tile → 1 for a road tile (item "road": roads and bridge ends)
+var _move_polys := {}  # cell → [stage, Array[PackedVector2Array]] in world x, z
+var _round_polys := {}  # cell → [stage, polygons, their bounds] for `_round_vols`
+
+
+static func _ensure_tables() -> void:
+	if not _solid_of.is_empty():
+		return
+	TileDb.ensure_loaded()
+	_solid_of.resize(256)
+	_owner_of.resize(256)
+	_jittered_of.resize(256)
+	_shape_of.resize(256 * 3)
+	_round_vols.resize(256 * 3)
+	_move_vols.resize(256 * 3)
+	_brige_axis_of.resize(256)
+	_brige_shape_of.resize(256)
+	_water_of.resize(256)
+	_road_of.resize(256)
+	for id in 256:
+		var t := TileDb.get_tile(id)
+		var shape = t.get("shape")
+		_brige_axis_of[id] = Span.EW if shape == "BNO_BRIGE_H" else Span.NS if shape == "BNO_BRIGE_V" else Span.NONE
+		_brige_shape_of[id] = 1 if str(t.get("shape", "")).begins_with("BNO_BRIGE") else 0
+		var w: Array = t.get("water", [])
+		_water_of[id] = _even_water(0) if w.is_empty() else w
+		_road_of[id] = 1 if t.get("item") == "road" else 0
+		_solid_of[id] = _SOLID_NAMES.find(_solid_name(t))
+		var o = t.get("owner")
+		_owner_of[id] = -1 if o == null else int(o)
+		_jittered_of[id] = 1 if str(t.get("shape", "")) in JITTERED else 0
+		for st in 3:
+			_shape_of[st * 256 + id] = _shape_name(t, st)
+			_round_vols[st * 256 + id] = VolumeDb.shape(_shape_name(t, st))
+			_move_vols[st * 256 + id] = _local_volumes(t, st)
+
+
+func _forget_polygons() -> void:
+	_move_polys.clear()
+	_round_polys.clear()
+
+
+## The original's vegetation shift table for a map whose tile bytes add up to `seed` (`sub_4027C0`): MSVC's rand
+## (state × 214013 + 2531011; rand = state >> 16 & 0x7FFF), n-sided picks as (n × 2·rand) >> 16, four per entry (dx, dy
+## in px on −12…+12, then two values nothing uses). Entries are (dx, dy) px, x east, y south.
+static func jitter_table(seed: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(256)
+	var state := seed & 0xFFFFFFFF
+	for i in 256:
+		var picks := PackedInt32Array()
+		for n in [25, 25, 11, 256]:
+			state = (state * 214013 + 2531011) & 0xFFFFFFFF
+			picks.append((n * 2 * ((state >> 16) & 0x7FFF)) >> 16)
+		out[i] = Vector2(picks[0] - 12, picks[1] - 12)
+	return out
+
+
+## How far (wu, x east, z north) a cell's plant or rock stands off its centre; zero for anything else.
+func veg_offset(col: int, row: int) -> Vector2:
+	if not jitter or _jitter.is_empty() or not in_map(col, row) or _jittered_of[tiles[row * COLS + col]] == 0:
+		return Vector2.ZERO
+	var e := _jitter[(row & 15) * 16 + (col & 15)]
+	return Vector2(e.x, -e.y) / PX_PER_WORLD
 
 
 func idx(col: int, row: int) -> int:
@@ -154,16 +257,19 @@ func _compute_spans() -> void:
 
 ## Deck axis for a cell carrying an intact bridge (span or BRIGE tile), else NONE.
 func bridge_axis(col: int, row: int) -> int:
-	if not in_map(col, row) or stage[idx(col, row)] == Stage.DESTROYED:
+	if not in_map(col, row):
 		return Span.NONE
-	if span[idx(col, row)] != Span.NONE:
-		return span[idx(col, row)]
-	var shape = tile_info(col, row).get("shape")
-	if shape == "BNO_BRIGE_H":
-		return Span.EW
-	if shape == "BNO_BRIGE_V":
-		return Span.NS
-	return Span.NONE
+	var i := row * COLS + col
+	if stage[i] == Stage.DESTROYED:
+		return Span.NONE
+	if span[i] != Span.NONE:
+		return span[i]
+	return _brige_axis_of[tiles[i]]
+
+
+## A road tile (a road or a bridge end, item "road"), whatever stands on it.
+func road_tile(col: int, row: int) -> bool:
+	return in_map(col, row) and _road_of[tiles[row * COLS + col]] == 1
 
 
 # ── surface & water ───────────────────────────────────────────────────────────
@@ -184,13 +290,12 @@ func cell_water(col: int, row: int) -> Array:
 		return _even_water(2)
 	if bridge_axis(col, row) != Span.NONE:
 		return _even_water(0)
-	var t := tile_info(col, row)
-	if span[idx(col, row)] != Span.NONE or str(t.get("shape", "")).begins_with("BNO_BRIGE"):
+	var i := row * COLS + col
+	if span[i] != Span.NONE or _brige_shape_of[tiles[i]] == 1:
 		# Destroyed span: the sea underneath.
-		if stage[idx(col, row)] == Stage.DESTROYED:
+		if stage[i] == Stage.DESTROYED:
 			return _even_water(2)
-	var w: Array = t.get("water", [])
-	return _even_water(0) if w.is_empty() else w
+	return _water_of[tiles[i]]
 
 
 ## Which square of `cell_water` holds the point `dx` east and `dz` north of the cell's centre.
@@ -274,13 +379,22 @@ static func _nearest_yaw(current: float, candidates: Array) -> float:
 
 ## Collision class of a cell right now: "", struct, gate, palm, bush, rock, tent.
 func solid_class(col: int, row: int) -> String:
-	if not in_map(col, row) or stage[idx(col, row)] == Stage.DESTROYED:
+	if not in_map(col, row):
 		return ""
-	var t := tile_info(col, row)
+	var i := row * COLS + col
+	if stage[i] == Stage.DESTROYED:
+		return ""
+	return _SOLID_NAMES[_solid_of[tiles[i]]]
+
+
+## A standing cell's solid class from its tile's data (`_ensure_tables`).
+static func _solid_name(t: Dictionary) -> String:
 	var item = t.get("item")
 	var shape = t.get("shape")
 	match item:
-		null, "road", "bunker":
+		null, "road", "bunker", "buildingPaint":
+			# Painted cells (bytes 178/179/188/198/199/218/219/228) are plain ground in the original: tile class 0,
+			# no building, nothing to hit or destroy (`0x450C70`).
 			return ""
 		"bed":
 			# Like a bush: blocks the jeep, tanks and ASVs crush it, a hit destroys it (`objectGameplayCatalog` bed).
@@ -300,8 +414,7 @@ func solid_class(col: int, row: int) -> String:
 
 
 func cell_owner(col: int, row: int) -> int:
-	var o = tile_info(col, row).get("owner")
-	return -1 if o == null else int(o)
+	return _owner_of[tiles[row * COLS + col]] if in_map(col, row) else -1
 
 
 ## Whether a ground vehicle of `kind` (team `team`) is stopped by this cell. `crushing`: moving forward fast.
@@ -353,33 +466,49 @@ func depot_entry(col: int, row: int) -> Vector2:
 ## (`sub_402970`), planter beds (`sub_4028C0`), palm crowns). Houses, factories, bunkers and towers −16…15 px,
 ## hospitals ±15 × ±8 px set 7.5 px back, fuel depots a radius-10 octagon 5 px back from the pump pad, the ammo store
 ## ±15 × ±5 px on its north half, gates the ±16 × ±1 px bar, bushes ±6 / ±3.75, tents ±8 × ±6. Walls keep their box.
-## Vegetation isn't jittered here (the original moves it by `sub_402840`; the Godot models aren't either).
+## Vegetation and rocks are shifted off the centre as the original's are (`veg_offset`), as their models are.
+## The returned array is kept for the cell (until its stage changes): read it, never change it.
 func cell_volumes(col: int, row: int) -> Array[PackedVector2Array]:
+	var i := idx(col, row)
+	var st := stage[i]
+	var rec: Array = _move_polys.get(i, [])
+	if rec.is_empty() or rec[0] != st:
+		var c := cell_center(col, row) + veg_offset(col, row)
+		var out: Array[PackedVector2Array] = []
+		for local: PackedVector2Array in _move_vols[st * 256 + tiles[i]]:
+			var poly := PackedVector2Array()
+			for p in local:
+				poly.append(c + p)
+			out.append(poly)
+		rec = [st, out]
+		_move_polys[i] = rec
+	return rec[1]
+
+
+## A tile's volumes at a stage round its cell's centre (`cell_volumes`, before the centre and shift are added).
+static func _local_volumes(t: Dictionary, st: int) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
-	var c := cell_center(col, row)
-	var t := tile_info(col, row)
-	var vols = t.get("damagedVolumes") if stage[idx(col, row)] == Stage.DAMAGED else t.get("volumes")
+	var vols = t.get("damagedVolumes") if st == Stage.DAMAGED else t.get("volumes")
 	if vols == null:
 		vols = t.get("volumes")
 	if t.get("item") == "wall" or vols == null:
-		var h := _legacy_box(col, row)
-		out.append(PackedVector2Array([c + Vector2(-h.x, -h.y), c + Vector2(h.x, -h.y), c + Vector2(h.x, h.y), c + Vector2(-h.x, h.y)]))
+		var h := _legacy_box(t, st)
+		out.append(PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)]))
 		return out
 	for v in vols:
 		var poly := PackedVector2Array()
 		for i in range(0, (v as Array).size(), 2):
-			poly.append(c + Vector2(float(v[i]), float(v[i + 1])))
+			poly.append(Vector2(float(v[i]), float(v[i + 1])))
 		out.append(poly)
 	return out
 
 
 ## Walls (RFire.bin `0x454148` H, `0x454628` V: ±10 px thick across the tile, kept as ported) and cells without
 ## volume data.
-func _legacy_box(col: int, row: int) -> Vector2:
-	var t := tile_info(col, row)
+static func _legacy_box(t: Dictionary, st: int) -> Vector2:
 	if t.get("item") == "wall":
 		return Vector2(2.0, WALL_HALF_THICK) if str(t.get("shape", "")).ends_with("_H") else Vector2(WALL_HALF_THICK, 2.0)
-	var h: float = SOLID_HALF.get(solid_class(col, row), 1.9)
+	var h: float = SOLID_HALF.get("" if st == Stage.DESTROYED else _solid_name(t), 1.9)
 	return Vector2(h, h)
 
 
@@ -415,7 +544,14 @@ func cell_box(col: int, row: int) -> Vector2:
 
 ## The vehicle's turned rectangle (the original's type-3 polygon) meets a convex volume: separating axes.
 static func _rect_meets_polygon(c: Vector2, f: Vector2, r: Vector2, half_len: float, side: float, poly: PackedVector2Array) -> bool:
-	var corners := PackedVector2Array([c + f * half_len + r * side, c + f * half_len - r * side, c - f * half_len - r * side, c - f * half_len + r * side])
+	return _corners_meet_polygon(_rect_corners(c, f, r, half_len, side), poly)
+
+
+static func _rect_corners(c: Vector2, f: Vector2, r: Vector2, half_len: float, side: float) -> PackedVector2Array:
+	return PackedVector2Array([c + f * half_len + r * side, c + f * half_len - r * side, c - f * half_len - r * side, c - f * half_len + r * side])
+
+
+static func _corners_meet_polygon(corners: PackedVector2Array, poly: PackedVector2Array) -> bool:
 	for shape in [corners, poly]:
 		var n: int = shape.size()
 		for i in n:
@@ -449,12 +585,14 @@ func rect_blocked(x: float, z: float, heading: float, front: float, back: float,
 	var ext := Vector2(absf(f.x) * half_len + absf(r.x) * side, absf(f.y) * half_len + absf(r.y) * side)
 	var lo := cell_at(c.x - ext.x, c.y + ext.y)
 	var hi := cell_at(c.x + ext.x, c.y - ext.y)
-	for row in range(lo.y, hi.y + 1):
-		for col in range(lo.x, hi.x + 1):
+	var corners := _rect_corners(c, f, r, half_len, side)
+	# One cell further out: a shifted plant or rock reaches into the next cell (the original tests 3 × 3).
+	for row in range(lo.y - 1, hi.y + 2):
+		for col in range(lo.x - 1, hi.x + 2):
 			if not cell_blocks(col, row, kind, team, crushing):
 				continue
 			for poly in cell_volumes(col, row):
-				if _rect_meets_polygon(c, f, r, half_len, side, poly):
+				if _corners_meet_polygon(corners, poly):
 					return true
 	return false
 
@@ -481,13 +619,15 @@ func crush_under(x: float, z: float, heading: float, front: float, back: float, 
 	var ext := Vector2(absf(f.x) * half_len + absf(r.x) * side, absf(f.y) * half_len + absf(r.y) * side)
 	var lo := cell_at(c.x - ext.x, c.y + ext.y)
 	var hi := cell_at(c.x + ext.x, c.y - ext.y)
-	for row in range(lo.y, hi.y + 1):
-		for col in range(lo.x, hi.x + 1):
+	var corners := _rect_corners(c, f, r, half_len, side)
+	# One cell further out: a shifted plant or rock reaches into the next cell (the original tests 3 × 3).
+	for row in range(lo.y - 1, hi.y + 2):
+		for col in range(lo.x - 1, hi.x + 2):
 			var sc := solid_class(col, row)
 			if not (sc == "tent" or (sc == "bush" and kind != "jeep")):
 				continue
 			for poly in cell_volumes(col, row):
-				if _rect_meets_polygon(c, f, r, half_len, side, poly):
+				if _corners_meet_polygon(corners, poly):
 					_crushed[idx(col, row)] = true
 					_set_stage(col, row, Stage.DESTROYED)
 					break
@@ -504,21 +644,162 @@ func cell_top(col: int, row: int) -> float:
 	return float(top) / PX_PER_WORLD
 
 
-## A round at (x, y, z) meets a structure slab (`roundReachesTop`).
-func round_hits_structure(x: float, y: float, z: float) -> Vector2i:
-	var c := cell_at(x, z)
-	if not in_map(c.x, c.y):
-		return Vector2i(-1, -1)
-	var sc := solid_class(c.x, c.y)
-	if sc == "" or sc == "rock":
-		return Vector2i(-1, -1)
-	var h := cell_box(c.x, c.y)
-	var centre := cell_box_center(c.x, c.y)
-	if absf(x - centre.x) > h.x or absf(z - centre.y) > h.y:
-		return Vector2i(-1, -1)
-	if y * PX_PER_WORLD - 1.5 <= cell_top(c.x, c.y) * PX_PER_WORLD:
-		return c
-	return Vector2i(-1, -1)
+## The velocity (wu/s, x east, z north) of the shell or missile that last hit a bridge span, for its planks
+## (`sub_402FD0`); read once by `take_span_push`.
+var _span_push := {}
+
+
+func note_span_push(col: int, row: int, velocity: Vector2) -> void:
+	_span_push[idx(col, row)] = velocity
+
+
+func take_span_push(col: int, row: int) -> Vector2:
+	var v: Vector2 = _span_push.get(idx(col, row), Vector2.ZERO)
+	_span_push.erase(idx(col, row))
+	return v
+
+
+## The shape a cell shows now: intact, damaged or destroyed ("" for none).
+func stage_shape(col: int, row: int) -> String:
+	if not in_map(col, row):
+		return ""
+	var i := row * COLS + col
+	return _shape_of[stage[i] * 256 + tiles[i]]
+
+
+## The shape a tile shows at a stage (`_ensure_tables`).
+static func _shape_name(t: Dictionary, st: int) -> String:
+	var s = t.get("shape")
+	match st:
+		Stage.DAMAGED:
+			s = t.get("damagedShape") if t.get("damagedShape") != null else s
+		Stage.DESTROYED:
+			# A destroyed wall is rubble with nothing to hit (vehicles drive through it too). The data's destroyed
+			# shape for walls is the broken-ended piece, which is what the walls *beside* it become
+			# (`_break_neighbour_walls`), not the wall that fell.
+			s = null if t.get("item") == "wall" else t.get("destroyedShape")
+	return "" if s == null else str(s)
+
+
+## A round's step from `from` to `to` (x, height, z in wu) against the map cells round it, as the original moves its
+## rounds (`sub_433BF0` → `sub_426080` → `sub_425E50`): the cells of the 3 × 3 block round the new position, its own
+## row first (centre, west, east), then the row north and the row south; the first volume met wins.
+## Height (`sub_414D20`): the round spans the new height plus the step's rise or fall again, forward from there, with
+## no slack; a volume is met when its zlo…zhi overlaps that (ends included). Plan (`sub_4145E0`): the step's bounds
+## overlap the volume's and the new position is inside it or the step crosses one of its edges.
+## Every volume counts but the gates' sensor (class 32) and the bridge decks (class 64, `Projectiles`' own test): palm
+## crowns, depot pads and planter beds too. Rocks and what's left of a destroyed building (flag house pillars) stop
+## the round but take no damage. `ignore` is a cell to pass through (a turret's own tower). Returns {cell, damage} or {}.
+func round_hits(from: Vector3, to: Vector3, ignore := Vector2i(-1, -1)) -> Dictionary:
+	var hits := _round_scan(from, to, ignore, true)
+	return hits[0] if not hits.is_empty() else {}
+
+
+## Every cell a step meets (one entry per cell), for the turret's tracer.
+func round_hits_all(from: Vector3, to: Vector3, ignore := Vector2i(-1, -1)) -> Array:
+	return _round_scan(from, to, ignore, false)
+
+
+func _round_scan(from: Vector3, to: Vector3, ignore: Vector2i, first_only: bool) -> Array:
+	var out := []
+	var n := to.y * PX_PER_WORLD
+	var dz := n - from.y * PX_PER_WORLD
+	var lo := minf(n, n + dz)
+	var hi := maxf(n, n + dz)
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	var step_box := Rect2(a, Vector2.ZERO).expand(b)
+	var c := cell_at(to.x, to.z)
+	for dr: int in _ROUND_ORDER:
+		var row: int = c.y + dr
+		if row < 0 or row >= ROWS:
+			continue
+		for dc: int in _ROUND_ORDER:
+			var col: int = c.x + dc
+			if col < 0 or col >= COLS or (col == ignore.x and row == ignore.y):
+				continue
+			var i := row * COLS + col
+			var st := stage[i]
+			var vols: Array = _round_vols[st * 256 + tiles[i]]
+			if vols.is_empty():
+				continue
+			var rec := _cell_polygons(col, row, i, st, vols)
+			var polys: Array = rec[1]
+			var boxes: Array = rec[2]
+			for k in vols.size():
+				var v: Dictionary = vols[k]
+				if int(v["cls"]) & (32 | 64) or float(v["zhi"]) < lo or hi < float(v["zlo"]):
+					continue
+				if not step_box.intersects(boxes[k], true) or not _step_meets(a, b, polys[k]):
+					continue
+				out.append({"cell": Vector2i(col, row), "damage": st != Stage.DESTROYED and v["role"] != "rock"})
+				if first_only:
+					return out
+				break  # one entry per cell
+	return out
+
+
+## Rows, then columns, of the 3 × 3 block a round tests: its own first, then west / north, then east / south.
+const _ROUND_ORDER: Array[int] = [0, -1, 1]
+
+
+## A cell's round volumes (`_round_vols`) in world x, z and their bounds, kept until its stage changes.
+func _cell_polygons(col: int, row: int, i: int, st: int, vols: Array) -> Array:
+	var rec: Array = _round_polys.get(i, [])
+	if rec.is_empty() or rec[0] != st:
+		var centre := cell_center(col, row) + veg_offset(col, row)
+		var polys: Array[PackedVector2Array] = []
+		var boxes: Array[Rect2] = []
+		for v in vols:
+			var poly := PackedVector2Array()
+			var box := Rect2(centre + v["poly"][0], Vector2.ZERO)
+			for q in v["poly"]:
+				poly.append(centre + q)
+				box = box.expand(centre + q)
+			polys.append(poly)
+			boxes.append(box)
+		rec = [st, polys, boxes]
+		_round_polys[i] = rec
+	return rec
+
+
+## Cells a mine blast's cube (half-width `half` wu round `centre`, as high as it is wide) overlaps (effect `0x44D870`):
+## any volume but the gates' sensor and bridge decks, of a cell that isn't destroyed and isn't a rock.
+func blast_cells(centre: Vector2, half: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var cube := Rect2(centre - Vector2(half, half), Vector2(half, half) * 2.0)
+	var c := cell_at(centre.x, centre.y)
+	var reach := int(ceil(half / TILE)) + 1
+	for row in range(c.y - reach, c.y + reach + 1):
+		for col in range(c.x - reach, c.x + reach + 1):
+			if not in_map(col, row):
+				continue
+			var i := row * COLS + col
+			var st := stage[i]
+			if st == Stage.DESTROYED:
+				continue
+			var vols: Array = _round_vols[st * 256 + tiles[i]]
+			if vols.is_empty():
+				continue
+			var boxes: Array = _cell_polygons(col, row, i, st, vols)[2]
+			for k in vols.size():
+				var v: Dictionary = vols[k]
+				if int(v["cls"]) & (32 | 64) or v["role"] == "rock" or float(v["zlo"]) > half * PX_PER_WORLD:
+					continue
+				if cube.intersects(boxes[k], true):
+					out.append(Vector2i(col, row))
+					break
+	return out
+
+
+## The step a → b ends inside `poly` or crosses one of its edges.
+static func _step_meets(a: Vector2, b: Vector2, poly: PackedVector2Array) -> bool:
+	if Geometry2D.is_point_in_polygon(b, poly):
+		return true
+	for i in poly.size():
+		if Geometry2D.segment_intersects_segment(a, b, poly[i], poly[(i + 1) % poly.size()]) != null:
+			return true
+	return false
 
 
 # ── damage ────────────────────────────────────────────────────────────────────

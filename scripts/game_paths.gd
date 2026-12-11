@@ -1,6 +1,6 @@
 ## Where the game's files live. The original's maps, sounds, music and films are the player's own: the launcher
 ## (`Launcher`, `OriginalImport`) copies them from their Return Fire CD into original/ under the data folder. A
-## developer checkout can use res://media instead, filled by `pnpm godot:data` in the web project; exports leave it out.
+## developer checkout can use res://media instead (same layout, gitignored); exports leave it out.
 ##
 ## The data folder is user:// (saves, settings, editor maps, the imported files), unless Recomp Launcher hands over its
 ## own (`RECOMPLAUNCHER_DATA`) or the command line names one (`--data=<folder>`).

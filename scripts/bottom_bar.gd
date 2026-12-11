@@ -160,6 +160,8 @@ func update_vehicle(v: Vehicle) -> void:
 	_name.text = name_text
 	radar.visible = v.kind != "jeep"
 	_dial.visible = v.kind == "jeep"
+	if v.kind == "jeep":
+		_dial.target = clampf(v.horizontal_speed / maxf(v.move_speed * 1.2, 0.001), 0.0, 1.0)  # 1.2: the road's cap
 	# The round each weapon fires (Projectiles weapon keys; "mine" for the ASV's mines).
 	var labels := {"jeep": ["grenade", ""], "helicopter": ["heliShell", "heliMissile"], "tank": ["tankShell", ""], "asv": ["asvMissile", "mine"]}
 	var l: Array = labels[v.kind]
@@ -170,7 +172,7 @@ func update_vehicle(v: Vehicle) -> void:
 	var jeep := v.kind == "jeep"
 	(_rows["ammo"]["row"] as Control).visible = not jeep
 	_grenades.visible = jeep
-	if jeep:
+	if jeep and (_grenades.count != int(ceil(v.ammo)) or _grenades.team != v.team):
 		_grenades.count = int(ceil(v.ammo))
 		_grenades.team = v.team
 		_grenades.queue_redraw()
@@ -203,9 +205,11 @@ func _set_gauge(key: String, icon: String, ratio: float, color: Color, team: int
 		model.set_anchors_preset(Control.PRESET_FULL_RECT)
 		slot.add_child(model)
 	var bar: SegBar = r["bar"]
-	bar.ratio = clampf(ratio, 0.0, 1.0)
-	bar.color = color
-	bar.queue_redraw()
+	var level := clampf(ratio, 0.0, 1.0)
+	if bar.ratio != level or bar.color != color:  # redrawn only when it changes, not every frame
+		bar.ratio = level
+		bar.color = color
+		bar.queue_redraw()
 
 
 ## Original fuel colours (`originalGauges.ts`): yellow ≥ 3/8, orange ≥ 1/4, deep orange ≥ 1/8, red ≥ 1/16, then a
@@ -410,9 +414,20 @@ class Beacon:
 
 
 ## The jeep's dash dial (tile 1944, left of the console): a white face in a steel bezel with a dotted scale, a blue
-## arc, a red needle and two small windows. The original draws it as part of the console art, so it doesn't move.
+## arc, a red needle and two small windows. In the original it's console art and the needle never moves; here it is a
+## speedometer, swinging along the dotted scale from rest to the jeep's top speed on a road.
 class JeepDial:
 	extends Control
+
+	## Speed as a share of the top speed (0…1), set by `BottomBar.update_vehicle`; the needle eases after it.
+	var target := 0.0
+	var _shown := 0.0
+
+	func _process(dt: float) -> void:
+		var next := lerpf(_shown, target, minf(1.0, dt * 8.0))
+		if absf(next - _shown) > 0.0005:
+			_shown = next
+			queue_redraw()
 
 	func _draw() -> void:
 		var c := size * 0.5
@@ -434,9 +449,11 @@ class JeepDial:
 			draw_circle(c + Vector2(cos(a), sin(a)) * face * 0.78, maxf(1.0, face * 0.045), blue)
 		draw_arc(c + Vector2(0, face * 0.12), face * 0.42, deg_to_rad(-180), 0.0, 16, blue, maxf(1.5, face * 0.09))
 		draw_line(c + Vector2(-face * 0.72, face * 0.12), c + Vector2(face * 0.72, face * 0.12), blue, maxf(1.0, face * 0.06))
-		# Needle: straight up from the hub, just right of centre.
+		# Needle from the hub, just right of centre, along the dotted scale (−160° at rest, −20° flat out).
 		var hub := c + Vector2(face * 0.05, face * 0.1)
-		draw_line(hub, hub + Vector2(0, -face * 0.62), red, maxf(2.0, face * 0.11))
+		var needle := deg_to_rad(-160.0 + 140.0 * clampf(_shown, 0.0, 1.0))
+		draw_line(hub, hub + Vector2(cos(needle), sin(needle)) * face * 0.62, red, maxf(2.0, face * 0.11))
+		draw_circle(hub, maxf(1.5, face * 0.08), red)
 		# Two windows under the arc, each with a red mark.
 		for side in [-1.0, 1.0]:
 			var w := Rect2(c + Vector2(side * face * 0.36 - face * 0.25, face * 0.32), Vector2(face * 0.5, face * 0.3))

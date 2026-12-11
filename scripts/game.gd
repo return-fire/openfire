@@ -125,12 +125,18 @@ var _can_continue := false
 var _wreck_smoke_clock := 0
 
 
+## Physics interpolation off for the match as a whole (views, cameras, effects move every frame), on only for what
+## moves in the physics tick: vehicles (`deploy`), rounds, turrets, troops, drones. Set here rather than relying on
+## `Main`, so a match built on its own (the tests) draws the same way.
+func _init() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
 ## Main menu entry point. False when the map can't be loaded (nothing is set up then; go back to the menu).
 func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 	mode = p_mode as Mode
 	map_entry = entry
-	# Maps are read from the web remake's public/ folder, next to this project.
-	# A map from the editor arrives already loaded (`rfm`); the rest are files under media/maps.
+	# A map from the editor arrives already loaded (`rfm`); the rest are files in `GamePaths`' maps folder.
 	rfm = entry["rfm"] if entry.has("rfm") else GamePaths.load_map(str(entry.get("path", "")))
 	if rfm == null:
 		push_error("Could not load map %s" % entry.get("path", entry.get("id", "")))
@@ -156,16 +162,21 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 		return "concrete" if world.surface(at.x, -at.z) in ["road", "bridge"] else "ground"
 	fx.sfx.connect(func(n: String) -> void: audio.play(n))
 	projectiles.name = "Projectiles"
+	projectiles.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(projectiles)
 	projectiles.setup(world, fx)
 	turrets.name = "Turrets"
+	turrets.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(turrets)
 	turrets.setup(world, projectiles)
+	turrets.drone_at = hazards.drone_at
 	troops.name = "Troops"
+	troops.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(troops)
 	troops.setup(world, projectiles)
 	troops.sfx.connect(_sfx_all)
 	hazards.name = "Hazards"
+	hazards.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(hazards)
 	hazards.setup(world, projectiles, fx, turrets, rfm.drones)
 	hazards.sfx.connect(_sfx_all)
@@ -437,6 +448,7 @@ func deploy(seat: Seat, kind: String) -> void:
 func _spawn_vehicle(seat: Seat, kind: String) -> Vehicle:
 	var v := Vehicle.new()
 	v.name = "P%d_%s_%d" % [seat.slot + 1, kind, seat.deploys]
+	v.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # drawn between physics ticks (`Main`)
 	add_child(v)
 	v.setup(kind, seat.team, world, vehicle_stats[kind], seat.pad)
 	v.remote = mode == Mode.CLIENT
@@ -614,6 +626,12 @@ func _physics_process(dt: float) -> void:
 			alive.append(seat.vehicle)
 	projectiles.vehicles = alive
 	turrets.vehicles = alive
+	var wrecked: Array = wrecks.duplicate()
+	for seat in seats:
+		if seat.vehicle and seat.vehicle.is_destroyed() and not seat.vehicle.drowned:
+			wrecked.append(seat.vehicle)
+	projectiles.wrecks = wrecked
+	turrets.wrecks = wrecked
 	troops.vehicles = alive
 	hazards.vehicles = alive
 	_update_views()
@@ -1043,7 +1061,7 @@ func _place_flag_nodes() -> void:
 				node.visible = true
 				var p: Vector2 = flag["pos"]
 				var afloat := world.surface(p.x, p.y) == "water"
-				(node.get_node("Foot") as Node3D).visible = not afloat
+				_flag_part(flag, "Foot").visible = not afloat
 				var bob := sin(Time.get_ticks_msec() / 400.0 + team) * 0.06 if afloat else 0.0
 				node.position = MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + bob if afloat else 0.0)
 				node.rotation.y += 0.01
@@ -1057,7 +1075,7 @@ func _place_flag_nodes() -> void:
 					node.position = MapWorld.to_3d(v.x + back.x, v.z + back.y, v.position.y + 0.55)
 					# The cloth runs along the node's +x; turn that to the jeep's rear, −(sin h, cos h) on the map.
 					node.rotation.y = -v.heading - PI / 2
-					(node.get_node("Foot") as Node3D).visible = false
+					_flag_part(flag, "Foot").visible = false
 			_:
 				node.visible = false
 
@@ -1094,11 +1112,18 @@ func _make_flag(team: int) -> Node3D:
 	return n
 
 
+## A part of a flag's model by name, looked up once and kept in the flag's record (not sent online: `_snapshot`).
+func _flag_part(flag: Dictionary, part: String) -> Node3D:
+	if not flag.has(part):
+		flag[part] = (flag["node"] as Node3D).get_node(part)
+	return flag[part]
+
+
 ## Wave every flag's cloth (called each frame).
 func _wave_flags() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for flag in flags:
-		var seg := (flag["node"] as Node3D).get_node("Cloth").get_child(0) as Node3D
+		var seg := _flag_part(flag, "Cloth").get_child(0) as Node3D
 		var i := 0
 		while seg:
 			seg.rotation.y = sin(t * 6.0 - i * 0.9) * 0.3
@@ -1125,20 +1150,24 @@ func _tick_trails(dt: float) -> void:
 			_downwash(v)
 			continue
 		var speed := v.horizontal_speed
-		if speed < 2.5:
-			continue
 		var back := Vector2(sin(v.heading), cos(v.heading)) * -v.radius
 		var p := Vector2(v.x, v.z) + back + Vector2(randf_range(-0.4, 0.4), randf_range(-0.4, 0.4))
-		if world.water_level(v.x, v.z) > 0:
-			# Skimming wake: a bow wave each side, spray off the back, rings spreading on the water.
-			var side := Vector2(cos(v.heading), -sin(v.heading)) * v.radius * 0.9
-			var bow := Vector2(v.x, v.z) + Vector2(sin(v.heading), cos(v.heading)) * v.radius * 0.6
-			for sgn in [-1.0, 1.0]:
-				var b: Vector2 = bow + side * sgn
-				fx.puff(MapWorld.to_3d(b.x, b.y, TerrainView.WATER_Y + 0.15), 0.3, Color(0.95, 0.99, 1.0, 0.8), 0.45)
-			fx.puff(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + 0.1), 0.45, Color(0.9, 0.97, 1.0, 0.7), 0.6)
-			fx.ripple(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + 0.04), 1.5 + speed * 0.12, 1.1)
-		elif world.surface(v.x, v.z) == "sand":
+		var wake := v.wake_strength()
+		if wake > 0.0:
+			# Skimming (`Vehicle.skimming`): a bow wave each side while it runs, spray off the back and rings spreading
+			# on the water, settling as the wake runs out.
+			if wake >= 1.0 and speed > 0.5:
+				var side := Vector2(cos(v.heading), -sin(v.heading)) * v.radius * 0.9
+				var bow := Vector2(v.x, v.z) + Vector2(sin(v.heading), cos(v.heading)) * v.radius * 0.6
+				for sgn in [-1.0, 1.0]:
+					var b: Vector2 = bow + side * sgn
+					fx.puff(MapWorld.to_3d(b.x, b.y, TerrainView.WATER_Y + 0.15), 0.3, Color(0.95, 0.99, 1.0, 0.8), 0.45)
+			fx.puff(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + 0.1), 0.45 * wake, Color(0.9, 0.97, 1.0, 0.7), 0.6)
+			fx.ripple(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + 0.04), (1.5 + speed * 0.12) * wake, 1.1)
+			continue
+		if speed < 2.5:
+			continue
+		if world.surface(v.x, v.z) == "sand":
 			var widths := {"jeep": [0.8, 0.28], "tank": [1.06, 0.56], "asv": [1.08, 0.4]}
 			var wd: Array = widths[v.kind]
 			track_marks.stamp(v.x - sin(v.heading) * v.radius * 0.6, v.z - cos(v.heading) * v.radius * 0.6, v.heading, wd[0], wd[1], maxf(0.5, speed * 0.075))
@@ -1204,18 +1233,47 @@ func _downwash(v: Vehicle) -> void:
 
 
 ## Gates lift for their own side's ground vehicles close by (GATEMOVE while moving). Runs on host and client
-## alike from vehicle positions, so the sound is local only.
+## alike from vehicle positions, so the sound is local only. Only gates with a ground vehicle near (GATE_NEAR covers the
+## widest reach, 3.6 + 1.2 + 0.25) or that are open get looked at: a far, shut gate stays shut.
+const GATE_NEAR := 6.0
+## Each gate as [cell, team, centre] (neither changes), and the gates last told to open.
+var _gate_list: Array = []
+var _gates_open := {}
+
+
 func _update_gates() -> void:
-	for cell in world.gates:
-		if world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED:
+	if _gate_list.size() != world.gates.size():
+		_gate_list.clear()
+		for cell in world.gates:
+			_gate_list.append([cell, world.cell_owner(cell.x, cell.y), world.cell_center(cell.x, cell.y)])
+	var ground: Array[Vehicle] = []
+	for seat in seats:
+		var v := seat.vehicle
+		if v and not v.is_destroyed() and not v.is_airborne():
+			ground.append(v)
+	for g in _gate_list:
+		var cell: Vector2i = g[0]
+		var c: Vector2 = g[2]
+		var near := _gates_open.has(cell)
+		if not near:
+			for v in ground:
+				if absf(v.x - c.x) < GATE_NEAR and absf(v.z - c.y) < GATE_NEAR:
+					near = true
+					break
+		if not near:
 			continue
-		var gate_team := world.cell_owner(cell.x, cell.y)
-		var c := world.cell_center(cell.x, cell.y)
+		if world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED:
+			_gates_open.erase(cell)
+			continue
+		var gate_team: int = g[1]
 		var open := false
-		for seat in seats:
-			var v := seat.vehicle
-			if v and not v.is_destroyed() and v.team == gate_team and not v.is_airborne() and Vector2(v.x, v.z).distance_to(c) < 3.6 + v.radius + 0.25:
+		for v in ground:
+			if v.team == gate_team and Vector2(v.x, v.z).distance_to(c) < 3.6 + v.radius + 0.25:
 				open = true
+		if open:
+			_gates_open[cell] = true
+		else:
+			_gates_open.erase(cell)
 		if terrain.set_gate_open(cell, open):
 			for seat in seats:
 				if seat.vehicle and seat.local and Vector2(seat.vehicle.x, seat.vehicle.z).distance_to(c) < 30.0:
@@ -1260,11 +1318,11 @@ func _update_views() -> void:
 		for other in seats:
 			if other != seat and other.vehicle and not other.vehicle.is_destroyed():
 				view.minimap.arrow_target = Vector2(other.vehicle.x, other.vehicle.z)
-	var heli := false
+	var heli: Vehicle = null
 	for seat in seats:
 		if seat.local and seat.vehicle and seat.vehicle.kind == "helicopter" and not seat.vehicle.is_destroyed():
-			heli = true
-	audio.loop("HELI" if heli else "")
+			heli = seat.vehicle
+	audio.loop("HELI" if heli else "", heli.rotor_pitch() if heli else 1.0)
 
 
 ## Music keys per vehicle (`Audio`, `OriginalImport.MUSIC`): each vehicle's own piece, as in the original.

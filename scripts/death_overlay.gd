@@ -39,15 +39,13 @@ func setup(p_team: int) -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 10)
 	center.add_child(v)
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.custom_minimum_size = Vector2(220, 220)
-	svc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var view := SharpView.new(_viewport)  # at the window's real resolution
+	view.custom_minimum_size = Vector2(220, 220)
+	view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
 	_viewport.msaa_3d = Viewport.MSAA_4X
-	svc.add_child(_viewport)
-	v.add_child(svc)
+	v.add_child(view)
 	_title = UiTheme.label("", 22, Color(0.95, 0.9, 0.8), 6)
 	_title.add_theme_color_override("font_outline_color", Color.BLACK)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -35,6 +35,10 @@ func shake(amount: float) -> void:
 	_shake = clampf(maxf(_shake, amount), 0.0, 1.2)
 
 
+func _init() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # eased every frame (`_process`)
+
+
 func _ready() -> void:
 	add_to_group(GROUP)
 	fov = 36.0
@@ -65,7 +69,9 @@ func _process(dt: float) -> void:
 	elif target and is_instance_valid(target) and not hold:
 		var want_lead := Vector3(target.vel.x, 0, -target.vel.y) * lead_seconds
 		_lead = _lead.lerp(want_lead, 1.0 - exp(-2.0 * dt))
-		var p := MapWorld.to_3d(target.x, target.z, 0.0) + _lead
+		# Where the vehicle is drawn: between physics ticks with physics interpolation, so the camera glides with it.
+		var drawn := target.get_global_transform_interpolated().origin
+		var p := Vector3(drawn.x, 0.0, drawn.z) + _lead
 		_focus = _focus.lerp(p, 1.0 - exp(-follow_rate * dt))
 		var want_zoom := 1.18 if target.kind == "helicopter" and target.altitude > 1.0 else 1.0
 		zoom = lerpf(zoom, want_zoom, 1.0 - exp(-1.5 * dt))

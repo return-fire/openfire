@@ -8,6 +8,9 @@ const LIFE := 9.0
 
 var _ages := PackedFloat32Array()
 var _next := 0
+## Marks still fading: the last `_live` stamped, ending just before `_next` (they age together and the ring overwrites
+## the oldest first, so the live ones are always the newest run), so a frame touches only those, not all 1,600.
+var _live := 0
 
 
 func _ready() -> void:
@@ -41,12 +44,17 @@ func stamp(x: float, z: float, yaw: float, half_track: float, width: float, leng
 		multimesh.set_instance_transform(_next, Transform3D(b, p))
 		_ages[_next] = 0.0
 		_next = (_next + 1) % CAPACITY
+		_live = mini(_live + 1, CAPACITY)
 
 
 func _process(dt: float) -> void:
-	for i in CAPACITY:
-		if _ages[i] >= LIFE:
-			continue
+	var start := (_next - _live + CAPACITY) % CAPACITY
+	var gone := 0
+	for k in _live:
+		var i := (start + k) % CAPACITY
 		_ages[i] += dt
 		var a := clampf(1.0 - _ages[i] / LIFE, 0.0, 1.0) * 0.32
 		multimesh.set_instance_color(i, Color(0.33, 0.24, 0.15, a))
+		if _ages[i] >= LIFE:
+			gone += 1  # faded out (now clear): the oldest, at the start of the run
+	_live -= gone

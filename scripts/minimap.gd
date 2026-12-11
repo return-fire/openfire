@@ -104,6 +104,26 @@ func build(w: MapWorld) -> void:
 func _on_cell_changed(col: int, row: int) -> void:
 	_image.set_pixel(col, row, cell_color(_world, col, row))
 	texture.update(_image)
+	_cells_changed += 1  # a flag house may have fallen: its cross goes
+
+
+## What the last drawing showed (`refresh`), and how many cells had changed by then.
+var _drawn := []
+var _cells_changed := 0
+
+
+## Redraw only when something it shows has changed: the markers, the radar's window, the off-screen arrow, the damage
+## dot, a found flag's blink, a flag house falling. Called every frame by the views instead of `queue_redraw`.
+func refresh() -> void:
+	var blink := false
+	for m in markers:
+		if m.get("type") == "flag":  # only a found flag blinks
+			blink = fmod(Time.get_ticks_msec() / 1000.0, 0.6) >= 0.35
+			break
+	var now := [markers, center if radar_style else Vector2.ZERO, arrow_target, damage_frame, size, blink, _cells_changed]
+	if now != _drawn:
+		_drawn = now.duplicate(true)
+		queue_redraw()
 
 
 ## World position → tile coordinates (fractional).

@@ -1,10 +1,13 @@
 ## The About screen's text (title menu → Credits), after the original's "About Return Fire": on the left the 1995 game
-## and its team, on the right this remake's fonts and the Godot Engine licence. Every address shows as text too, not
+## and its team, then this remake's licence notice (GPL-3.0, no warranty, where the source is), on the right its fonts
+## and the Godot Engine licence. Every address shows as text too, not
 ## only as a link.
 class_name Credits
 extends RefCounted
 
 const FONT_LICENCE := "https://openfontlicense.org"
+const GPL_LICENCE := "https://www.gnu.org/licenses/gpl-3.0.html"
+const SOURCE := "https://github.com/return-fire/openfire"
 const GODOT_LICENCE := "https://godotengine.org/license"
 const ORIGINAL_TEAM := [
 	"Baron R. K. Von Wolfsheild — creator, designer, producer",
@@ -25,7 +28,10 @@ static func bbcode() -> String:
 	left.append("[color=#%s]A remake of Return Fire (1995) by Silent Software, Inc.:[/color]" % bright)
 	left.append("[color=#%s]%s[/color]\n" % [dim, "\n".join(ORIGINAL_TEAM)])
 	left.append(_heading("This remake"))
-	left.append("[color=#%s]Made with Godot Engine. The original's maps, sounds, music and films come from your own copy.[/color]" % dim)
+	left.append("[color=#%s]Made with Godot Engine. The original's maps, sounds, music and films come from your own copy.[/color]\n" % dim)
+	left.append(_heading("Licence"))
+	left.append("[color=#%s]Open Fire is free software: you can share and change it under the GNU General Public License, version 3. It comes with no warranty. · %s[/color]" % [dim, _link(GPL_LICENCE, GPL_LICENCE)])
+	left.append("[color=#%s]Source code: %s[/color]" % [dim, _link(SOURCE, SOURCE)])
 	var right := PackedStringArray()
 	right.append(_heading("Fonts"))
 	right.append("Oswald, copyright 2016 The Oswald Project Authors, SIL Open Font License 1.1 · %s" % _link(FONT_LICENCE, FONT_LICENCE))

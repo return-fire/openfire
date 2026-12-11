@@ -237,6 +237,17 @@ func _try_fire(d: Dictionary, target: Vehicle, to: Vector2, dt: float) -> void:
 
 
 ## Projectiles call this for every round in flight: a hit of 1.0 (16) or more kills the drone it passes.
+## A drone's volume holds `pos` (game x, height, z in wu): ±8 px across, −4…+6 px round its height (class `0x4533D8`).
+## For the turret's tracer, which any object makes fire.
+func drone_at(pos: Vector3) -> bool:
+	for d in _drones:
+		var p: Vector2 = d["pos"]
+		var dy := (pos.y - DRONE_ALTITUDE) * MapWorld.PX_PER_WORLD
+		if absf(pos.x - p.x) <= 1.0 and absf(pos.z - p.y) <= 1.0 and dy >= -4.0 and dy <= 6.0:
+			return true
+	return false
+
+
 func _strike_drone(pos: Vector3, reach: float, damage: float) -> bool:
 	for i in range(_drones.size() - 1, -1, -1):
 		var d := _drones[i]

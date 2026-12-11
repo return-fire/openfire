@@ -59,12 +59,32 @@ static func mono_font() -> SystemFont:
 
 
 ## Brushed steel like the original's plate sheet: grey with broad diagonal light streaks, slightly darker towards the
-## bottom. Cached per size. Every row is the same streak profile shifted sideways, so rows are cut from a few
-## precomputed lines (one per shade) instead of drawn pixel by pixel.
-static func steel(px: Vector2i) -> ImageTexture:
+## bottom. Every row is the same streak profile shifted sideways, so rows are cut from a few precomputed lines (one per
+## shade) instead of drawn pixel by pixel. A pixel depends only on its column and on its row counted from the bottom,
+## so at one height a narrower sheet is the left part of a wider one: one sheet is kept per height (widths rounded up
+## to STEEL_STEP) and each size gets its crop of it. Dragging a window wider used to make and keep a new sheet for every
+## width it passed through.
+static func steel(px: Vector2i) -> Texture2D:
 	px = Vector2i(maxi(px.x, 1), maxi(px.y, 1))
-	if _steel.has(px):
-		return _steel[px]
+	if _steel_crops.has(px):
+		return _steel_crops[px]
+	var sheet: ImageTexture = _steel.get(px.y)
+	if sheet == null or sheet.get_width() < px.x:
+		sheet = _steel_sheet(Vector2i(ceili(px.x / float(STEEL_STEP)) * STEEL_STEP, px.y))
+		_steel[px.y] = sheet
+	var crop := AtlasTexture.new()
+	crop.atlas = sheet
+	crop.region = Rect2(0, 0, px.x, px.y)
+	crop.filter_clip = true  # never sample the columns past the crop
+	_steel_crops[px] = crop
+	return crop
+
+
+const STEEL_STEP := 256
+static var _steel_crops := {}  # size → AtlasTexture
+
+
+static func _steel_sheet(px: Vector2i) -> ImageTexture:
 	const SHADES := 12
 	const SHIFT := 0.625  # streaks run at 32°: each row is the row above moved this far right
 	var length := px.x + int(px.y * SHIFT) + 2
@@ -90,9 +110,7 @@ static func steel(px: Vector2i) -> ImageTexture:
 		var off := (px.y - 1 - y) * SHIFT
 		var line := lines[mini(SHADES - 1, y * SHADES / px.y)]
 		data.append_array(line.slice(int(off) * 3, (int(off) + px.x) * 3))
-	var tex := ImageTexture.create_from_image(Image.create_from_data(px.x, px.y, false, Image.FORMAT_RGB8, data))
-	_steel[px] = tex
-	return tex
+	return ImageTexture.create_from_image(Image.create_from_data(px.x, px.y, false, Image.FORMAT_RGB8, data))
 
 
 ## Tileable camo (olive, brown, dark green, sand) for the side panels; draw it with STRETCH_TILE.

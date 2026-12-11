@@ -1,0 +1,2226 @@
+{
+ "about": "Collision volumes per shape and per vehicle, from RFire.bin (the web remake's catalog/original-volumes.json, exported by tools/rf-probe/export_volumes.mjs). px (32 px = 1 tile = 4 wu), x east, y south, z up; offset + box/poly = the volume around the cell centre. class/mask: two volumes meet when each one's class shares a bit with the other's mask (vehicles are class 2, mask 39; rounds meet every volume but the gates' class-32 sensor and the bridges' class-64 deck). role: solid blocks, crush can be run over, rock blocks only the jeep, pass is passed by vehicles (crowns, pads, beds, sensors).",
+ "shapes": {
+  "BNO_BUSH_1S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     7
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -6,
+     -6,
+     6,
+     6
+    ],
+    "role": "crush"
+   }
+  ],
+  "BNO_BUSH_2S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     4.5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -3.75,
+     -3.75,
+     3.75,
+     3.75
+    ],
+    "role": "crush"
+   }
+  ],
+  "BNO_PALM_1S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -2,
+     -2,
+     2,
+     2
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     18,
+     21
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -8,
+     8,
+     8
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_PALM_2S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -2,
+     -2,
+     2,
+     2
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     15,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -8,
+     8,
+     8
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_TREE_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -2,
+     -2,
+     2,
+     2
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     15,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -8,
+     8,
+     8
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_CACTUS": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -4,
+     8,
+     4
+    ],
+    "role": "crush"
+   }
+  ],
+  "BNO_ROCK_1S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -4,
+     -4,
+     4,
+     4
+    ],
+    "role": "rock"
+   }
+  ],
+  "BNO_ROCK_2S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     -6,
+     4
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "rock"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -4,
+     -4,
+     4,
+     4
+    ],
+    "role": "rock"
+   }
+  ],
+  "BNO_ROCK_1T": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -4,
+     -4,
+     4,
+     4
+    ],
+    "role": "rock"
+   }
+  ],
+  "BNO_ROCK_2T": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     -5,
+     -7
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "rock"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -4,
+     -4,
+     4,
+     4
+    ],
+    "role": "rock"
+   }
+  ],
+  "BNO_PLANTER_BUSH": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -6,
+     -6,
+     6,
+     6
+    ],
+    "role": "crush"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 4,
+    "z": [
+     0,
+     1
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     16,
+     16
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_PLANTER_BERRY": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -9,
+     -9,
+     9,
+     9
+    ],
+    "role": "crush"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 4,
+    "z": [
+     0,
+     1
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     16,
+     16
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_PLANTER_STONE": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -2,
+     -2,
+     2,
+     2
+    ],
+    "role": "crush"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 4,
+    "z": [
+     0,
+     1
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     16,
+     16
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_AMMO": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     -5
+    ],
+    "box": [
+     -15,
+     -5,
+     15,
+     5
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     8
+    ],
+    "box": [
+     -16,
+     -5,
+     16,
+     7
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_PRISON_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     -7.5,
+     -4.5
+    ],
+    "box": [
+     -8,
+     -10,
+     8,
+     10
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     9.5,
+     -9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     0,
+     8
+    ],
+    "box": [
+     -16,
+     -5,
+     16,
+     7
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_PRISON_E": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     -7.5,
+     -4.5
+    ],
+    "box": [
+     -8,
+     -10,
+     8,
+     10
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     9.5,
+     -9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     0,
+     8
+    ],
+    "box": [
+     -16,
+     -5,
+     16,
+     7
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_PRISON_W": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     -7.5,
+     -4.5
+    ],
+    "box": [
+     -8,
+     -10,
+     8,
+     10
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     9.5,
+     -9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     0,
+     8
+    ],
+    "box": [
+     -16,
+     -5,
+     16,
+     7
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FLAG": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     30
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -13,
+     -16,
+     15,
+     9
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BLDG_N": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BLDG_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BLDG_E": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BLDG_W": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     15
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FACT_N": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     20
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FACT_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     20
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FACT_E": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     20
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FACT_W": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     20
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BNKR_N": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BNKR_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BNKR_E": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BNKR_W": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     18
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_OUTPOST": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     20
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -8,
+     8,
+     8
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_HOSP_S": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     0,
+     -7.5
+    ],
+    "box": [
+     -15,
+     -8,
+     15,
+     8
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_HOSP_E": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     -7.5,
+     0
+    ],
+    "box": [
+     -8,
+     -15,
+     8,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_HOSP_W": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     7.5,
+     0
+    ],
+    "box": [
+     -8,
+     -15,
+     8,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_FUEL_N": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     0,
+     5
+    ],
+    "poly": [
+     [
+      0,
+      -10
+     ],
+     [
+      7,
+      -7
+     ],
+     [
+      10,
+      0
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      0,
+      10
+     ],
+     [
+      -7,
+      7
+     ],
+     [
+      -10,
+      0
+     ],
+     [
+      -7,
+      -7
+     ]
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     3
+    ],
+    "offset": [
+     0,
+     -12
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_FUEL_S": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     0,
+     -5
+    ],
+    "poly": [
+     [
+      0,
+      -10
+     ],
+     [
+      7,
+      -7
+     ],
+     [
+      10,
+      0
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      0,
+      10
+     ],
+     [
+      -7,
+      7
+     ],
+     [
+      -10,
+      0
+     ],
+     [
+      -7,
+      -7
+     ]
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     3
+    ],
+    "offset": [
+     0,
+     12
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_FUEL_E": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     -5,
+     0
+    ],
+    "poly": [
+     [
+      0,
+      -10
+     ],
+     [
+      7,
+      -7
+     ],
+     [
+      10,
+      0
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      0,
+      10
+     ],
+     [
+      -7,
+      7
+     ],
+     [
+      -10,
+      0
+     ],
+     [
+      -7,
+      -7
+     ]
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     3
+    ],
+    "offset": [
+     12,
+     0
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_FUEL_W": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     5,
+     0
+    ],
+    "poly": [
+     [
+      0,
+      -10
+     ],
+     [
+      7,
+      -7
+     ],
+     [
+      10,
+      0
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      0,
+      10
+     ],
+     [
+      -7,
+      7
+     ],
+     [
+      -10,
+      0
+     ],
+     [
+      -7,
+      -7
+     ]
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 1,
+    "mask": 2,
+    "z": [
+     0,
+     3
+    ],
+    "offset": [
+     -12,
+     0
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_GATE_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -1,
+     16,
+     1
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 32,
+    "mask": 34,
+    "z": [
+     0,
+     24
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -32,
+     -32,
+     32,
+     32
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_GATE_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     16
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -1,
+     -16,
+     1,
+     16
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 2,
+    "class": 32,
+    "mask": 34,
+    "z": [
+     0,
+     24
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -32,
+     -32,
+     32,
+     32
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_WALL_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -10,
+     -16,
+     10,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_WALL_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -10,
+     15,
+     10
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_TENT_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     10
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -8,
+     -6,
+     8,
+     6
+    ],
+    "role": "crush"
+   }
+  ],
+  "BNO_TENT_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     10
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -6,
+     -8,
+     6,
+     8
+    ],
+    "role": "crush"
+   }
+  ],
+  "BNO_TOWER": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     24
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_LARGE_TOWER": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     24
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_STD_DEST": [],
+  "BNO_DEST_HOSP": [],
+  "BNO_LDMG_WALL_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -10,
+     15,
+     10
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_RDMG_WALL_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -10,
+     15,
+     10
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BDMG_WALL_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -10,
+     15,
+     10
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_LDMG_WALL_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -10,
+     -16,
+     10,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_RDMG_WALL_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -10,
+     -16,
+     10,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_BDMG_WALL_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     19
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -10,
+     -16,
+     10,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_DMG_TOWER": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     22
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_DESTROYED_TOWER": [],
+  "BNO_DMG_FLAG": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     13.86
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -13,
+     -16,
+     15,
+     9
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_DEST_FLAG": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     -10,
+     -13
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     12,
+     -13
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     -10,
+     5
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "solid"
+   },
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     5
+    ],
+    "offset": [
+     12,
+     5
+    ],
+    "box": [
+     -3,
+     -3,
+     3,
+     3
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_DEST_TENT": [],
+  "BNO_DEST_AMMO": [],
+  "BNO_DEST_GATE_H": [],
+  "BNO_DEST_GATE_V": [],
+  "BNO_READY_TOWER": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     24
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     15,
+     15
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_WTOWER_NE": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     -9.5,
+     -9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_WTOWER_NW": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     9.5,
+     -9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_WTOWER_SE": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     -9.5,
+     9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_WTOWER_SW": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     31
+    ],
+    "offset": [
+     9.5,
+     9.5
+    ],
+    "box": [
+     -6.5,
+     -6.5,
+     6.5,
+     6.5
+    ],
+    "role": "solid"
+   }
+  ],
+  "BNO_DEST_PRISON": [],
+  "BNO_BRIGE_H": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 64,
+    "mask": 4,
+    "z": [
+     -50,
+     0.5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     16,
+     16
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_BRIGE_V": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 64,
+    "mask": 4,
+    "z": [
+     -50,
+     0.5
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -16,
+     -16,
+     16,
+     16
+    ],
+    "role": "pass"
+   }
+  ],
+  "BNO_DEST_FUEL": [],
+  "BNO_DEST_WTOWER_NE": [],
+  "BNO_DEST_WTOWER_NW": [],
+  "BNO_DEST_WTOWER_SE": [],
+  "BNO_DEST_WTOWER_SW": [],
+  "BNO_DEST_OUTPOST": [],
+  "BNO_DEST_PLANTER": [],
+  "BNO_DEST_TREE_S": [],
+  "BNO_DEST_TREE_D": [],
+  "BNO_DEST_TREE": [],
+  "BNO_DEST_BUSH_1": [],
+  "BNO_DEST_BUSH_2": [],
+  "BNO_STORAGE_LIGHT": [],
+  "BNO_ACTIVE_TOWER": []
+ },
+ "jitter": [
+  "BNO_BUSH_1S",
+  "BNO_BUSH_2S",
+  "BNO_CACTUS",
+  "BNO_DEST_BUSH_1",
+  "BNO_DEST_BUSH_2",
+  "BNO_DEST_TREE_D",
+  "BNO_DEST_TREE_S",
+  "BNO_PALM_1S",
+  "BNO_PALM_2S",
+  "BNO_ROCK_1S",
+  "BNO_ROCK_1T",
+  "BNO_ROCK_2S",
+  "BNO_ROCK_2T"
+ ],
+ "vehicles": {
+  "tank": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 2,
+    "mask": 39,
+    "z": [
+     0,
+     10
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "poly": [
+     [
+      -7.5,
+      -11.25
+     ],
+     [
+      7.5,
+      -11.25
+     ],
+     [
+      7.5,
+      11.25
+     ],
+     [
+      -7.5,
+      11.25
+     ]
+    ]
+   }
+  ],
+  "jeep": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 2,
+    "mask": 39,
+    "z": [
+     0,
+     10
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "poly": [
+     [
+      -4.5,
+      -7.5
+     ],
+     [
+      4.5,
+      -7.5
+     ],
+     [
+      4.5,
+      7.5
+     ],
+     [
+      -4.5,
+      7.5
+     ]
+    ]
+   }
+  ],
+  "asv": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 2,
+    "mask": 39,
+    "z": [
+     0,
+     12
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "poly": [
+     [
+      -7.5,
+      -12
+     ],
+     [
+      7.5,
+      -12
+     ],
+     [
+      7.5,
+      11.25
+     ],
+     [
+      -7.5,
+      11.25
+     ]
+    ]
+   }
+  ],
+  "helicopter": [
+   {
+    "type": 3,
+    "flags": 0,
+    "class": 2,
+    "mask": 39,
+    "z": [
+     0,
+     10
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "poly": [
+     [
+      0,
+      30.6
+     ],
+     [
+      -10.2,
+      0
+     ],
+     [
+      -10.2,
+      -13.6
+     ],
+     [
+      10.2,
+      -13.6
+     ],
+     [
+      10.2,
+      0
+     ]
+    ]
+   }
+  ]
+ }
+}

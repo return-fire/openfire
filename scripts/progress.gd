@@ -30,7 +30,6 @@ static func _load() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	_carry_over_old_save()
 	for path in [save_path(), save_path() + ".bak"]:
 		var d = _read(path)
 		if d is Dictionary:
@@ -40,31 +39,6 @@ static func _load() -> void:
 	for k in SECTIONS:
 		if not _data.get(k) is Dictionary:
 			_data[k] = {}
-
-
-## Godot names the user folder after the game, which was called "Return Fire" until 2026-12-04. On the first start
-## without a save of its own, copy the progress and the editor's maps over from that folder (copies: the old folder
-## stays as it was).
-const OLD_USER_DIR := "Return Fire"
-
-
-static func _carry_over_old_save() -> void:
-	if GamePaths.script_run():
-		return
-	var here := OS.get_user_data_dir()
-	var old := here.get_base_dir().path_join(OLD_USER_DIR)
-	if old == here or FileAccess.file_exists(save_path()) or FileAccess.file_exists(save_path() + ".bak") or not DirAccess.dir_exists_absolute(old):
-		return
-	for file in [save_path().get_file(), save_path().get_file() + ".bak"]:
-		if FileAccess.file_exists(old.path_join(file)):
-			DirAccess.copy_absolute(old.path_join(file), here.path_join(file))
-	var old_maps := old.path_join("maps")
-	if DirAccess.dir_exists_absolute(old_maps):
-		var maps := ProjectSettings.globalize_path(MapEditor.user_dir())
-		DirAccess.make_dir_recursive_absolute(maps)
-		for file in DirAccess.get_files_at(old_maps):
-			if not FileAccess.file_exists(maps.path_join(file)):
-				DirAccess.copy_absolute(old_maps.path_join(file), maps.path_join(file))
 
 
 static func _read(path: String) -> Variant:
@@ -138,10 +112,14 @@ static func setting(key: String, default_value: Variant) -> Variant:
 	return _data["settings"].get(key, default_value)
 
 
-static func set_setting(key: String, value: Variant) -> void:
+## `now` false: kept in memory and written by the next `flush` (typing in a name field, a write per key otherwise).
+static func set_setting(key: String, value: Variant, now: bool = true) -> void:
 	_load()
 	_data["settings"][key] = value
-	_save()
+	if now:
+		_save()
+	else:
+		save_later()
 
 
 static func format_time(seconds: float) -> String:
@@ -158,12 +136,13 @@ static func player_name(slot: int) -> String:
 	return n if n.strip_edges() != "" else "Player %d" % (slot + 1)
 
 
-static func set_player_name(slot: int, n: String) -> void:
+## While typing (`now` false) the name is kept in memory and written by the next `flush`.
+static func set_player_name(slot: int, n: String, now: bool = true) -> void:
 	var names: Array = setting("names", ["Player 1", "Player 2"]).duplicate()
 	while names.size() <= slot:
 		names.append("")
 	names[slot] = n.strip_edges().left(16)
-	set_setting("names", names)
+	set_setting("names", names, now)
 
 
 ## A saved section (Achievements: "achievements" = unlocked id → unix time, "stats" = running counters).

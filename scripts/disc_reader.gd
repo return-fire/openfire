@@ -76,12 +76,6 @@ func has(path: String) -> bool:
 	return _entries.has(path.to_upper())
 
 
-## Size in bytes; -1 for a zip entry not read yet.
-func size_of(path: String) -> int:
-	var e: Array = _entries.get(path.to_upper(), [null, -1])
-	return int(e[1])
-
-
 ## Every disc path that starts with `prefix` ("WORLDS/") and ends with `suffix` (".RFM"), sorted.
 func list(prefix: String = "", suffix: String = "") -> PackedStringArray:
 	var out := PackedStringArray()

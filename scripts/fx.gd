@@ -166,6 +166,12 @@ static var _ring_mesh: CylinderMesh
 
 ## Flat ring of dust racing out along the ground.
 func _shockwave(at: Vector3, radius: float, life: float) -> void:
+	_ring(at + Vector3(0, 0.15, 0), Color(0.95, 0.88, 0.72, 0.55), Vector3(0.3, 1, 0.3), Vector3(radius, 2.5, radius), life, true)
+
+
+## A flat ring (the shared open cylinder) that grows from scale `from` to `to` and fades out over `life`: shockwaves
+## (`sharp`: a cubic burst and a late fade) and ripples on the water.
+func _ring(at: Vector3, color: Color, from: Vector3, to: Vector3, life: float, sharp: bool) -> void:
 	if _ring_mesh == null:
 		_ring_mesh = CylinderMesh.new()
 		_ring_mesh.top_radius = 1.0
@@ -176,16 +182,19 @@ func _shockwave(at: Vector3, radius: float, life: float) -> void:
 		_ring_mesh.cap_bottom = false
 	var mi := MeshInstance3D.new()
 	mi.mesh = _ring_mesh
-	var mat := _mat(Color(0.95, 0.88, 0.72, 0.55), true)
+	var mat := _mat(color, true)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = at + Vector3(0, 0.15, 0)
-	mi.scale = Vector3(0.3, 1, 0.3)
+	mi.position = at
+	mi.scale = from
 	add_child(mi)
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(radius, 2.5, radius), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
+	var grow := tw.tween_property(mi, "scale", to, life).set_ease(Tween.EASE_OUT)
+	var fade := tw.tween_property(mat, "albedo_color:a", 0.0, life)
+	if sharp:
+		grow.set_trans(Tween.TRANS_CUBIC)
+		fade.set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
 
 
@@ -241,21 +250,7 @@ func mine_blast(at: Vector3) -> void:
 
 ## Flat ring spreading out on the water surface (vehicle wakes).
 func ripple(at: Vector3, size: float, life: float) -> void:
-	if _ring_mesh == null:
-		_shockwave(at, 0.01, 0.01)  # builds the shared ring mesh
-	var mi := MeshInstance3D.new()
-	mi.mesh = _ring_mesh
-	var mat := _mat(Color(0.97, 1.0, 1.0, 0.95), true)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = at
-	mi.scale = Vector3(size * 0.3, 1.5, size * 0.3)
-	add_child(mi)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(size, 1.5, size), life).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mat, "albedo_color:a", 0.0, life)
-	tw.chain().tween_callback(mi.queue_free)
+	_ring(at, Color(0.97, 1.0, 1.0, 0.95), Vector3(size * 0.3, 1.5, size * 0.3), Vector3(size, 1.5, size), life, false)
 
 
 static var _scorch_meshes: Array[Mesh] = []
@@ -479,8 +474,7 @@ static func destroyed_shape(t: Dictionary, span_axis: int, from_stage: int, to_s
 		return "BNO_BRIGE_V"
 	var shape = t.get("shape")
 	if shape == null:
-		# Remake-only: painted building tiles with no original type (45 cells over all maps) still fall, as a house.
-		return "BNO_BLDG_N" if t.get("item") == "buildingPaint" and to_stage == MapWorld.Stage.DESTROYED else ""
+		return ""
 	var damaged = t.get("damagedShape")
 	if from_stage == MapWorld.Stage.INTACT:
 		if to_stage == MapWorld.Stage.DAMAGED and (damaged == null or damaged == shape):
@@ -694,10 +688,15 @@ static func _rand(r: RandomNumberGenerator, n: int) -> int:
 ## Throws the planks of a broken span at the cell centre `at` (deck height): each a debris piece running record
 ## `unk_445680` (`sub_428D00`, cel 166): 0.2 px/tick out along its centre's side, yaw and pitch spin, then from age 20
 ## gravity and the landing splash or hit (`sub_428A30`). Returns how many.
-func bridge_planks(at: Vector3, vertical: bool) -> int:
+## `destroyer`: the velocity (wu/s, x east, z north) of the shell or missile that broke the span (zero for anything
+## else). `sub_402FD0` adds a quarter of it to every plank's push, with the axes crossed as the original has them (east
+## push from the round's southward speed, south push from its eastward speed).
+func bridge_planks(at: Vector3, vertical: bool, destroyer := Vector2.ZERO) -> int:
 	var script: Dictionary = destruction().get("scripts", {}).get("445680", {})
 	if script.is_empty():
 		return 0
+	var px_tick := MapWorld.PX_PER_WORLD / 60.0
+	var extra := Vector3(0.25 * -destroyer.y * px_tick, 0.25 * destroyer.x * px_tick, 0.0)  # px/tick: east, south, up
 	var planks := plank_layout(rng, vertical)
 	for p in planks:
 		var along: float = p["along"]
@@ -706,7 +705,7 @@ func bridge_planks(at: Vector3, vertical: bool) -> int:
 		var pos := Vector3(centre, along, 0) if vertical else Vector3(along, centre, 0)
 		var dir := Vector3(signf(centre), 0, 0) if vertical else Vector3(0, signf(centre), 0)
 		var size := Vector3(length, 0.8, 2.0) if vertical else Vector3(2.0, 0.8, length)
-		_add_piece(at, pos, dir, p["push"], size, Models.WOOD.darkened(rng.randf_range(0.0, 0.25)), script, Vector2(length, 2.0).length())
+		_add_piece(at, pos, dir, p["push"] + extra, size, Models.WOOD.darkened(rng.randf_range(0.0, 0.25)), script, Vector2(length, 2.0).length())
 	return planks.size()
 
 
@@ -916,18 +915,22 @@ func _land(p: Dictionary, flag: int) -> bool:
 		return false
 	var name_ := "shellLand"
 	if surface == "water":
-		var big := float(p["extent"]) >= 24.0
+		# Three sizes by the piece's corner diagonal (`sub_428A30`): under 24 px, up to 40, and bigger (all Splash).
+		var extent := float(p["extent"])
+		var big := extent >= 24.0
+		var huge := extent > 40.0
 		name_ = "missileWater" if big else "shellWater"
 		var w := Vector3(at.x, TerrainView.WATER_Y, at.z)
-		_blob(w, 0.6 if big else 0.35, Color(0.85, 0.95, 1.0, 0.85), 0.4, 2.2, 1.4 if big else 0.8)
-		ripple(w + Vector3(0, 0.04, 0), 1.4 if big else 0.8, 0.6)
+		_blob(w, 0.85 if huge else (0.6 if big else 0.35), Color(0.85, 0.95, 1.0, 0.85), 0.45 if huge else 0.4, 2.2, 1.9 if huge else (1.4 if big else 0.8))
+		ripple(w + Vector3(0, 0.04, 0), 1.9 if huge else (1.4 if big else 0.8), 0.6)
 	else:
 		if surface == "concrete":
 			name_ = "shellConcrete"
 		_blob(at + Vector3(0, 0.1, 0), 0.3, Color(0.78, 0.7, 0.58, 0.7), 0.5, 2.0, 0.3)
 	var rec: Dictionary = destruction().get("effects", {}).get(name_, {})
 	for s in rec.get("sounds", []):
-		sfx.emit(str(s[1]))
+		# A landing piece plays the quiet "Sm" records (SmDirt, SmConcrete at −13.6 dB, `Audio.VARIANTS`), not a round's.
+		sfx.emit({"DIRTHIT": "SMDIRT", "CONCRETE": "SMCONCRETE"}.get(str(s[1]), str(s[1])))
 	return true
 
 

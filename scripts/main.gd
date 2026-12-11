@@ -32,6 +32,9 @@ const PORT := 24680
 ## view; the focus only fits its own seed's map, so change the two together.
 const TITLE_SEED := 18
 const TITLE_FOCUS := Vector2(-46, -66)
+## That map, saved (generating it took a third of a second at every launch). `title_test` checks it still matches what
+## the generator makes from TITLE_SEED; if the generator changes, save it again from `MapGenerator.generate`.
+const TITLE_MAP := "res://data/title.rfm"
 ## Versus computer skill levels (`Game.ai_difficulty` is the index).
 const AI_LEVELS := ["easy", "normal", "hard"]
 ## Ceasefire choices in minutes (`Game.ceasefire_sec`): a quiet start to lay mines and move your flag.
@@ -47,9 +50,12 @@ var _screen: Control
 var _backdrop: Node3D
 var _backdrop_cam: Camera3D
 var _orbit := 0.0
-## The title map, generated once (about 0.3 s): the backdrop is rebuilt whenever a match or the editor hands back to
-## the menu.
+## The title map, read once from TITLE_MAP (generated from TITLE_SEED if the file is missing).
 var _title_map: RfmMap
+## The colours the backdrop's teams were built in: a backdrop kept through a match is rebuilt if they changed.
+var _backdrop_palette: Array = []
+## The title music (the original's drum roll, then Dies Irae over the menus); stops with the menus.
+var _menu_audio: Audio
 ## The map screen's star tab: generated maps (`MapGenerator`), listed as "random:<seed>" (one-player: "random:solo<seed>").
 const RANDOM_LEVEL := 0
 const RANDOM_PREFIX := "random:"
@@ -80,12 +86,16 @@ var _ui_host: Node
 
 func _ready() -> void:
 	name = "Main"
+	# Physics interpolation (project setting) draws things that move 60 times a second (vehicles, rounds, troops,
+	# drones, turret heads: `Game` turns it on for those) between ticks, so they glide on screens above 60 Hz.
+	# Everything else (menus, the title flyover, tweened effects) moves every frame and keeps it off.
+	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	for a in OS.get_cmdline_user_args():
 		var parts := a.trim_prefix("--").split("=", true, 1)
 		_args[parts[0]] = parts[1] if parts.size() > 1 else "true"
 	var f := FileAccess.open("res://data/maps.json", FileAccess.READ)
 	if f == null:
-		push_error("Missing res://data/maps.json — run `pnpm godot:data` in the web project.")
+		push_error("Missing res://data/maps.json — it is part of the repository; restore it from git.")
 		return
 	_maps = JSON.parse_string(f.get_as_text())["maps"]
 	Achievements.backfill()
@@ -129,7 +139,7 @@ func _ready() -> void:
 	elif _args.get("screen", "") == "cpumaps":
 		_choose_map(Game.Mode.VS_CPU)
 	elif _args.get("screen", "") == "controls":
-		_show_controls()
+		_show_settings("controls")
 	elif _args.get("screen", "") == "editor":
 		_show_editor()
 		if _args.has("editor-map"):
@@ -139,7 +149,7 @@ func _ready() -> void:
 	elif _args.get("screen", "") == "settings":
 		_show_settings()
 	elif _args.get("screen", "") == "display":
-		_show_display()
+		_show_settings("screen")
 	elif _args.get("screen", "") == "credits":
 		_show_credits()
 	elif mode_arg == "":
@@ -306,6 +316,7 @@ func _on_config_input(event: InputEvent) -> void:
 
 
 func _clear_screen() -> void:
+	Progress.flush()  # a name typed on the screen being left
 	_detach_editor()
 	if _screen:
 		_screen.queue_free()
@@ -405,17 +416,43 @@ func _scroll_keys(e: InputEvent, bar: ScrollBar, on: Control) -> void:
 			on.accept_event()
 
 
+func _exit_tree() -> void:
+	Audio.finish_warm_up()
+	Progress.flush()
+	if _backdrop and not _backdrop.is_inside_tree():
+		_backdrop.free()  # parked: nothing else would free it
+
+
 func _ensure_backdrop() -> void:
+	if _menu_audio == null:
+		# Title music: the original's drum roll (DRUMS.WAV), then Dies Irae over the menus; gone with the flyover.
+		_menu_audio = Audio.new()
+		_menu_audio.name = "MenuAudio"
+		add_child(_menu_audio)
+		_menu_audio.music("pool")
+		_menu_audio.once("drums")
+		Audio.warm_up()  # read every sound and track while the menus show, so the match never waits on a file
+	if _backdrop and not _backdrop.is_inside_tree():
+		# Kept through the match or the editor (`_park_backdrop`): back in, unless the team colours changed since.
+		if _backdrop_palette == TeamPalette.chosen():
+			add_child(_backdrop)
+			_backdrop_cam.current = true
+		else:
+			_backdrop.free()
+			_backdrop = null
+			_backdrop_cam = null
+			_title_heli = null
 	if _backdrop:
 		return
 	_backdrop = Node3D.new()
 	_backdrop.name = "Backdrop"
 	add_child(_backdrop)
-	# Title music: the original's drum roll (DRUMS.WAV), then Dies Irae over the menus; gone with the flyover.
-	var menu_audio := Audio.new()
-	_backdrop.add_child(menu_audio)
-	menu_audio.music("pool")
-	menu_audio.once("drums")
+	_backdrop_palette = TeamPalette.chosen()
+	if not ShaderWarmup.done and DisplayServer.get_name() != "headless":
+		ShaderWarmup.done = true
+		_backdrop.add_child(ShaderWarmup.new())  # build the match's shaders while the menus show
+	if _title_map == null:
+		_title_map = RfmMap.load_path(TITLE_MAP) if FileAccess.file_exists(TITLE_MAP) else null
 	if _title_map == null:
 		_title_map = MapGenerator.generate(TITLE_SEED, 2)
 	var w := MapWorld.new()
@@ -493,7 +530,7 @@ var _title_heli: Node3D
 
 
 func _process(dt: float) -> void:
-	if _backdrop_cam:
+	if _backdrop_cam and _backdrop_cam.is_inside_tree():
 		_orbit += dt * 0.05
 		if is_instance_valid(_title_heli):
 			var r := _title_heli.get_node_or_null("Rotor") as Node3D
@@ -508,11 +545,14 @@ func _process(dt: float) -> void:
 		_backdrop_cam.look_at(focus + left * 9.0, Vector3.UP)
 
 
-func _drop_backdrop() -> void:
-	if _backdrop:
-		_backdrop.queue_free()
-		_backdrop = null
-		_backdrop_cam = null
+## A match or the editor takes the screen: the title music stops, and the flyover leaves the tree but is kept, so the
+## menus come back without building it again (it took nearly half a second). Out of the tree it neither draws nor runs.
+func _park_backdrop() -> void:
+	if _menu_audio:
+		_menu_audio.queue_free()
+		_menu_audio = null
+	if _backdrop and _backdrop.is_inside_tree():
+		remove_child(_backdrop)
 
 
 ## Title: the live flyover, the logo top left, Credits as a small chip top right, and the menu as the original's grey
@@ -672,7 +712,7 @@ func _team_column(parent: VBoxContainer, slot: int, mode: int) -> LineEdit:
 		name_edit = MenuParts.field(Progress.player_name(slot), ("Player %d" % (slot + 1)) if local else "Your name")
 		name_edit.max_length = 16
 		name_edit.set_meta("focus_key", "name:%d" % slot)
-		name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(slot, t))
+		name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(slot, t, false))
 		parent.add_child(name_edit)
 	if slot == 1:
 		# Who plays the second side: a second player on this machine or the computer.
@@ -830,11 +870,7 @@ func _choose_map(mode: int) -> void:
 	_mode = mode
 	var player_mode := "1player" if mode == Game.Mode.SOLO else "2player"
 	var host := mode == Game.Mode.HOST
-	var levels: Array[int] = []
-	for m in _maps:
-		if m["playerMode"] == player_mode and not levels.has(int(m["level"])):
-			levels.append(int(m["level"]))
-	levels.sort()
+	var levels := _levels_of(player_mode)
 	# Online guests only have the shipped maps, so a host can't pick a saved one.
 	var custom: Array = [] if host else _custom_entries(player_mode)
 	if _level == CUSTOM_LEVEL and custom.is_empty():
@@ -1330,7 +1366,7 @@ func _show_join() -> void:
 	name_edit.max_length = 16
 	name_edit.custom_minimum_size = Vector2(420, 42)
 	name_edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(0, t))
+	name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(0, t, false))
 	radio.add_child(name_edit)
 	radio.add_child(_gap(14))
 	var lamp_row := HBoxContainer.new()
@@ -1413,7 +1449,7 @@ func _match_summary(parent: VBoxContainer, entry: Dictionary) -> void:
 ## Map editor (full screen, no backdrop). It survives test drives: `_detach_editor` keeps it out of screen clean-up.
 func _show_editor() -> void:
 	_clear_screen()
-	_drop_backdrop()
+	_park_backdrop()
 	if _editor == null:
 		_editor = MapEditor.new()
 		_editor.exit_requested.connect(func() -> void:
@@ -1496,15 +1532,6 @@ func _show_settings(section: String = "") -> void:
 	_focus(tabs.get_child(at))
 
 
-## Older entry points (command line, rebinding): Configure opened on that tab.
-func _show_controls() -> void:
-	_show_settings("controls")
-
-
-func _show_display() -> void:
-	_show_settings("screen")
-
-
 ## A Configure row: the setting's name, then its control (chips, a list), with a faint rule under it.
 func _setting(v: VBoxContainer, label: String, control: Control, tip: String = "") -> void:
 	var cell := HBoxContainer.new()
@@ -1517,10 +1544,6 @@ func _setting(v: VBoxContainer, label: String, control: Control, tip: String = "
 ## On / Off as two chips; `changed` gets true for On.
 func _on_off(on: bool, changed: Callable, key: String) -> HBoxContainer:
 	return MenuParts.chips(["On", "Off"], 0 if on else 1, func(i: int) -> void: changed.call(i == 0), 16, key)
-
-
-func _style_field(c: Control, font_size: int = 18) -> void:
-	UiTheme.style_field(c, font_size)
 
 
 ## Rebinding in progress: {slot, action, button} while waiting for a key press.
@@ -1565,7 +1588,7 @@ func _input(event: InputEvent) -> void:
 		_handled()
 		Display.toggle_fullscreen(get_tree().root)
 		if _screen and _screen.has_meta("display"):
-			_show_display()
+			_show_settings("screen")
 		return
 	if _capture.is_empty() and k.physical_keycode == KEY_ESCAPE and _game == null and is_instance_valid(_screen) and _screen.has_meta("back"):
 		_handled()
@@ -1583,7 +1606,7 @@ func _input(event: InputEvent) -> void:
 	var err := Bindings.rebind(_capture["slot"], _capture["action"], key)
 	_focus_after = "bind:%d:%s" % [_capture["slot"], _capture["action"]]
 	_capture = {}
-	_show_controls()
+	_show_settings("controls")
 	if err != "":
 		_set_status(err)
 
@@ -1595,7 +1618,7 @@ func _handled() -> void:
 		_config_window.set_input_as_handled()
 
 
-## Screen settings: window mode, window size, 3D resolution, vsync.
+## Screen settings: window mode, window size, 3D resolution, shadows, vsync.
 func _build_display(v: VBoxContainer) -> void:
 	var root := get_tree().root
 	var mode_words := {"windowed": "Windowed", "fullscreen": "Fullscreen", "exclusive": "Exclusive"}
@@ -1615,7 +1638,7 @@ func _build_display(v: VBoxContainer) -> void:
 	sizes.disabled = Display.mode() != "windowed"
 	sizes.custom_minimum_size = Vector2(240, 38)
 	sizes.item_selected.connect(func(i: int) -> void: Display.set_window_size(size_list[i], root))
-	_style_field(sizes)
+	UiTheme.style_field(sizes)
 	_setting(v, "Window size", sizes, "Fullscreen uses the screen's own resolution; lower the 3D resolution for speed." if sizes.disabled else "")
 	var nearest := 0
 	for i in Display.SCALES.size():
@@ -1623,9 +1646,11 @@ func _build_display(v: VBoxContainer) -> void:
 			nearest = i
 	_setting(v, "3D resolution", MenuParts.chips(Display.SCALES.map(func(f: float) -> String: return "%d%%" % roundi(f * 100.0)), nearest,
 		func(i: int) -> void: Display.set_render_scale(Display.SCALES[i], root), 16, "scale"))
+	_setting(v, "Shadows", MenuParts.chips(Display.SHADOWS.map(func(s: String) -> String: return Display.SHADOW_NAMES[s]),
+		Display.SHADOWS.find(Display.shadows()), func(i: int) -> void: Display.set_shadows(Display.SHADOWS[i], root), 16, "shadows"))
 	_setting(v, "Vertical sync", _on_off(Display.vsync(), func(on: bool) -> void: Display.set_vsync(on, root), "vsync"))
 	v.add_child(_gap(12))
-	v.add_child(Kit.text("F11 or Alt+Enter toggles fullscreen at any time. Menus and the console scale with the window. A 3D resolution below 100% draws the battlefield smaller and stretches it, for slower machines.", 14, Kit.TEXT_DIM))
+	v.add_child(Kit.text("F11 or Alt+Enter toggles fullscreen at any time. Menus and the console scale with the window. A 3D resolution below 100% draws the battlefield smaller and stretches it, and Medium or Low shadows have softer edges drawn more simply; both are for slower machines.", 14, Kit.TEXT_DIM))
 
 
 func _build_sound(v: VBoxContainer) -> void:
@@ -1655,11 +1680,12 @@ func _set_status(text: String, lamp: Color = Color.TRANSPARENT) -> void:
 
 ## Start a match on `entry`; false (and back to the menu with a message) when its map can't be loaded.
 func _start(entry: Dictionary, mode: int) -> bool:
+	Progress.flush()
 	_detach_editor()
 	if _screen:
 		_screen.queue_free()
 		_screen = null
-	_drop_backdrop()
+	_park_backdrop()
 	# Team colours: your own picks (Training: yours against the defences' green), except online, where the joining
 	# player plays in the host's.
 	if mode == Game.Mode.SOLO:
@@ -1738,9 +1764,13 @@ func _start(entry: Dictionary, mode: int) -> bool:
 	return true
 
 
-func _back_to_menu(reason: String) -> void:
-	_close_peer()
-	TeamPalette.use(TeamPalette.saved())  # an online guest played in the host's colours
+## Leaves the finished match: the game freed and the per-match vehicle picks forgotten; `restore` also closes an online
+## link and puts back your own team colours (an online guest played in the host's). A test drive goes back to the
+## editor, whichever button closed the end screen: true then, and the caller has nothing more to show.
+func _leave_match(restore: bool) -> bool:
+	if restore:
+		_close_peer()
+		TeamPalette.use(TeamPalette.saved())
 	if _game:
 		_game.queue_free()
 		_game = null
@@ -1749,7 +1779,22 @@ func _back_to_menu(reason: String) -> void:
 	if _editor_return:
 		_editor_return = false
 		_show_editor.call_deferred()
-	else:
+		return true
+	return false
+
+
+## The levels the shipped maps of a player mode ("1player" / "2player") come in, lowest first.
+func _levels_of(player_mode: String) -> Array[int]:
+	var levels: Array[int] = []
+	for m in _maps:
+		if m["playerMode"] == player_mode and not levels.has(int(m["level"])):
+			levels.append(int(m["level"]))
+	levels.sort()
+	return levels
+
+
+func _back_to_menu(reason: String) -> void:
+	if not _leave_match(true):
 		_show_title.call_deferred()
 	if reason != "":
 		(func() -> void: _set_status(reason)).call_deferred()
@@ -1759,30 +1804,12 @@ func _back_to_menu(reason: String) -> void:
 ## by level, in list order, in the levels now open), or simply the next one when every open map is won.
 ## Victory → HALL OF FAME: leave the match for the Hall of Fame (a test drive goes back to the editor as usual).
 func _hall_of_fame_after() -> void:
-	_close_peer()
-	TeamPalette.use(TeamPalette.saved())
-	if _game:
-		_game.queue_free()
-		_game = null
-	_args.erase("vehicle")
-	_args.erase("vehicle2")
-	if _editor_return:
-		_editor_return = false
-		_show_editor.call_deferred()
-	else:
+	if not _leave_match(true):
 		_show_high_scores.call_deferred()
 
 
 func _continue_after(entry: Dictionary, mode: int) -> void:
-	if _game:
-		_game.queue_free()
-		_game = null
-	_args.erase("vehicle")
-	_args.erase("vehicle2")
-	if _editor_return:
-		# A test drive from the editor goes back to the editor, whichever button closed the end screen.
-		_editor_return = false
-		_show_editor.call_deferred()
+	if _leave_match(false):
 		return
 	if str(entry["id"]).begins_with(CUSTOM_PREFIX):
 		_selected = entry
@@ -1796,11 +1823,7 @@ func _continue_after(entry: Dictionary, mode: int) -> void:
 		_choose_map.call_deferred(mode)
 		return
 	var player_mode := "1player" if mode == Game.Mode.SOLO else "2player"
-	var levels: Array[int] = []
-	for m in _maps:
-		if m["playerMode"] == player_mode and not levels.has(int(m["level"])):
-			levels.append(int(m["level"]))
-	levels.sort()
+	var levels := _levels_of(player_mode)
 	var by_level: Array = []  # every map of this mode, level by level, each level in the list's order
 	for lvl in levels:
 		by_level += _maps.filter(func(m) -> bool: return m["playerMode"] == player_mode and int(m["level"]) == lvl)
