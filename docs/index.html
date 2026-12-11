@@ -1,0 +1,943 @@
+<!doctype html>
+<!--
+  Open Fire's website, served by GitHub Pages from docs/ on main. One file: the styles and the little script are inline,
+  and the pictures are the README's screenshots in docs/images/.
+
+  The version and the download links below are those of the latest release when this file was last edited. When the
+  page opens, the script at the bottom asks GitHub for the latest release and fills in its version, date, files and
+  sizes, so a new release needs no edit here. The game's own update check and Recomp Launcher pick the same files by
+  name (OpenFire-v<version>-Windows-x64.zip, -macOS-universal.zip, -Linux-x64.tar.gz).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open Fire</title>
+    <meta
+      name="description"
+      content="A low-poly capture-the-flag war game for one or two players. A fan remake of Return Fire (1996), made with Godot. Free for Windows, macOS and Linux."
+    />
+    <meta name="theme-color" content="#0c0e0c" />
+    <link rel="canonical" href="https://return-fire.github.io/openfire/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Open Fire" />
+    <meta
+      property="og:description"
+      content="A low-poly capture-the-flag war game for one or two players. A fan remake of Return Fire (1996). Bring your own copy of the original."
+    />
+    <meta property="og:url" content="https://return-fire.github.io/openfire/" />
+    <meta property="og:image" content="https://return-fire.github.io/openfire/images/title.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314170f'/%3E%3Crect x='19' y='10' width='5' height='46' rx='1' fill='%23c9c5b8'/%3E%3Cpath d='M24 10h24l-6 9 6 9H24z' fill='%23d81e2a'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@1,800&family=Oswald:wght@400;500;600&display=swap"
+    />
+    <style>
+      /* The game's 1996 kit: brushed-steel plates with red italic lettering, riveted bunker frames round black
+         screens, amber headings. */
+      :root {
+        color-scheme: dark;
+        --bg: #0c0e0c;
+        --ink: #d9d6cc;
+        --mute: #9a978d;
+        --amber: #f5b838;
+        --sand: #ffd98a;
+        --plate-ink: #8b1420;
+        --plate-lit: #e2242d;
+        --glow: rgba(250, 133, 41, 0.9);
+        --steel:
+          repeating-linear-gradient(
+            122deg,
+            rgba(255, 255, 255, 0) 0 18px,
+            rgba(255, 255, 255, 0.2) 18px 30px,
+            rgba(255, 255, 255, 0) 30px 44px,
+            rgba(0, 0, 0, 0.08) 44px 58px
+          ),
+          linear-gradient(180deg, #a6a9ae, #8c8f94);
+        --rivet: radial-gradient(circle, #eef0f4 0 1.5px, #5d626c 2.3px, transparent 3px);
+        --rivet-blue: radial-gradient(circle, #dfe4f2 0 1.4px, #3a4258 2.3px, transparent 3px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: var(--bg);
+      }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(ellipse 80% 520px at 50% 0, #1a1f18, transparent) no-repeat,
+          var(--bg);
+        color: var(--ink);
+        font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      img {
+        max-width: 100%;
+      }
+      code {
+        font: 0.88em ui-monospace, Menlo, Consolas, monospace;
+        color: var(--sand);
+        background: rgba(255, 255, 255, 0.06);
+        padding: 0.05em 0.35em;
+        border-radius: 3px;
+        overflow-wrap: anywhere;
+      }
+      kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 1.75em;
+        height: 1.55em;
+        padding: 0 0.4em;
+        border-radius: 4px;
+        font: 500 0.85em/1 Oswald, sans-serif;
+        color: #1b1d20;
+        background: linear-gradient(180deg, #d7d9dd, #a9acb1);
+        box-shadow:
+          inset 0 -2px 0 rgba(0, 0, 0, 0.3),
+          0 1px 2px rgba(0, 0, 0, 0.5);
+        vertical-align: 0.08em;
+      }
+      .vh {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .page {
+        max-width: 1280px;
+        margin: 0 auto;
+      }
+
+      /* ── title screen ───────────────────────────────────────────────── */
+      .title {
+        margin-top: 28px;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow:
+          0 24px 70px rgba(0, 0, 0, 0.65),
+          0 0 0 1px rgba(255, 255, 255, 0.06);
+      }
+      /* The screenshot is the game's title screen; its own menu bar (from y 611 of 720) is cut off and the
+         download plates take its place. */
+      .shot {
+        position: relative;
+        aspect-ratio: 1280 / 610;
+        overflow: hidden;
+        container-type: inline-size;
+        background: #46808c;
+      }
+      .shot > img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      /* A live chip over the picture's own CREDITS chip (x 1150–1254, y 24–59 of 1280×720). */
+      .shot .credits {
+        --u: calc(100cqw / 1280);
+        position: absolute;
+        left: calc(1147 * var(--u));
+        top: calc(21 * var(--u));
+        width: calc(110 * var(--u));
+        height: calc(41 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: calc(3 * var(--u));
+        font: italic 800 calc(15 * var(--u)) / 1 "Exo 2", Oswald, sans-serif;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-decoration: none;
+        color: var(--plate-ink);
+        background:
+          repeating-linear-gradient(
+            122deg,
+            rgba(255, 255, 255, 0) 0 calc(9 * var(--u)),
+            rgba(255, 255, 255, 0.2) calc(9 * var(--u)) calc(15 * var(--u)),
+            rgba(255, 255, 255, 0) calc(15 * var(--u)) calc(22 * var(--u))
+          ),
+          linear-gradient(180deg, #aeb1b6, #8e9196);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.5),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+          0 calc(2 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+      .shot .credits:is(:hover, :focus-visible) {
+        outline: none;
+        color: var(--plate-lit);
+        box-shadow:
+          inset 0 0 0 calc(2 * var(--u)) var(--glow),
+          0 0 calc(10 * var(--u)) rgba(250, 133, 41, 0.45);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        background: #3c3f44;
+      }
+      .plate {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-height: 92px;
+        padding: 14px 10px 12px;
+        color: var(--plate-ink);
+        text-decoration: none;
+        background: var(--steel);
+        box-shadow:
+          inset -1px -1px 0 rgba(0, 0, 0, 0.35),
+          inset 1px 1px 0 rgba(255, 255, 255, 0.4);
+      }
+      .plate::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        pointer-events: none;
+        background:
+          var(--rivet) left top / 7px 7px no-repeat,
+          var(--rivet) right top / 7px 7px no-repeat,
+          var(--rivet) left bottom / 7px 7px no-repeat,
+          var(--rivet) right bottom / 7px 7px no-repeat;
+      }
+      .plate b {
+        font: italic 800 clamp(16px, 2.15vw, 27px) / 1.1 "Exo 2", Oswald, sans-serif;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .plate b.long {
+        font-size: clamp(13px, 1.55vw, 20px);
+        padding: 0.18em 0;
+      }
+      .plate u {
+        text-decoration-thickness: 3px;
+        text-underline-offset: 4px;
+      }
+      .plate small {
+        font: 500 12px/1.2 Oswald, sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #3b3e44;
+        white-space: nowrap;
+      }
+      /* Lit like the game's focused plate: the one under the pointer or keyboard, else the visitor's system. */
+      .plate::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .plate:not(.off):is(:hover, :focus-visible),
+      .row:not(:has(.plate:not(.off):is(:hover, :focus-visible))) .plate.lit {
+        outline: none;
+        color: var(--plate-lit);
+        text-shadow: 0 0 10px rgba(255, 70, 50, 0.4);
+        background:
+          linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.1)),
+          var(--steel);
+      }
+      .plate:not(.off):is(:hover, :focus-visible)::after,
+      .row:not(:has(.plate:not(.off):is(:hover, :focus-visible))) .plate.lit::after {
+        box-shadow:
+          inset 0 0 0 2px var(--glow),
+          inset 0 0 12px rgba(250, 133, 41, 0.35);
+      }
+      .plate.off {
+        color: rgba(70, 72, 78, 0.5);
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+        cursor: default;
+      }
+      .plate.off small {
+        color: rgba(59, 62, 68, 0.75);
+      }
+
+      .hint {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 4px 22px;
+        min-height: 34px;
+        margin: 0;
+        padding: 7px 16px;
+        background: linear-gradient(180deg, #8d9096, #7b7e84);
+        border-top: 1px solid rgba(0, 0, 0, 0.35);
+        font: 600 14px/1.3 Oswald, sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #1d1f23;
+      }
+      .hint .m {
+        color: #44474d;
+        font-weight: 500;
+        letter-spacing: 0.06em;
+      }
+      .hint a {
+        text-decoration: none;
+        border-bottom: 1px solid rgba(29, 31, 35, 0.45);
+      }
+      .hint a:hover {
+        color: var(--plate-ink);
+        border-color: currentColor;
+      }
+      .lamp {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        margin-right: 9px;
+        border-radius: 50%;
+        background: #5fe05a;
+        box-shadow:
+          0 0 8px #5fe05a,
+          inset 0 -1px 1px rgba(0, 0, 0, 0.3);
+        vertical-align: 0.05em;
+      }
+
+      /* ── intro ──────────────────────────────────────────────────────── */
+      .intro {
+        padding: 60px 24px 44px;
+        text-align: center;
+      }
+      .intro .lead {
+        max-width: 21em;
+        margin: 0 auto 14px;
+        font: 500 clamp(25px, 3.5vw, 40px) / 1.18 Oswald, sans-serif;
+        letter-spacing: 0.01em;
+        color: #eee9d8;
+        text-wrap: balance;
+      }
+      .intro .sub {
+        max-width: 38em;
+        margin: 0 auto;
+        font-size: 17.5px;
+        color: var(--mute);
+        text-wrap: balance;
+      }
+      .intro .sub b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      /* ── screenshots ────────────────────────────────────────────────── */
+      .shots {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+        margin: 0;
+        padding: 0 24px;
+        list-style: none;
+      }
+      .shots figure {
+        margin: 0;
+      }
+      .shots img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 6px;
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.08),
+          0 10px 24px rgba(0, 0, 0, 0.5);
+      }
+      .shots figcaption {
+        margin-top: 9px;
+        font: 500 13px/1.3 Oswald, sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--mute);
+      }
+
+      /* ── bunker frames ──────────────────────────────────────────────── */
+      .duo {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 34px 28px;
+        padding: 64px 24px 0;
+      }
+      .solo {
+        padding: 50px 24px 0;
+      }
+      .bunker {
+        position: relative;
+        margin: 0;
+        padding: 14px;
+        border-radius: 8px;
+        background: linear-gradient(180deg, #7682a3, #55607d);
+        box-shadow:
+          inset 0 2px 0 rgba(255, 255, 255, 0.3),
+          inset 0 -3px 0 rgba(0, 0, 0, 0.35),
+          0 8px 18px rgba(0, 0, 0, 0.5);
+      }
+      .bunker::before {
+        content: "";
+        position: absolute;
+        inset: 5px;
+        pointer-events: none;
+        background:
+          var(--rivet-blue) left top / 7px 7px no-repeat,
+          var(--rivet-blue) right top / 7px 7px no-repeat,
+          var(--rivet-blue) left bottom / 7px 7px no-repeat,
+          var(--rivet-blue) right bottom / 7px 7px no-repeat;
+      }
+      .bunker > h2 {
+        position: absolute;
+        top: -15px;
+        left: 22px;
+        z-index: 1;
+        margin: 0;
+        padding: 3px 14px;
+        border-radius: 4px;
+        background: linear-gradient(180deg, #7f8bad, #5c6786);
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+        font: 600 15px/1.5 Oswald, sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #e9ecf5;
+      }
+      .scr {
+        height: 100%;
+        padding: 26px 26px 22px;
+        border-radius: 18px;
+        background: #050608;
+        box-shadow:
+          inset 0 0 0 2px #2b3245,
+          inset 0 5px 12px rgba(0, 0, 0, 0.85);
+      }
+      .scr h3 {
+        margin: 0 0 6px;
+        font: 500 21px/1.3 Oswald, sans-serif;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--amber);
+      }
+      .scr p {
+        margin: 0 0 12px;
+      }
+      .scr p:last-child {
+        margin-bottom: 0;
+      }
+      .scr .mute {
+        color: var(--mute);
+      }
+
+      .modes {
+        display: grid;
+        gap: 3px;
+        margin: 16px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .modes li {
+        display: grid;
+        grid-template-columns: 8.6em 1fr;
+        gap: 14px;
+        align-items: baseline;
+        padding: 7px 12px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.035);
+      }
+      .modes b {
+        font: 500 16px/1.3 Oswald, sans-serif;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--sand);
+      }
+
+      .need {
+        display: grid;
+        grid-template-columns: 1fr 148px;
+        gap: 22px;
+        align-items: start;
+      }
+      .need img {
+        display: block;
+        width: 148px;
+        height: auto;
+        border-radius: 5px;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+      }
+      .steps {
+        margin: 14px 0 14px;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .steps li {
+        position: relative;
+        padding: 0 0 9px 34px;
+        counter-increment: step;
+      }
+      .steps li::before {
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 0.05em;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font: 600 13px/1 Oswald, sans-serif;
+        color: #1d1f23;
+        background: var(--amber);
+      }
+
+      .systems {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 26px;
+      }
+      .systems + .systems {
+        margin-top: 22px;
+        padding-top: 20px;
+        border-top: 1px solid rgba(255, 255, 255, 0.09);
+      }
+      .soon {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 7px;
+        border-radius: 3px;
+        font: 500 11.5px/1.5 Oswald, sans-serif;
+        letter-spacing: 0.12em;
+        color: #1d1f23;
+        background: #ffb02e;
+        vertical-align: 0.2em;
+      }
+
+      /* ── footer ─────────────────────────────────────────────────────── */
+      footer {
+        padding: 64px 24px 44px;
+        text-align: center;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin: 0 0 22px;
+        padding: 0;
+        list-style: none;
+      }
+      .chips a {
+        display: flex;
+        align-items: center;
+        height: 38px;
+        padding: 0 16px;
+        border-radius: 3px;
+        font: italic 800 15px/1 "Exo 2", Oswald, sans-serif;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-decoration: none;
+        color: var(--plate-ink);
+        background:
+          repeating-linear-gradient(
+            122deg,
+            rgba(255, 255, 255, 0) 0 9px,
+            rgba(255, 255, 255, 0.2) 9px 15px,
+            rgba(255, 255, 255, 0) 15px 22px
+          ),
+          linear-gradient(180deg, #aeb1b6, #8e9196);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.5),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+          0 2px 4px rgba(0, 0, 0, 0.4);
+      }
+      .chips a:is(:hover, :focus-visible) {
+        outline: none;
+        color: var(--plate-lit);
+        box-shadow:
+          inset 0 0 0 2px var(--glow),
+          0 0 10px rgba(250, 133, 41, 0.45);
+      }
+      .legal {
+        max-width: 46em;
+        margin: 0 auto;
+        font-size: 13.5px;
+        color: var(--mute);
+        text-wrap: balance;
+      }
+      .legal p {
+        margin: 0 0 6px;
+      }
+
+      /* ── narrower windows ───────────────────────────────────────────── */
+      @media (max-width: 1336px) {
+        .title {
+          margin-top: 0;
+          border-radius: 0;
+        }
+      }
+      @media (max-width: 960px) {
+        .duo {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 860px) {
+        .row {
+          grid-template-columns: repeat(6, 1fr);
+        }
+        .plate {
+          grid-column: span 2;
+          min-height: 80px;
+        }
+        .plate.wide {
+          grid-column: span 3;
+          min-height: 64px;
+        }
+        .plate b {
+          font-size: clamp(15px, 3.6vw, 24px);
+        }
+        .plate b.long {
+          font-size: clamp(13px, 2.9vw, 19px);
+        }
+      }
+      @media (max-width: 760px) {
+        .shots,
+        .systems {
+          grid-template-columns: 1fr;
+        }
+        .systems {
+          gap: 16px;
+        }
+      }
+      @media (max-width: 560px) {
+        .intro {
+          padding: 40px 16px 32px;
+        }
+        .shots,
+        .duo,
+        .solo,
+        footer {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        .plate {
+          padding-left: 6px;
+          padding-right: 6px;
+        }
+        .plate small {
+          font-size: 10.5px;
+          letter-spacing: 0.08em;
+        }
+        .hint {
+          font-size: 12.5px;
+          gap: 2px 14px;
+        }
+        .scr {
+          padding: 24px 16px 18px;
+          border-radius: 12px;
+        }
+        .modes li {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        .need {
+          grid-template-columns: 1fr;
+        }
+        .need img {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="title">
+        <h1 class="vh">Open Fire</h1>
+        <div class="shot">
+          <img
+            src="images/title.jpg"
+            width="1280"
+            height="720"
+            fetchpriority="high"
+            alt="Open Fire's title screen: a squad of brown vehicles, jeep, tank, helicopter and ASV, parked among palms on a generated island"
+          />
+          <a class="credits" href="https://github.com/return-fire/openfire/blob/main/CREDITS.md">Credits</a>
+        </div>
+
+        <nav aria-label="Download Open Fire">
+          <div class="row">
+            <a
+              class="plate"
+              data-os="windows"
+              href="https://github.com/return-fire/openfire/releases/download/v0.1.0/OpenFire-v0.1.0-Windows-x64.zip"
+            >
+              <b><u>W</u>indows</b>
+              <small><span data-size>39 MB</span> · zip</small>
+            </a>
+            <a
+              class="plate"
+              data-os="mac"
+              href="https://github.com/return-fire/openfire/releases/download/v0.1.0/OpenFire-v0.1.0-macOS-universal.zip"
+            >
+              <b><u>m</u>acOS</b>
+              <small><span data-size>59 MB</span> · zip</small>
+            </a>
+            <a
+              class="plate"
+              data-os="linux"
+              href="https://github.com/return-fire/openfire/releases/download/v0.1.0/OpenFire-v0.1.0-Linux-x64.tar.gz"
+            >
+              <b><u>L</u>inux</b>
+              <small><span data-size>32 MB</span> · tar.gz</small>
+            </a>
+            <!-- Recomp Launcher: once Open Fire's listing is live, give this an href (the listing's address), drop the
+                 "off" class and aria-disabled, and change "Coming soon" to "Install + updates". Also take the
+                 "Coming soon" tag off the Recomp Launcher paragraph further down. -->
+            <a class="plate wide off" aria-disabled="true" title="Coming soon">
+              <b class="long"><u>R</u>ecomp Launcher</b>
+              <small>Coming soon</small>
+            </a>
+            <a class="plate wide" href="https://github.com/return-fire/openfire">
+              <b><u>G</u>itHub</b>
+              <small>Source · issues</small>
+            </a>
+          </div>
+          <p class="hint">
+            <span
+              ><span class="lamp" aria-hidden="true"></span>Open Fire <span data-version>0.1.0</span>
+              <span class="m">· <time data-date datetime="2026-12-11">11 Dec 2026</time></span></span
+            >
+            <a data-notes href="https://github.com/return-fire/openfire/releases/tag/v0.1.0">What’s new</a>
+            <a href="https://github.com/return-fire/openfire/releases">All releases</a>
+          </p>
+        </nav>
+      </header>
+
+      <main>
+        <section class="intro">
+          <p class="lead">A low-poly capture-the-flag war game for one or two players.</p>
+          <p class="sub">
+            A fan remake of <b>Return Fire</b> (Silent Software, 1996), made with Godot. Free and open source, for
+            Windows, macOS and Linux.
+          </p>
+        </section>
+
+        <ul class="shots" aria-label="Screenshots">
+          <li>
+            <figure>
+              <img
+                src="images/hotseat.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="Two players in split screen, a tank and a helicopter"
+              />
+              <figcaption>Split screen</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img
+                src="images/motorpool.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="The motor pool: four bays and the lift"
+              />
+              <figcaption>Motor pool</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img
+                src="images/editor.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="The map editor with a generated island"
+              />
+              <figcaption>Map editor</figcaption>
+            </figure>
+          </li>
+        </ul>
+
+        <div class="duo">
+          <section class="bunker" aria-labelledby="game">
+            <h2 id="game">The game</h2>
+            <div class="scr">
+              <p>
+                Each side has an underground bunker, a motor pool of jeeps, tanks, helicopters and amphibious ASVs,
+                and a flag hidden in one of its flag houses. Send your vehicles out one at a time, find the enemy flag
+                by blowing up their flag houses, and drive it home in a jeep before they get yours.
+              </p>
+              <ul class="modes">
+                <li><b>Training</b><span>Single player, through the original’s nine levels</span></li>
+                <li>
+                  <b>Tournament</b
+                  ><span>Hotseat split screen on one keyboard or two gamepads, or the computer on three skill levels</span>
+                </li>
+                <li><b>Online</b><span>Two computers over a LAN or the internet</span></li>
+                <li><b>Random maps</b><span>A fresh mirrored island whenever you want one</span></li>
+                <li><b>Map editor</b><span>Paint your own maps and test-drive them at once</span></li>
+                <li><b>Hall of Fame</b><span>Best times per map, and 27 medals to earn</span></li>
+              </ul>
+            </div>
+          </section>
+
+          <section class="bunker" aria-labelledby="need">
+            <h2 id="need">You need Return Fire</h2>
+            <div class="scr need">
+              <div>
+                <p>
+                  Open Fire ships none of the original’s files. It plays the maps, sounds, music and victory films of
+                  <b>your own copy</b> of Return Fire for PC (1996): the CD, a copy of its files, or a disc image
+                  (<code>.iso</code>, <code>.cue</code>/<code>.bin</code>, or a <code>.zip</code> of either).
+                </p>
+                <ol class="steps">
+                  <li>Download the build for your system and unzip it.</li>
+                  <li>Start it, press <kbd>L</kbd> (LOCATE) and pick your copy, or drop it on the window.</li>
+                  <li>
+                    It copies what it needs, about 100&nbsp;MB, and never asks for the copy again. Press
+                    <kbd>P</kbd> to play.
+                  </li>
+                </ol>
+                <p class="mute">
+                  Open Fire is a fan project. It is not affiliated with or endorsed by Silent Software or anyone
+                  holding rights to Return Fire.
+                </p>
+              </div>
+              <img
+                src="images/launcher.jpg"
+                width="470"
+                height="700"
+                loading="lazy"
+                alt="The launcher asking for the game files: PLAY, CONFIGURE, LOCATE, HELP and QUIT plates"
+              />
+            </div>
+          </section>
+        </div>
+
+        <div class="solo">
+          <section class="bunker" aria-labelledby="install">
+            <h2 id="install">Install</h2>
+            <div class="scr">
+              <div class="systems">
+                <div>
+                  <h3>Windows</h3>
+                  <p>
+                    Run <code>RFire.exe</code>. Put in (or next to) an installed Return Fire, it finds the files by
+                    itself.
+                  </p>
+                </div>
+                <div>
+                  <h3>macOS</h3>
+                  <p>
+                    <code>Open Fire.app</code> runs on Apple Silicon and Intel. It isn’t signed with an Apple developer
+                    account, so the first time, right-click it and choose Open.
+                  </p>
+                </div>
+                <div>
+                  <h3>Linux</h3>
+                  <p>Run <code>OpenFire.x86_64</code>. Mark it executable if your unzip tool didn’t.</p>
+                </div>
+              </div>
+              <div class="systems">
+                <div>
+                  <h3>Updates</h3>
+                  <p>
+                    When a new release is out, the launcher’s lamp turns amber. Press <kbd>U</kbd> to read what
+                    changed, then <kbd>U</kbd> again to download it and restart.
+                  </p>
+                </div>
+                <div>
+                  <h3>Recomp Launcher <span class="soon">Coming soon</span></h3>
+                  <p>Install Open Fire through Recomp Launcher, and it keeps the game up to date for you.</p>
+                </div>
+                <div>
+                  <h3>From source</h3>
+                  <p>
+                    Install <a href="https://godotengine.org/download">Godot</a> 4.8 or later, open
+                    <a href="https://github.com/return-fire/openfire">the repository</a> in it and press
+                    <kbd>F5</kbd>.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer>
+        <ul class="chips">
+          <li><a href="https://github.com/return-fire/openfire">GitHub</a></li>
+          <li><a href="https://github.com/return-fire/openfire/releases">Releases</a></li>
+          <li><a href="https://github.com/return-fire/openfire/issues">Report a bug</a></li>
+          <li><a href="https://github.com/return-fire/openfire/blob/main/docs/DEVELOPMENT.md">Develop</a></li>
+          <li><a href="https://github.com/return-fire/openfire/blob/main/CREDITS.md">Credits</a></li>
+        </ul>
+        <div class="legal">
+          <p>
+            Open Fire is free software under the
+            <a href="https://github.com/return-fire/openfire/blob/main/LICENSE">GNU General Public License, version 3</a>.
+            The original’s art, maps, sounds and music reach the game only from the player’s copy.
+          </p>
+          <p>Return Fire is a game by Silent Software (1996). Open Fire is a fan project, not affiliated with them.</p>
+        </div>
+      </footer>
+    </div>
+
+    <script>
+      // Light the plate for the visitor's system, as the game lights the focused one.
+      (() => {
+        const ua = navigator.userAgent;
+        const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+        const touchMac = /Mac/i.test(platform) && navigator.maxTouchPoints > 1; // an iPad asking for desktop pages
+        let os = "";
+        if (/Win/i.test(platform)) os = "windows";
+        else if (/Mac/i.test(platform) && !touchMac) os = "mac";
+        else if (/Linux/i.test(platform) && !/Android/i.test(ua)) os = "linux";
+        if (os) document.querySelector(`.plate[data-os="${os}"]`)?.classList.add("lit");
+      })();
+
+      // Fill in the latest release. Pre-releases are left out, as in the game's update check.
+      (() => {
+        const files = {
+          windows: /-Windows-x64\.zip$/,
+          mac: /-macOS-universal\.zip$/,
+          linux: /-Linux-x64\.tar\.gz$/,
+        };
+        const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+        fetch("https://api.github.com/repos/return-fire/openfire/releases/latest", {
+          headers: { Accept: "application/vnd.github+json" },
+        })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`GitHub said ${r.status}`))))
+          .then((release) => {
+            const version = String(release.tag_name || "").replace(/^v/, "");
+            if (!version) return;
+            for (const el of document.querySelectorAll("[data-version]")) el.textContent = version;
+            const when = document.querySelector("[data-date]");
+            if (when && release.published_at) {
+              when.dateTime = release.published_at.slice(0, 10);
+              when.textContent = day.format(new Date(release.published_at));
+            }
+            for (const a of document.querySelectorAll("[data-notes]")) a.href = release.html_url;
+            for (const asset of release.assets || []) {
+              for (const [os, pattern] of Object.entries(files)) {
+                const plate = document.querySelector(`.plate[data-os="${os}"]`);
+                if (!plate || !pattern.test(asset.name)) continue;
+                plate.href = asset.browser_download_url;
+                plate.querySelector("[data-size]").textContent = `${Math.round(asset.size / 1048576)} MB`;
+              }
+            }
+          })
+          .catch(() => {}); // Keep the links written above.
+      })();
+    </script>
+  </body>
+</html>

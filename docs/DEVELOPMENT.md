@@ -27,7 +27,7 @@ instead keep a `media/` folder in the checkout (gitignored), with the same layou
 | `assets/`  | Fonts, badges, logo, icons, the launcher picture and the crest                                  |
 | `tests/`   | Headless tests, one script each                                                                 |
 | `tools/`   | Scripts that regenerate the art in `assets/`                                                    |
-| `docs/`    | This file and the README's screenshots (`.gdignore` keeps Godot out)                             |
+| `docs/`    | This file, the website (`index.html`) and the screenshots (`.gdignore` keeps Godot out)         |
 
 The vehicle and building models are built in code (`scripts/models.gd`), not loaded from files.
 
