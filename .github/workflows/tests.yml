@@ -1,0 +1,77 @@
+# Runs every test headless on pushes to main and on pull requests. A fresh checkout has none of the original's files, so
+# the tests that need them print SKIP and pass; the rest run in full. See docs/DEVELOPMENT.md → Tests.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run still going for the old one.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.8-stable
+      # SHA-512 of Godot_v4.8-stable_linux.x86_64.zip, from the release's SHA512-SUMS.txt.
+      GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+    steps:
+      - uses: actions/checkout@v4
+
+      # Godot itself, downloaded once per version (checked against its SHA-512 when downloaded).
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
+
+      - name: Install Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o "$zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${zip}"
+          echo "${GODOT_SHA512}  ${zip}" | sha512sum -c -
+          unzip -q "$zip" -d "$HOME/godot"
+
+      - name: Use Godot
+        run: echo "GODOT=$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+
+      # The imported assets from the last run with the same assets and import settings; the import below still runs
+      # (it brings anything changed up to date), it just has less to do.
+      - name: Cache the import
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}
+          restore-keys: import-${{ env.GODOT_VERSION }}-
+
+      - name: Import the project
+        run: timeout 300 "$GODOT" --headless --path . --import
+
+      - name: Run the tests
+        run: |
+          failed=()
+          for t in tests/*_test.gd; do
+            echo "::group::$t"
+            # The slowest test runs in about 25 s; a hung one fails here instead of using up the job.
+            if timeout 180 "$GODOT" --headless --path . --fixed-fps 60 -s "$t"; then
+              echo "passed: $t"
+            else
+              echo "::error file=$t::$t failed"
+              failed+=("$t")
+            fi
+            echo "::endgroup::"
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            printf 'Failed: %s\n' "${failed[@]}"
+            exit 1
+          fi

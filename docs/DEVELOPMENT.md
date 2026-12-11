@@ -1,0 +1,273 @@
+# Working on Open Fire
+
+Notes for anyone changing the game: how it is put together, where the original's files come from, the command-line
+switches, the tests and the art tools. Everything is GDScript in Godot 4.8; there are no plugins or add-ons to install.
+
+## Getting started
+
+Open the repository folder in Godot 4.8 or later and press F5, or from a terminal (macOS path shown):
+
+```bash
+/Applications/Godot.app/Contents/MacOS/Godot --path .
+```
+
+The game needs the original's files to run a match (see the README). The launcher imports them once from your copy
+into `original/` in the data folder, and headless runs and the tests read the same imported copy. A developer can
+instead keep a `media/` folder in the checkout (gitignored), with the same layout as the imported copy: `maps/`,
+`sound/`, `icons/`, `win*/`. Never commit it: the repository holds no original files.
+
+## Layout
+
+| Folder     | What's in it                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `scripts/` | All the game code, one class per file (`class_name`), entry point `main.gd`                     |
+| `scenes/`  | `main.tscn`, a single node running `main.gd`; everything else is built in code                  |
+| `shaders/` | Terrain, water and effect shaders                                                               |
+| `data/`    | Tables the game reads at start: tiles, destruction effects, vehicle stats, the map list         |
+| `assets/`  | Fonts, badges, logo, icons, the launcher picture and the crest                                  |
+| `tests/`   | Headless tests, one script each                                                                 |
+| `tools/`   | Scripts that regenerate the art in `assets/`                                                    |
+| `docs/`    | This file and the README's screenshots (`.gdignore` keeps Godot out)                             |
+
+The vehicle and building models are built in code (`scripts/models.gd`), not loaded from files.
+
+## The launcher and the original files
+
+Every start with a window opens the launcher first (`scripts/launcher.gd`), a small portrait window laid out like the
+1996 CD's autorun: a picture (`assets/launcher/boxart.jpg`) and a brushed-steel sheet of plates with PLAY, CONFIGURE,
+LOCATE, HELP and QUIT. P, C, L, H and Q press them; arrows or a pad move between them. A lamp in the status line shows
+red (no files), amber (reading) or green (ready).
+
+- **LOCATE** takes the CD, a copy of its files, a disc image (`.iso`, or `.cue`/`.bin` with 2048- or 2352-byte
+  sectors) or a `.zip` of either, from the system file picker or dropped on the window (`scripts/disc_reader.gd`).
+  `scripts/original_import.gd` then copies, on a thread, into `original/` in the data folder:
+  - the maps (`WORLDS/` → `maps/`)
+  - the sound effects (`SOUND/*.SDT`, plain WAVs → `sound/wav/`)
+  - the music, cut from `SOUND/SCORE.WAV` at the original's cue marks and compressed (QOA, `sound/music/<key>.res`)
+  - the victory films (`TITLE/WIN*.STM`, Cinepak decoded by `scripts/stm_film.gd` → `win*/`)
+  - the vehicle icons of the fleet lists and lives row (`ART/ART.CAR` sprites, `scripts/art_car.gd` → `icons/`)
+
+  About 100 MB, some 15 seconds. A bunker-style screen ticks off maps, sounds, music and films; a failed read keeps
+  the copy already in place.
+- **PLAY** waits for the files, then grows the window to the saved screen settings and opens the title menu.
+- **CONFIGURE** opens the settings in a second window, like the original's setup program. Screen changes wait for PLAY.
+- **HELP** says what the game needs and where a copy might come from.
+- An exported game placed in (or next to) the original's install folder finds the files there by itself.
+
+`scripts/game_paths.gd` decides where files come from: the imported copy when there is one, else `media/` in a
+developer checkout (`--no-dev-media` ignores it, to try the launcher as a player sees it). Test runs (`-s`) keep using
+`media/`. Without a window (headless runs, tests) the game skips the launcher and opens the title menu.
+
+Without the original's `ART.CAR`, the fleet lists fall back to our own vehicle renders in `assets/vehicles/`.
+
+### Recomp Launcher
+
+`recomplauncher.json` describes the game to [Recomp Launcher](https://recomplauncher.com/sdk): one input, the player's
+Return Fire disc image or folder (checked for `RFIRE.BIN`), passed as `-- --game=<path>`. The launcher reads that copy
+straight away and starts the game when it's done (at once when that copy is already in). Recomp Launcher's data folder
+(`RECOMPLAUNCHER_DATA`) takes the place of the user folder for saves, settings, editor maps and the imported files;
+Godot's own logs and shader cache still go to the user folder.
+
+## Menus
+
+Every menu uses the original's look: a strip of steel plates along the bottom with red italic lettering (the
+underlined letter presses a plate; ← → move) and a grey line under it explaining the lit plate, bunker windows
+(riveted gunmetal round black screens) on a gunmetal wall, camo side panels, and team banners with a crest. The pieces
+are in `scripts/kit.gd` (`Kit`: colours, fonts, generated steel, camo and wall, badges), `steel_plate.gd`,
+`plate_bar.gd`, `bunker.gd`, `chip.gd`, `team_banner.gd`, and the menus' own helpers in `menu_parts.gd`. Each
+achievement has its own badge (`assets/badges/*.svg`); the crest is a render of a model made with Tripo
+(`assets/ui/crest.png`).
+
+The title menu has NEW GAME, HALL OF FAME, MAP EDITOR, CONFIGURE and QUIT (Credits is the small chip top right).
+Behind it the camera circles a squad parked on one of our generated maps (`TITLE_SEED` in `scripts/main.gd`), its
+turrets holding fire. New game offers the original's names: TRAINING (single player), TOURNAMENT (a second player in
+hotseat, split screen and one keyboard, or the computer on the two-player maps, full screen) and ONLINE. Each mode
+opens its Player Selector first (player names, team colours (brown and green unless picked; an online guest plays in
+the host's), the computer's skill, the ceasefire, a summary of the keys with a shortcut to change them), then the
+Level Selector (★ RANDOM, LEVEL 1–9 and ADD-ONS, your editor maps). The Hall of Fame has TRAINING, TOURNAMENT, ONLINE
+and MEDALS tables; CONFIGURE has CONTROLS, SCREEN and SOUND; the Credits screen (`scripts/credits.gd`) thanks the 1995
+team first, then shows Open Fire's licence notice, the fonts and the Godot Engine licence.
+
+In a match, Esc opens a pause poster (RESUME, CONFIGURE, LEAVE MATCH). A lost vehicle washes that player's view,
+console included, to full black before the motor pool. A win shows the winner's banner, a debrief with any medals
+earned, and CONTINUE, HALL OF FAME or MENU.
+
+Maps you have won move to the bottom of their level's list with a tick and your best time; after a win, Continue (the
+default on the victory screen) returns to the map list with the next unbeaten map picked.
+
+## Frames, rendering and loading
+
+- **60 ticks a second.** The game moves everything in `_physics_process` at 60 Hz, as the original's ticks do.
+  Physics interpolation (project setting) draws the things that move there between ticks, so they glide on faster
+  screens. It is off at the root (`Main`), for the match as a whole (`Game._init`) and in every view's SubViewport
+  (viewports don't inherit it), and on only for what moves in the physics tick: vehicles (`Game.deploy`), rounds,
+  turrets, troops, drones and the submarine. A new node that moves every frame (a tween, `_process`) under one of those
+  needs `physics_interpolation_mode = OFF`; something that jumps needs `reset_physics_interpolation()` (an online
+  vehicle does after a late snapshot). The follow camera tracks the vehicle's interpolated position.
+- **Sharp 3D in any window.** The canvas is 1280×720 (`canvas_items` stretch). The match views, the motor pool and the
+  vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
+  sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
+- **No first-time stalls.** Behind the title screen, `ShaderWarmup` draws every effect, round, wreck and material a
+  match uses, out of sight, so their shaders are built there and not when the first thing blows up, and
+  `Audio.warm_up` reads every sound and track on a thread into a cache shared by all matches.
+
+## Random maps, the editor and the computer player
+
+The ★ RANDOM tab offers a random map (`scripts/map_generator.gd`): a mirrored island with a base for each side, a
+fresh one from Another map or after Continue; online, the guest builds the same map from its seed. Random maps and
+editor test drives keep no best times, and test drives earn no achievements. The generator and the map editor share
+placement rules (`scripts/map_rules.gd`): no objects on roads, bridges or water, and every gate gets a turret on each
+side.
+
+The map editor (`scripts/map_editor.gd`) writes 16,746-byte `.rfm` files, the original's map format, to `maps/` in
+the data folder. Tiles show as the game's own low-poly models (`assets/editor_tiles.png`). Their names, and which tiles
+the palette offers, are in `data/editor_tiles.json`, written by hand; the editor adds the team colour to team tiles.
+
+The computer (`scripts/ai_player.gd`) plays by the same rules and controls: it guards, hunts or raids, finds your flag
+by shooting flag houses, clears turrets off the route and fetches the flag in a jeep (floats and all); it lays mines
+with its ASV on the ways in to its base and steers round the mines it sees; in a ceasefire (normal and hard) it moves
+its own flag to a better hiding place when one is in reach. It sees more than a player: every mine on the map, the
+enemy vehicle's health, and which of its own flag houses holds its flag.
+
+Online, one player hosts (UDP port 24680) and the other joins by IP. The host runs the match; the joining player sends
+input and draws the host's snapshots.
+
+## Command-line switches
+
+After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips the launcher.
+
+| Switch                                        | Does                                                                  |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| `--mode=solo\|hotseat\|cpu\|host\|join`       | Start that mode directly (needs `--map`, except join)                 |
+| `--map=<id>`                                  | A map id from `data/maps.json`, or `random:<seed>` / `random:solo<seed>` |
+| `--ai=easy\|normal\|hard`                     | Versus computer skill (default: the one picked in its setup)          |
+| `--ceasefire=MIN`                             | Two-player modes: minutes neither side can hurt the other             |
+| `--ip=<address>`                              | Join address                                                          |
+| `--vehicle=<kind>`, `--vehicle2=<kind>`       | Deploy at once (jeep, helicopter, tank, asv)                          |
+| `--launch=<kind>`                             | Pick that vehicle in the motor pool (plays the lift)                  |
+| `--autoplay[=home]`                           | Player 1 drives at the enemy flag building (smoke test)               |
+| `--kill=<s>`, `--damage=<f>`                  | Destroy or damage player 1's vehicle                                  |
+| `--zoom=<f>`                                  | Camera distance multiplier                                            |
+| `--gallery[=vehicles\|closeup]`               | Model review sheet                                                    |
+| `--screen=<menu screen>`                      | Open a menu screen (`title`, `newgame`, `maps`, `editor`, `credits`, …) |
+| `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
+| `--fps`                                       | Print frame and render timings, then quit                             |
+| `--unlock-all`                                | Open every level in the map picker                                    |
+| `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
+| `--screen=launcher`                           | Show the launcher                                                     |
+| `--game=<path>`                               | Read that copy of Return Fire in the launcher, then play              |
+| `--data=<folder>`                             | Keep saves, settings, editor maps and imported files there            |
+| `--no-dev-media`                              | Ignore `media/`, as an exported game would                            |
+
+For screenshots that show only Open Fire's own work, use a generated map (`--map=random:12`) and a fresh `--data`
+folder, and move `media/icons` aside so the fleet lists show our own vehicle renders.
+
+## Tests
+
+Tests run headless, one script each:
+
+```bash
+Godot --headless --path . --fixed-fps 60 -s tests/<name>.gd
+```
+
+Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The match tests play real matches, so
+`--fixed-fps 60` runs them faster than real time. Script runs keep their own save (`progress-script-runs.json`), so the
+tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
+
+About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`, `jeep_float`,
+`launcher`, `map_generator`, `online_board`, `original_import`, `progress`, `stm_film`, `team_palette`, `title`,
+`troop` and `volume`. The rest play the original's maps, sounds or music: without an imported copy or `media/` they
+print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
+
+GitHub runs every test on each push and pull request (`.github/workflows/tests.yml`, Godot 4.8 on Linux). A fresh
+checkout has no original files, so there the file-dependent tests skip; run them locally before sending a change that
+touches gameplay.
+
+| Test                      | Checks                                                                                                    |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `rfm_write_test.gd`       | .rfm writer matches a reference header byte for byte; every retail map survives save → load               |
+| `map_editor_test.gd`      | painting, box fill, undo/redo, picking, save → reload, test drive from an unsaved map                     |
+| `achievements_test.gd`    | counters unlock at their goals, wins unlock the right ones                                                 |
+| `depot_test.gd`           | every depot pad is reachable on every map                                                                  |
+| `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag                              |
+| `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
+| `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |
+| `own_flag_test.gd`        | your jeep carries your own exposed flag elsewhere; no win, no flag music; the lift re-hides it             |
+| `crush_test.gd`           | a tank running over bushes and planters crushes them (crunch, leaves), never blows them up                 |
+| `music_test.gd`           | each vehicle its piece, entry points, Hallelujah and drum roll played once before the next                 |
+| `ceasefire_test.gd`       | no harm across sides until the ceasefire ends, then mines go off; the AI lays mines in it                  |
+| `flag_look_test.gd`       | the real flag house falls: the attacker's camera (within 320 px) looks at the flag for 2 s                 |
+| `flag_drift_test.gd`      | a flag dropped at sea drifts back to where it was last dry (0.75 wu/s), then stays ashore                  |
+| `turret_test.gd`          | turrets hit parked vehicles, mostly miss fast ones, and hit their own cover                                |
+| `collision_test.gd`       | every vehicle fits through every street on every map                                                       |
+| `gate_blast_test.gd`      | a turret knocked down beside a gate destroys that gate, on every map                                       |
+| `map_generator_test.gd`   | random maps: same seed same map, mirrored bases joined by land, gates and walls guarded                    |
+| `team_palette_test.gd`    | team colour picks change models, radar and UI together; a clash swaps; bad input defaults                  |
+| `credits_test.gd`         | the Credits screen shows the menu font, the Godot Engine licence and Open Fire's GPL notice                |
+| `title_test.gd`           | the title backdrop is generated map `TITLE_SEED`: turrets on, holding fire, squad in view                  |
+| `disc_reader_test.gd`     | a made-up disc reads alike as a folder, .iso, raw .bin via .cue, zip, and zip holding an image             |
+| `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
+| `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
+| `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy goes straight in   |
+
+The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
+`troop`, `volume`) each describe what they check at the top of the file.
+
+## Art tools
+
+Re-run these after changing models, terrain or the logo. The ones marked "window" need a display, not `--headless`.
+
+| Tool                            | Writes                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| `tools/render_editor_tiles.gd`  | `assets/editor_tiles.png`, the editor's low-poly tile atlas (window)       |
+| `tools/render_icon.gd`          | `tools/icon_art/icon_jeep.png` (and `-- small`: `icon_jeep_small.png`), input for `make_icons.py` (window) |
+| `tools/render_vehicle_icons.gd` | `assets/vehicles/*.png`, the fallback fleet-list icons (window)            |
+| `tools/render_team_colors.gd`   | a sheet of every team colour on the models (window)                        |
+| `tools/make_icons.py`           | `icon.png` and `assets/favicon.ico` (needs Pillow)                         |
+| `tools/make_logo.py`            | `assets/logo.svg`, the title lettering; run `render_splash.gd` after it    |
+| `tools/render_splash.gd`        | `assets/splash.png`, the boot splash, from `assets/logo.svg`               |
+
+`tools/compare_buildings.gd` draws each building as the original did next to ours, for checking the models. It reads
+the original's shapes from the web remake (`--web=<folder>`), which isn't public, so it only works for maintainers who
+have that project.
+
+## Releases
+
+Three export presets (`export_presets.cfg`) write into `export/` (gitignored), each leaving out `media/`, `tests/` and
+`tools/`, so a build carries none of the original's files: Windows (`export/windows/RFire.exe`), macOS (`export/macos/
+Open Fire.zip`, a universal app, ad-hoc signed) and Linux (`export/linux/OpenFire.x86_64`). They need Godot 4.8's export
+templates (Editor → Manage Export Templates). From a terminal:
+
+```bash
+Godot --headless --path . --export-release "Windows Desktop" export/windows/RFire.exe
+Godot --headless --path . --export-release "macOS" "export/macos/Open Fire.zip"
+Godot --headless --path . --export-release "Linux" export/linux/OpenFire.x86_64
+```
+
+For a GitHub release, zip each build with `recomplauncher.json` at the top, named like
+`OpenFire-v0.1.0-Windows-x64.zip`, `OpenFire-v0.1.0-macOS-universal.zip` and `OpenFire-v0.1.0-Linux-x64.zip`. The macOS
+app isn't signed with an Apple developer account, so players open it with right-click → Open the first time.
+
+## Where things came from
+
+Open Fire grew out of an earlier web remake of Return Fire, which isn't public. Several pieces were ported from it,
+and code comments that name `.ts` files (`src/game/Game.ts`, `ui/tacticalMap.ts` and so on) point into that project.
+
+`data/` was generated by that project's export (`pnpm godot:data`) and is committed here, so neither playing nor
+working on the game needs it. It holds tables worked out from the original game: tile classes, shapes and heights,
+collision volumes, structure hit points, water levels and tile colours (`tiles.json`), the destruction effects
+(`destruction.json`), vehicle stats (`vehicle-stats.json`), the list of the original's maps (`maps.json`) and every
+shape's and vehicle's collision volumes with their heights (`volumes.json`, copied from that project's
+`catalog/original-volumes.json`; rounds and the turrets' tracer test against these). `data/editor_tiles.json` is the
+one file there that is written by hand.
+
+Code comments also name functions and addresses in the original's program (`sub_418120`, `0x44F850` and so on). They
+record where a behaviour or a number came from, so the next change can check against the original.
+
+World units match the web remake: 4 wu per tile, x east, z north. Godot space is `(x, y, -z)`.
+
+## Not yet done
+
+See the open issues on GitHub. Recently ported: broken bridge spans keep a stub toward each neighbour that still
+stands (`TerrainView._rebuild_stubs`, after `sub_402EA0`), and vehicles on water skim with a wake that starts, loops
+and runs out as the original's does (`Vehicle._update_skim`, `sub_41BBA0`).

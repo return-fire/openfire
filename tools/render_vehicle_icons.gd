@@ -1,7 +1,7 @@
 ## Renders the vehicle icons (the map picker's fleet list and the vehicle-lost screen's lives row): each of our
 ## vehicles side-on, facing right, as a 16 px two-tone blue silhouette in the manner of the original's →
 ## res://assets/vehicles/<jeep|heli|tank|asv>.png. Drawn 2× with nearest filtering where they are used.
-## Needs a window:  Godot --path godot -s tools/render_vehicle_icons.gd
+## Needs a window:  Godot --path . -s tools/render_vehicle_icons.gd
 extends SceneTree
 
 const KINDS := {"jeep": "jeep", "heli": "helicopter", "tank": "tank", "asv": "asv"}

@@ -1,6 +1,6 @@
 ## Renders the map editor's low-poly tile atlas: every RFM tile id (0–237) drawn by the game's own renderer, seen
 ## straight down, one 64 px cell each in a 16×16 grid → res://assets/editor_tiles.png.
-## Needs a window (not --headless):  Godot --path godot -s tools/render_editor_tiles.gd
+## Needs a window (not --headless):  Godot --path . -s tools/render_editor_tiles.gd
 ## Re-run after changing tile models or terrain.
 extends SceneTree
 
@@ -33,6 +33,7 @@ func _initialize() -> void:
 				var t := id if patch.is_empty() else patch[(dy + 2) * 5 + dx + 2]
 				rfm.set_tile(c.x + dx, c.y + dy, t)
 	var w := MapWorld.new()
+	w.jitter = false  # each sample centred in its cell, not shifted as on a map
 	w.load_rfm(rfm)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(PX, PX) * 2

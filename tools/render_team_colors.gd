@@ -1,6 +1,6 @@
 ## Team colour sheet: one row per `TeamPalette` preset with the four vehicles, a turret, the flag building, a building
 ## and a wall in that preset's paint → the PNG named after `--` (default res://tmp_team_colors.png).
-## Needs a window:  Godot --path godot -s tools/render_team_colors.gd -- /abs/out.png
+## Needs a window:  Godot --path . -s tools/render_team_colors.gd -- /abs/out.png
 extends SceneTree
 
 const SPACING := 7.5

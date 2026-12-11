@@ -1,12 +1,13 @@
 ## Renders the app icon art: the low-poly jeep in green with a red flag, three-quarter view, on a transparent
-## background → res://assets/icon_jeep.png (1024²). tools/make_icons.py turns it into the favicon and app icons.
-## Needs a window:  Godot --path godot -s tools/render_icon.gd   (and again with `-- small`)
+## background → res://tools/icon_art/icon_jeep.png (1024²). tools/make_icons.py turns it into the favicon and app icons.
+## (tools/icon_art has a .gdignore: these are tool inputs, neither imported nor exported.)
+## Needs a window:  Godot --path . -s tools/render_icon.gd   (and again with `-- small`)
 extends SceneTree
 
 const PX := 1024
-const OUT := "res://assets/icon_jeep.png"
+const OUT := "res://tools/icon_art/icon_jeep.png"
 ## `-- small`: a stubby pole and a bigger flag, framed tight, for the 16–48 px favicon.
-const OUT_SMALL := "res://assets/icon_jeep_small.png"
+const OUT_SMALL := "res://tools/icon_art/icon_jeep_small.png"
 
 
 func _initialize() -> void:

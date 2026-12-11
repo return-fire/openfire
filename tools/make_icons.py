@@ -1,11 +1,10 @@
-"""Builds the Godot version's icons from the jeep renders (tools/render_icon.gd). The web remake keeps its own
-favicon; nothing here writes to public/.
+"""Builds the game's icons from the jeep renders (tools/render_icon.gd → tools/icon_art/).
 
-  python3 godot/tools/make_icons.py
+  python3 tools/make_icons.py
 
 Writes:
-  godot/icon.png            512, the jeep on the badge (project, window and web-export icon)
-  godot/assets/favicon.ico  16/32/48, the jeep alone, for a Godot web export's page
+  icon.png                  512, the jeep on the badge (project, window and web-export icon)
+  assets/favicon.ico        16/32/48, the jeep alone, for a Godot web export's page
 """
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ GODOT = Path(__file__).resolve().parent.parent
 
 
 def jeep_square(pad: float, name: str = "icon_jeep.png") -> Image.Image:
-    im = Image.open(GODOT / "assets" / name).convert("RGBA")
+    im = Image.open(GODOT / "tools" / "icon_art" / name).convert("RGBA")
     im = im.crop(im.getbbox())
     side = int(max(im.size) * (1 + pad))
     sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))

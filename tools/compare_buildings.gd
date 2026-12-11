@@ -6,7 +6,8 @@
 ## the same patch on a blank map, built by `TerrainView` and `Turrets` as in a match. Both under the in-game camera angle.
 ## Writes <out>/<slug>-original.png, <slug>-new.png and index.html (the table; it also shows any near, green and
 ## damaged renders already in <out>, so run those first). Needs a window, not --headless.
-##   Godot --path godot -s tools/compare_buildings.gd -- --out=/tmp/buildings [--web=<web project root>]
+##   Godot --path . -s tools/compare_buildings.gd -- --out=/tmp/buildings [--web=<web project root>] [--bin=<RFIRE.BIN>]
+## `--bin`: read the original's shapes from that RFIRE.BIN (`OriginalShapes`) instead of the web catalog.
 ## `--closeup`: each building alone and near, from the game's angle and from low in front (<slug>-{original,new}-{top,front}.png).
 ## `--only=<byte,byte…>`: just those variants. `--green`: with `--closeup`, the green team's copy (byte + 40).
 ## `--stage=1|2`: with `--closeup`, damaged or destroyed (the original's damaged or destroyed shape).
@@ -85,7 +86,31 @@ func _initialize() -> void:
 	_web = str(_args.get("web", ProjectSettings.globalize_path("res://").rstrip("/").get_base_dir()))
 	_out = str(_args.get("out", "/tmp/buildings"))
 	DirAccess.make_dir_recursive_absolute(_out)
-	_shapes = JSON.parse_string(FileAccess.get_file_as_string(_web.path_join("catalog/original-shapes.json")))
+	if _args.has("bin"):
+		# The shapes straight from a copy of the original's RFIRE.BIN (`OriginalShapes`), as the old-graphics view
+		# will read them, instead of the web remake's catalog.
+		var reader := OriginalShapes.new()
+		if not reader.open(FileAccess.get_file_as_bytes(str(_args["bin"]))):
+			push_error("Not a readable RFIRE.BIN: %s" % _args["bin"])
+			quit(1)
+			return
+		var buildings := {}
+		var named := reader.buildings()
+		for name in named:
+			buildings[name] = OriginalShapes.to_catalog(named[name])
+		var vehicles := {}
+		var defs := reader.vehicles()
+		for kind in defs:
+			vehicles[kind] = {}
+			for key in defs[kind]:
+				vehicles[kind][key] = OriginalShapes.to_catalog(defs[kind][key])
+		var heads := {}
+		var raw_heads := reader.turret_heads()
+		for key in raw_heads:
+			heads[key] = OriginalShapes.to_catalog(raw_heads[key])
+		_shapes = {"buildings": buildings, "vehicles": vehicles, "turretHeads": heads}
+	else:
+		_shapes = JSON.parse_string(FileAccess.get_file_as_string(_web.path_join("catalog/original-shapes.json")))
 	for p in ["oldgame/Art/Art.car", "art/Art.car", "oldgame/ART/ART.CAR"]:
 		if FileAccess.file_exists(_web.path_join(p)):
 			_car = FileAccess.get_file_as_bytes(_web.path_join(p))

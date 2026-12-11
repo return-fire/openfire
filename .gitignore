@@ -2,3 +2,4 @@
 /export/
 media/
 .DS_Store
+__pycache__/

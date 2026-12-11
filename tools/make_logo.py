@@ -1,8 +1,8 @@
 """Title lettering: faceted block letters -> assets/logo.svg (the menu title; tools/render_splash.gd turns it into the
 boot splash).
 
-    python godot/tools/make_logo.py                      # OPEN / FIRE
-    python godot/tools/make_logo.py WORD WORD --out x.svg  # other lines, from the letters in LETTERS
+    python tools/make_logo.py                      # OPEN / FIRE
+    python tools/make_logo.py WORD WORD --out x.svg  # other lines, from the letters in LETTERS
 
 Each letter is a few flat pieces: bars, chamfered bars and slanted strokes. Every piece is drawn as a bevelled block:
 four offset dark copies as the drop shadow (all shadows first, so none covers a face), a facet pair along each edge

@@ -1,5 +1,5 @@
 ## Boot splash: the faceted logo (assets/logo.svg) at 2× → res://assets/splash.png. Runs headless.
-##   Godot --headless --path godot -s tools/render_splash.gd
+##   Godot --headless --path . -s tools/render_splash.gd
 extends SceneTree
 
 

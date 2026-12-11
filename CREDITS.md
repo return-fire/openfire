@@ -32,4 +32,5 @@ plan.
 ## Everything else
 
 The vehicle and building models (built in code, `scripts/models.gd`), terrain, menus, badges, logo, icons, shaders,
-tools and tests are this project's own, under the GNU General Public License, version 3 (`LICENSE`).
+tools, tests and the screenshots in `docs/images/` (taken on generated maps) are this project's own, under the GNU
+General Public License, version 3 (`LICENSE`).
