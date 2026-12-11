@@ -2,19 +2,12 @@
 ## (the helicopter Ride of the Valkyries), the tank's and helicopter's later entry points, a piece played once (the
 ## Hallelujah when a flag house falls, the title's drum roll) holding back the next until it is done, and once-only
 ## pieces not looping. Headless runs play nothing, so the player is made audible here and its choices checked.
-##   Godot --headless --path godot -s tests/music_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . -s tests/music_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	_run.call_deferred()
 
 
@@ -51,7 +44,4 @@ func _run() -> void:
 	for i in 3:
 		await process_frame  # let the mixer drop the stopped stream before quitting
 	a.queue_free()
-	for f in failures:
-		printerr(f)
-	print("OK" if failures.is_empty() else "FAIL")
-	quit(0 if failures.is_empty() else 1)
+	_finish()

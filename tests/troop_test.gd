@@ -1,14 +1,10 @@
 ## Soldiers (MAN, `sub_404BE0` / `sub_404610` / `sub_404AB0`): they run away from the nearest vehicle and never
 ## throw while running; cornered within 12 wu of an enemy they stop and lob one grenade, then stand.
-##   Godot --headless --path godot -s tests/troop_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/troop_test.gd
+extends "res://tests/test_base.gd"
 
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		failures.append(what)
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:

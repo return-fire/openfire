@@ -1,10 +1,12 @@
 ## Wrecks (original `sub_41B750`, web `Game.ts`): a destroyed vehicle stays on the map, blocking, until 720 ticks
 ## (12 s) after it was destroyed, then goes; a drowned one leaves no wreck at all.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/wreck_test.gd
+##   Godot --headless --path . --fixed-fps 60 -s tests/wreck_test.gd
 extends SceneTree
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "1player_l1_rfmap001")[0]
 	var failures: Array[String] = []

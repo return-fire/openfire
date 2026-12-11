@@ -1,6 +1,6 @@
 ## Achievements: counters unlock at their goals, wins unlock the right ones, unlocking is once only. The player's
 ## saved progress is backed up first and restored afterwards.
-##   Godot --headless --path godot -s tests/achievements_test.gd
+##   Godot --headless --path . -s tests/achievements_test.gd
 extends SceneTree
 
 

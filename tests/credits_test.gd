@@ -1,15 +1,10 @@
-## Credits: the title menu's small Credits button opens the Credits screen, its text shows the menu font and the
-## Godot Engine licence, and Back returns to the title.
-##   Godot --headless --path godot -s tests/credits_test.gd
-extends SceneTree
+## Credits: the title menu's small Credits button opens the Credits screen, its text shows the menu font, the
+## Godot Engine licence and Open Fire's own GPL notice with the source address, and Back returns to the title.
+##   Godot --headless --path . -s tests/credits_test.gd
+extends "res://tests/test_base.gd"
 
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		print("FAIL  " + what)
-		failures.append(what)
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:
@@ -27,6 +22,8 @@ func _initialize() -> void:
 			var shown := label.get_parsed_text()
 			_check(shown.contains("Oswald") and shown.contains("Open Font License"), "the font is credited")
 			_check(shown.contains(Engine.get_license_text().strip_edges().split("\n")[0]), "the Godot Engine licence is shown")
+			_check(shown.contains("GNU General Public License, version 3") and shown.contains("no warranty"), "Open Fire's own licence notice is shown")
+			_check(shown.contains(Credits.SOURCE), "the source code address is shown")
 		var back := _button(main, "BACK")
 		_check(back != null, "the Credits screen has a Back button")
 		if back:
@@ -36,10 +33,7 @@ func _initialize() -> void:
 
 	main.queue_free()
 	await process_frame
-	for f in failures:
-		printerr(f)
-	print("OK" if failures.is_empty() else "FAIL")
-	quit(0 if failures.is_empty() else 1)
+	_finish()
 
 
 ## The visible button labelled `text` (menu buttons are in caps).

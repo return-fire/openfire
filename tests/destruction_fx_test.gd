@@ -1,16 +1,8 @@
 ## Building destruction plays each type's own record from the original's building table (`sub_4377F0` →
 ## `sub_4375D0`, +44 effect / +40 drive-over, `data/destruction.json`), with that record's sounds (op 3), flashes and
 ## debris; broken bridge spans throw 2–8 planks (`sub_402FD0`) that splash down (`sub_428A30`).
-##   Godot --headless --path godot --fixed-fps 60 -s tests/destruction_fx_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/destruction_fx_test.gd
+extends "res://tests/test_base.gd"
 
 func _tile(shape: String) -> Dictionary:
 	TileDb.ensure_loaded()
@@ -36,11 +28,17 @@ func _sounds(name_: String) -> Array:
 	return Fx.destruction()["effects"][name_]["sounds"]
 
 
+func _init() -> void:
+	verbose = false
+
+
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var I := MapWorld.Stage.INTACT
 	var D := MapWorld.Stage.DAMAGED
 	var X := MapWorld.Stage.DESTROYED
-	# Which record each type plays (todo.md "Building destruction effects and debris").
+	# Which record each type plays.
 	var cases := [
 		["BNO_BLDG_N", D, X, "b44cb48"], ["BNO_BNKR_S", D, X, "b44cb48"], ["BNO_FACT_N", D, X, "b44ccc0"],
 		["BNO_FACT_W", D, X, "b44cb48"], ["BNO_FLAG", I, D, "b44c748"], ["BNO_FLAG", D, X, "b44ccc0"],

@@ -1,7 +1,7 @@
 ## Jeep floats hold the jeep up from the press (the original's sink checks read the target, state +132, not the
 ## inflation +128): a jeep in deep water that blows them out doesn't drown while they fill (about a second), and one
 ## that doesn't drowns.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/jeep_float_test.gd
+##   Godot --headless --path . --fixed-fps 60 -s tests/jeep_float_test.gd
 extends SceneTree
 
 const DT := 1.0 / 60.0

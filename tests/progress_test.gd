@@ -1,6 +1,6 @@
 ## The debug "All levels" switch opens a later level that has not been won, and remembers the choice.
 ## The player's saved settings are restored afterwards.
-##   Godot --headless --path godot -s tests/progress_test.gd
+##   Godot --headless --path . -s tests/progress_test.gd
 extends SceneTree
 
 

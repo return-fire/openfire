@@ -1,10 +1,12 @@
 ## Depot pads: on every map, a tank can pull its nose onto each depot's striped pad (not blocked there), is
 ## blocked a little further in, and only counts as "on the pad" on the entry side.
-##   Godot --headless --path godot -s tests/depot_test.gd
+##   Godot --headless --path . -s tests/depot_test.gd
 extends SceneTree
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var media := GamePaths.media()
 	var fp: Array = Vehicle.FOOTPRINT["tank"]

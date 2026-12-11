@@ -1,21 +1,13 @@
 ## Loose flags on water (web `flagGroundPhysics.ts`, original 0.1 px/tick): a flag dropped at sea drifts back toward
 ## the last dry place it was, easing in over 2 s up to 0.75 wu/s, and stops once it reaches land; one that was never
 ## on land heads for the nearest shore. A flag on land stays put.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/flag_drift_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/flag_drift_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
-	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
-	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "2player_l1_rfmap101")[0]
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
+	var entry := _map_entry("2player_l1_rfmap101")
 	var game := Game.new()
 	root.add_child(game)
 	game.start(entry, Game.Mode.HOTSEAT)

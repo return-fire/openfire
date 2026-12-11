@@ -1,7 +1,7 @@
 ## Round impact sounds follow the original's impact records (`sub_4347F0` → `off_453610`): an intact tower's gun
 ## object (`sub_418E30`, hit slot `sub_418930`) rings MetalHit; a wrecked tower, a wall or a building (map cells, `sub_4349F0`)
 ## gives SmallBoom; a shell on a road Concrete, on sand DirtHit.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/impact_sfx_test.gd
+##   Godot --headless --path . --fixed-fps 60 -s tests/impact_sfx_test.gd
 extends SceneTree
 
 const DT := 1.0 / 60.0
@@ -10,6 +10,8 @@ var _heard: Array[String] = []
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var rfm := RfmMap.load_path(GamePaths.media() + "/maps/1player/level6/rfmap046.rfm")
 	var w := MapWorld.new()
 	w.load_rfm(rfm)

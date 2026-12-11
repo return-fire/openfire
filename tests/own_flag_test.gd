@@ -1,21 +1,13 @@
 ## Own flag (original, web `updateCaptureTheFlag` / `releaseCarriedFlag`): your jeep can pick up your own exposed flag
 ## and drop it somewhere else. Carrying it is no win and plays no flag music; taking it down the lift or losing the
 ## jeep hides it again in one of your flag houses. The enemy's jeep can still take it from where it was dropped.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/own_flag_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/own_flag_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
-	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
-	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "2player_l1_rfmap101")[0]
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
+	var entry := _map_entry("2player_l1_rfmap101")
 	var game := Game.new()
 	root.add_child(game)
 	game.start(entry, Game.Mode.HOTSEAT)

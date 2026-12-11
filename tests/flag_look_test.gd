@@ -1,17 +1,8 @@
 ## Flag reveal camera (original `sub_419390`): when the real flag house falls, the attacker's camera looks at the
 ## flag for 120 ticks (2 s) if their vehicle is within 320 px (40 units), then follows the vehicle again. Only that
 ## player's view moves; a far-off attacker's view does not.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/flag_look_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/flag_look_test.gd
+extends "res://tests/test_base.gd"
 
 func _drive_near(game: Game, seat: Game.Seat, at: Vector2) -> void:
 	game.deploy(seat, "tank")
@@ -23,8 +14,9 @@ func _drive_near(game: Game, seat: Game.Seat, at: Vector2) -> void:
 
 
 func _initialize() -> void:
-	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
-	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "2player_l1_rfmap101")[0]
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
+	var entry := _map_entry("2player_l1_rfmap101")
 	var game := Game.new()
 	root.add_child(game)
 	game.start(entry, Game.Mode.HOTSEAT)

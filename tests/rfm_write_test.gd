@@ -1,6 +1,6 @@
 ## RFM writer: the header matches the web editor's byte for byte, and every retail map survives save → load with
 ## its tiles and settings intact.
-##   Godot --headless --path godot -s tests/rfm_write_test.gd
+##   Godot --headless --path . -s tests/rfm_write_test.gd
 extends SceneTree
 
 const FIELDS := ["multiplayer", "author", "map_name", "difficulty", "jeep_lives", "helicopter_lives", "tank_lives",
@@ -8,6 +8,8 @@ const FIELDS := ["multiplayer", "author", "map_name", "difficulty", "jeep_lives"
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var failures: Array[String] = []
 	# Same input as the fixture, which was written by `createMapHeaderBytes` (src/game/maps/rfmHeader.ts).
 	var m := RfmMap.blank()

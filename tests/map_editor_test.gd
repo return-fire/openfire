@@ -1,10 +1,12 @@
 ## Map editor: painting, box fill, undo/redo, picking, placement rules (`MapRules`), save → reload, the palette's
 ## atlas and tile names, and starting a game from an unsaved map.
-##   Godot --headless --path godot -s tests/map_editor_test.gd
+##   Godot --headless --path . -s tests/map_editor_test.gd
 extends SceneTree
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var failures: Array[String] = []
 	var ed := MapEditor.new()
 	ed.size = Vector2(1280, 720)

@@ -2,20 +2,17 @@
 ## maps, upper-case sound names, the film's frames), writes the manifest, and GamePaths switches to it; a SCORE.WAV that
 ## isn't the original's is skipped, not cut up wrong; a failed import leaves the copy in use alone.
 ## With RF_DISC set to a real Return Fire CD (folder, .iso, .cue or .zip) it imports that too and checks the counts.
-##   Godot --headless --path godot -s tests/original_import_test.gd
-##   RF_DISC="$HOME/Downloads/RFIRE US.iso" Godot --headless --path godot -s tests/original_import_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/original_import_test.gd
+##   RF_DISC="$HOME/Downloads/RFIRE US.iso" Godot --headless --path . -s tests/original_import_test.gd
+extends "res://tests/test_base.gd"
 
 const Fixture := preload("res://tests/disc_fixture.gd")
 
-var failures: Array[String] = []
 var _dir := OS.get_user_data_dir().path_join("original-import-test")
 
 
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		print("FAIL  " + what)
-		failures.append(what)
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:

@@ -3,7 +3,7 @@
 ## behind the turret's own structure gets no missiles once the line meets the structure, only 30-tick retries; a
 ## tank between the turret and that structure lets the missile go, and if it drives on the missile hits the
 ## structure (friendly fire).
-##   Godot --headless --path godot -s tests/turret_test.gd
+##   Godot --headless --path . -s tests/turret_test.gd
 extends SceneTree
 
 const DT := 1.0 / 60.0
@@ -12,6 +12,8 @@ const RADIUS := 12.0
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var stats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/vehicle-stats.json"))["vehicles"]
 	var media := GamePaths.media()
 	var rfm := RfmMap.load_path(media + "/maps/1player/level6/rfmap046.rfm")
@@ -56,13 +58,13 @@ func _run(rfm: RfmMap, stats: Dictionary, kind: String, moving: bool) -> Array:
 	root.add_child(turrets)
 	turrets.setup(w, proj)
 	# Keep a single turret with a clear view of the test spots, awake and facing away.
-	var t: Dictionary = turrets._turrets.filter(func(x): return int(x["owner"]) >= 0 and _open_around(turrets, x))[0]
+	var t: Turrets.Turret = turrets._turrets.filter(func(x): return int(x.owner) >= 0 and _open_around(turrets, x))[0]
 	turrets._turrets.assign([t])
-	t["wake"] = 0.0
-	var c: Vector2 = t["pos"]
+	t.wake = 0.0
+	var c: Vector2 = t.pos
 	var car := Vehicle.new()
 	root.add_child(car)
-	car.setup(kind, 1 - int(t["owner"]), w, stats[kind], c + Vector2(RADIUS, 0))
+	car.setup(kind, 1 - int(t.owner), w, stats[kind], c + Vector2(RADIUS, 0))
 	if kind == "helicopter":
 		car.altitude = Vehicle.HELI_CRUISE_ALTITUDE
 	proj.vehicles = [car]
@@ -85,7 +87,7 @@ func _run(rfm: RfmMap, stats: Dictionary, kind: String, moving: bool) -> Array:
 		car.health = 9999.0
 		turrets._physics_process(DT)
 		proj._physics_process(DT)
-	fired = t.get("missiles", 0)
+	fired = t.missiles
 	for n in [fx, proj, turrets, car]:
 		n.free()
 	# Missiles still in flight at the end don't count.
@@ -93,8 +95,8 @@ func _run(rfm: RfmMap, stats: Dictionary, kind: String, moving: bool) -> Array:
 
 
 ## Whether the parked spot and the whole drive-by line are in clear view of turret `t`.
-func _open_around(turrets: Turrets, t: Dictionary) -> bool:
-	var c: Vector2 = t["pos"]
+func _open_around(turrets: Turrets, t: Turrets.Turret) -> bool:
+	var c: Vector2 = t.pos
 	var w := turrets.world
 	if _first_blocker(w, t, c + Vector2(RADIUS, 0)) != Vector2i(-1, -1):
 		return false
@@ -108,17 +110,17 @@ func _open_around(turrets: Turrets, t: Dictionary) -> bool:
 ## a spot of open ground 4 wu beyond it. Returns {} when the map has none.
 func _pick_cover(w: MapWorld, turrets: Turrets) -> Dictionary:
 	for t in turrets._turrets:
-		if int(t["owner"]) < 0:
+		if int(t.owner) < 0:
 			continue
-		var tc: Vector2i = t["cell"]
+		var tc: Vector2i = t.cell
 		for dr in range(-4, 5):
 			for dc in range(-4, 5):
 				var wc := tc + Vector2i(dc, dr)
-				if (dc == 0 and dr == 0) or not (w.solid_class(wc.x, wc.y) in ["struct", "gate"]) or w.cell_owner(wc.x, wc.y) != int(t["owner"]):
+				if (dc == 0 and dr == 0) or not (w.solid_class(wc.x, wc.y) in ["struct", "gate"]) or w.cell_owner(wc.x, wc.y) != int(t.owner):
 					continue
 				if w.tile_info(wc.x, wc.y).get("item") == "turret":
 					continue  # an intact tower is a gun object, never a veto
-				var dir: Vector2 = (w.cell_center(wc.x, wc.y) - t["pos"]).normalized()
+				var dir: Vector2 = (w.cell_center(wc.x, wc.y) - t.pos).normalized()
 				var spot: Vector2 = w.cell_center(wc.x, wc.y) + dir * 4.0
 				var sc := w.cell_at(spot.x, spot.y)
 				if w.solid_class(sc.x, sc.y) == "" and _first_blocker(w, t, spot) == wc:
@@ -143,13 +145,13 @@ func _run_behind(rfm: RfmMap, stats: Dictionary) -> Array:
 	if pick.is_empty():
 		push_error("no turret with its own structure in front on this map")
 		return [-1, -1, -1, -1, true]
-	var t: Dictionary = pick["t"]
+	var t: Turrets.Turret = pick["t"]
 	var wc: Vector2i = pick["cell"]
 	turrets._turrets.assign([t])
-	t["wake"] = 0.0
+	t.wake = 0.0
 	var car := Vehicle.new()
 	root.add_child(car)
-	car.setup("tank", 1 - int(t["owner"]), w, stats["tank"], pick["spot"])
+	car.setup("tank", 1 - int(t.owner), w, stats["tank"], pick["spot"])
 	proj.vehicles = [car]
 	turrets.vehicles = [car]
 	var hits := [0]
@@ -158,13 +160,13 @@ func _run_behind(rfm: RfmMap, stats: Dictionary) -> Array:
 	var early := 0
 	for i in int(10.0 / DT):
 		if i == int(5.0 / DT):
-			early = t.get("missiles", 0)
+			early = t.missiles
 		car.health = 9999.0
 		turrets._physics_process(DT)
 		proj._physics_process(DT)
-	var missiles: int = t.get("missiles", 0)
+	var missiles: int = t.missiles
 	var damaged: bool = w.hits[w.idx(wc.x, wc.y)] != hits_before or w.cell_stage(wc.x, wc.y) != MapWorld.Stage.INTACT
-	var out := [missiles, missiles - early, t.get("vetoes", 0), hits[0], damaged]
+	var out := [missiles, missiles - early, t.vetoes, hits[0], damaged]
 	for n in [fx, proj, turrets, car]:
 		n.free()
 	return out
@@ -188,12 +190,12 @@ func _drive_by(rfm: RfmMap, stats: Dictionary) -> Array:
 	if pick.is_empty():
 		push_error("no turret with its own structure in front on this map")
 		return [true, false, false]
-	var t: Dictionary = pick["t"]
+	var t: Turrets.Turret = pick["t"]
 	var wc: Vector2i = pick["cell"]
-	var pos: Vector2 = t["pos"]
+	var pos: Vector2 = t.pos
 	var spot: Vector2 = pick["spot"]
 	var dir2 := (spot - pos).normalized()
-	var muzzle_y: float = t["muzzle_y"]
+	var muzzle_y: float = t.muzzle_y
 	var pitch := atan2(-muzzle_y, pos.distance_to(spot))
 	var o := pos + dir2 * cos(pitch) * Turrets.MUZZLE_REACH
 	var origin := Vector3(o.x, muzzle_y + sin(pitch) * Turrets.MUZZLE_REACH, o.y)
@@ -202,7 +204,7 @@ func _drive_by(rfm: RfmMap, stats: Dictionary) -> Array:
 	var car := Vehicle.new()
 	root.add_child(car)
 	var front := w.cell_center(wc.x, wc.y) - dir2 * (MapWorld.TILE * 0.5 + 2.5)
-	car.setup("tank", 1 - int(t["owner"]), w, stats["tank"], front)
+	car.setup("tank", 1 - int(t.owner), w, stats["tank"], front)
 	car.heading = atan2(dir2.x, dir2.y)
 	turrets.vehicles = [car]
 	var with_tank := turrets.tracer_blocked(t, origin, dir)
@@ -211,7 +213,7 @@ func _drive_by(rfm: RfmMap, stats: Dictionary) -> Array:
 	# The tank drove on after the tracer cleared the shot: the missile meets the structure.
 	proj.vehicles = []
 	var hits_before: int = w.hits[w.idx(wc.x, wc.y)]
-	proj.spawn({"weapon": "turretMissile", "origin": origin, "dir": dir2, "pitch": pitch, "team": t["owner"], "ignore_cell": t["cell"]})
+	proj.spawn({"weapon": "turretMissile", "origin": origin, "dir": dir2, "pitch": pitch, "team": t.owner, "ignore_cell": t.cell})
 	for i in 120:
 		proj._physics_process(DT)
 	var damaged: bool = w.hits[w.idx(wc.x, wc.y)] != hits_before or w.cell_stage(wc.x, wc.y) != MapWorld.Stage.INTACT
@@ -222,15 +224,15 @@ func _drive_by(rfm: RfmMap, stats: Dictionary) -> Array:
 
 
 ## First wall, gate, building or turret cell on the line from turret `t` to `spot`, or (−1, −1).
-func _first_blocker(w: MapWorld, t: Dictionary, spot: Vector2) -> Vector2i:
-	var from: Vector2 = t["pos"]
+func _first_blocker(w: MapWorld, t: Turrets.Turret, spot: Vector2) -> Vector2i:
+	var from: Vector2 = t.pos
 	var steps := maxi(6, int(ceil(from.distance_to(spot) / 1.4)))
 	for i in range(1, steps):
 		var p := from.lerp(spot, float(i) / steps)
 		for dr in range(-1, 2):
 			for dc in range(-1, 2):
 				var c := w.cell_at(p.x, p.y) + Vector2i(dc, dr)
-				if c == t["cell"] or not (w.solid_class(c.x, c.y) in ["struct", "gate"]):
+				if c == t.cell or not (w.solid_class(c.x, c.y) in ["struct", "gate"]):
 					continue
 				var h := w.cell_box(c.x, c.y)
 				var centre := w.cell_box_center(c.x, c.y)

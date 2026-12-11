@@ -1,19 +1,12 @@
 ## Running over bushes and planters (`MapWorld.crush_under`, original `sub_4028C0`): the cell goes with the crush record
 ## (a crunch, leaves, no blast or flash), however far the tank's centre is from the cell when its front reaches it,
 ## not with the explosion of a shot one.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/crush_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/crush_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	_run.call_deferred()
 
 
@@ -40,8 +33,9 @@ func _run() -> void:
 			var heard: Array[String] = []
 			game.fx.played.connect(func(kind: String, _at: Vector3, _s: float) -> void: heard.append(kind))
 			# A tank driving east whose front has just reached the cell's collision box: its centre is the box's
-			# half-width plus its own front reach west of the cell centre.
-			var c := w.cell_center(cell.x, cell.y)
+			# half-width plus its own front reach west of the box's centre (plants stand off their cell's centre,
+			# `MapWorld.veg_offset`).
+			var c := w.cell_box_center(cell.x, cell.y)
 			var half := 0.0
 			for p in w.cell_volumes(cell.x, cell.y)[0]:
 				half = maxf(half, absf(p.x - c.x))
@@ -57,7 +51,4 @@ func _run() -> void:
 			break
 		if not found:
 			print("skip  byte %d is on no map" % byte)
-	for f in failures:
-		printerr(f)
-	print("OK" if failures.is_empty() else "FAIL")
-	quit(0 if failures.is_empty() else 1)
+	_finish()

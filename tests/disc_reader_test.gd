@@ -1,19 +1,16 @@
 ## DiscReader reads the same made-up disc (`disc_fixture.gd`) from a nested folder copy, an ISO image with 2048-byte
 ## sectors, a raw 2352-byte image through a cue sheet whose case doesn't match, a zip, and a zip holding an image; it
 ## refuses a folder without the game's files and says why.
-##   Godot --headless --path godot -s tests/disc_reader_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/disc_reader_test.gd
+extends "res://tests/test_base.gd"
 
 const Fixture := preload("res://tests/disc_fixture.gd")
 
-var failures: Array[String] = []
 var _dir := OS.get_user_data_dir().path_join("disc-reader-test")
 
 
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		print("FAIL  " + what)
-		failures.append(what)
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:

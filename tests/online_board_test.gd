@@ -1,5 +1,5 @@
 ## Online high-scores tab: the party worker's board JSON turns into display rows; malformed entries are dropped.
-##   Godot --headless --path godot -s tests/online_board_test.gd
+##   Godot --headless --path . -s tests/online_board_test.gd
 extends SceneTree
 
 

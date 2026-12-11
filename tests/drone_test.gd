@@ -1,23 +1,16 @@
 ## Idle-punishment drones (`Hazards`, original `sub_432ED0` / `sub_433400`): the barrel has to slew onto the target
 ## before a drone fires, so one hovering right over a tank can't hit it; the cap counts drones per target; a drone
 ## never spawns inside the other player's box.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/drone_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/drone_test.gd
+extends "res://tests/test_base.gd"
 
 func _drone_shots(game: Game) -> int:
 	return game.projectiles._shots.filter(func(s) -> bool: return s["weapon"] == "droneShot").size()
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var game := Game.new()
 	root.add_child(game)

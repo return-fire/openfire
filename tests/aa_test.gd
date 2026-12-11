@@ -1,8 +1,9 @@
-## Tank anti-air, as the remake: the barrel takes ~0.25 s to rise before the first AA shot, and the shell (40° up,
+## Tank anti-air, as the original: the barrel takes ~0.25 s to rise before the first AA shot, and the shell (40° up,
 ## easing level, capped at 55 px) has a blind zone under a cruising helicopter: it only reaches the helicopter's
-## height ~10.7 wu out (round ±1.5 px against the heli's altitude…+10 px), and runs out at ~28.6 wu; the round is a
-## 2.2 wu disc against the heli's 1.15 wu box, so it connects from ~7.4 wu to ~31.9 wu ahead.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/aa_test.gd
+## height ~10.7 wu out (the step's height span against the heli's altitude…+10 px, `sub_414D20`), and runs out at
+## ~28.6 wu; the round's end point must be inside the helicopter's outline (`Projectiles.round_meets_vehicle`), so it
+## connects from ~11 wu to ~28 wu ahead.
+##   Godot --headless --path . --fixed-fps 60 -s tests/aa_test.gd
 extends SceneTree
 
 const DT := 1.0 / 60.0
@@ -62,7 +63,7 @@ func _initialize() -> void:
 		proj._shots.clear()
 	print("hit a cruising heli at: ", results)
 	for dist in results:
-		var want: bool = dist >= 10.0 and dist <= 27.0
+		var want: bool = dist >= 10.7 and dist <= 28.6
 		if results[dist] != want:
 			failures.append("AA shell at %.0f wu: %s (want %s)" % [dist, "hit" if results[dist] else "miss", "hit" if want else "miss"])
 	for f in failures:

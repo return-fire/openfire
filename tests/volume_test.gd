@@ -1,16 +1,8 @@
 ## Building and vegetation collision volumes from RFire.bin (shape +8 lists, tiles.json `volumes`): the shapes keep
 ## x east / y south, vehicles meet the volumes (not the cell), and a fast tank crushes every bush that would have
 ## stopped a slow one.
-##   Godot --headless --path godot -s tests/volume_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . -s tests/volume_test.gd
+extends "res://tests/test_base.gd"
 
 ## A blank map with `id` at cell (10, 10), centre (−212, 212).
 func _world(id: int) -> MapWorld:
@@ -25,6 +17,10 @@ func _blocked(w: MapWorld, kind: String, dx: float, dz: float, heading: float, t
 	var c := w.cell_center(10, 10)
 	var fp: Array = Vehicle.FOOTPRINT[kind]
 	return w.rect_blocked(c.x + dx, c.y + dz, heading, fp[0], fp[1], fp[2], kind, team, crushing)
+
+
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:
@@ -53,10 +49,14 @@ func _initialize() -> void:
 	var fp: Array = Vehicle.FOOTPRINT["tank"]
 	var stopped := 0
 	for bush in [120, 122, 133, 135]:
+		# One world per bush (a map load is 30 ms; 10,000 of them made this test take five minutes): each pose puts
+		# the bush back first.
+		w = _world(bush)
 		for ix in range(-12, 13):
 			for iz in range(-12, 13):
 				for heading in [0.0, 0.4, PI / 4.0, 1.2]:
-					w = _world(bush)
+					w.set_stage(10, 10, MapWorld.Stage.INTACT)
+					w.took_crush(10, 10)
 					var dx := ix * 0.25
 					var dz := iz * 0.25
 					if not _blocked(w, "tank", dx, dz, heading):

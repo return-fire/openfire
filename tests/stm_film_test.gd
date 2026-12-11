@@ -1,24 +1,19 @@
 ## The film converter (`StmFilm`): a hand-made Cinepak key frame decodes to the exact pixels (V1 and V4 blocks, a
 ## colour codebook entry), an inter frame keeps the skipped block and redraws the other, and a two-frame .STM becomes
 ## 0001.jpg, 0002.jpg and audio.wav with the right size and sound.
-##   Godot --headless --path godot -s tests/stm_film_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/stm_film_test.gd
+extends "res://tests/test_base.gd"
 
 const Fixture := preload("res://tests/disc_fixture.gd")
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		print("FAIL  " + what)
-		failures.append(what)
-
 
 func _px(img: Image, x: int, y: int, r: int, g: int, b: int, what: String) -> void:
 	var c := img.get_pixel(x, y)
 	var got := [c.r8, c.g8, c.b8]
 	_check(got == [r, g, b], "%s: pixel (%d, %d) is %s, want %s" % [what, x, y, got, [r, g, b]])
+
+
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:

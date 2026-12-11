@@ -1,20 +1,12 @@
 ## The flag shows once its house is damaged, but a jeep can only take it once the house is destroyed (original, web
 ## `flagBase.data.stage === 2`). After a local win, the confirm keys continue to the map selector instead of the menu.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/flag_expose_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/flag_expose_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
-	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
-	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "2player_l1_rfmap101")[0]
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
+	var entry := _map_entry("2player_l1_rfmap101")
 	var game := Game.new()
 	root.add_child(game)
 	game.start(entry, Game.Mode.HOTSEAT)

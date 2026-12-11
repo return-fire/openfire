@@ -3,19 +3,31 @@
 ## road runs unbroken from its bunker to its gate; and nothing stands on a bridge or in the water that isn't made
 ## for it. One-player maps (`generate(seed, 1)`): the player has the only bunker and no flag house, the enemy has
 ## the flag houses and turrets, the same rules hold, and a jeep can drive from the bunker to every enemy flag house.
-##   Godot --headless --path godot -s tests/map_generator_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/map_generator_test.gd
+extends "res://tests/test_base.gd"
 
-var failures: Array[String] = []
+## Map fingerprints (first 16 hex digits of the SHA-256 of the map file) for fixed seeds: online play sends only the
+## seed, so a change to the generator must not move a map, or two players on different versions play different fields.
+## A deliberate change to the maps updates these (and `data/title.rfm`, see `title_test`).
+const FINGERPRINTS := {
+	"1/2": "e480eed0ffa3ed1a", "7/2": "75318366c376cfc6", "18/2": "bfa453e485d0ed0b", "33/2": "3b827d6f92f48639",
+	"3/1": "8035d205cad95031", "7/1": "6ce5aca966ee03ac", "21/1": "a6837a231df24386",
+}
 
 
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
+static func _fingerprint(m: RfmMap) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(m.to_bytes())
+	return ctx.finish().hex_encode().substr(0, 16)
 
 
 func _initialize() -> void:
+	for key: String in FINGERPRINTS:
+		var parts := key.split("/")
+		var m := MapGenerator.generate(int(parts[0]), int(parts[1]))
+		var got := _fingerprint(m) if m != null else "no map"
+		_check(got == FINGERPRINTS[key], "seed %s, %s-player: the same map as before (%s)" % [parts[0], parts[1], got])
 	_check(MapGenerator.generate(7).tiles == MapGenerator.generate(7).tiles, "same seed, same map")
 	_check(MapGenerator.generate(7).tiles != MapGenerator.generate(8).tiles, "another seed, another map")
 	var no_map: Array[int] = []
@@ -74,10 +86,7 @@ func _initialize() -> void:
 				ok = ok or (steps >= 5 and MapRules.is_gate(m.tile(c.x, c.y)))
 			_check(ok, "seed %d: team %d's road runs from the bunker to its gate" % [s, team])
 	_one_player()
-	for f in failures:
-		printerr(f)
-	print("OK" if failures.is_empty() else "FAIL")
-	quit(0 if failures.is_empty() else 1)
+	_finish()
 
 
 func _one_player() -> void:

@@ -1,10 +1,12 @@
 ## Gates go with the piece holding their bar (original record 0x44C628, op 19): on every map, knocking a turret beside a
 ## gate down one stage destroys that gate, and a turret in the gate's passage does not.
-##   Godot --headless --path godot -s tests/gate_blast_test.gd
+##   Godot --headless --path . -s tests/gate_blast_test.gd
 extends SceneTree
 
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var checked := 0
 	var failures: Array[String] = []

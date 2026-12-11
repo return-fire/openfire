@@ -1,13 +1,15 @@
 ## Collision check over every map: on each road tile with solid structures on both sides (a street between
 ## buildings, walls or trees), every ground vehicle must fit, and must be able to drive through it from two road
 ## tiles back along the road, both ways, straight and 10° off-line (road assist must line the vehicle up).
-##   Godot --headless --path godot -s tests/collision_test.gd
+##   Godot --headless --path . -s tests/collision_test.gd
 extends SceneTree
 
 const KINDS := ["jeep", "tank", "asv"]
 
 
 func _init() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var stats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/vehicle-stats.json"))["vehicles"]
 	var maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var media := GamePaths.media()

@@ -1,19 +1,16 @@
 ## The launcher (`Launcher`): without the game's files PLAY is greyed out and LOCATE lit; a folder without them gives
 ## "Not Return Fire"; H opens and closes HELP; a copy of the disc (`disc_fixture.gd`) is read on a thread and PLAY lights
 ## up; P then starts; and Recomp Launcher's copy, already imported, goes straight to PLAY. Runs on a scratch data folder.
-##   Godot --headless --path godot -s tests/launcher_test.gd
-extends SceneTree
+##   Godot --headless --path . -s tests/launcher_test.gd
+extends "res://tests/test_base.gd"
 
 const Fixture := preload("res://tests/disc_fixture.gd")
 
-var failures: Array[String] = []
 var _dir := OS.get_user_data_dir().path_join("launcher-test")
 
 
-func _check(ok: bool, what: String) -> void:
-	if not ok:
-		print("FAIL  " + what)
-		failures.append(what)
+func _init() -> void:
+	verbose = false
 
 
 func _initialize() -> void:
@@ -40,10 +37,11 @@ func _key(code: Key) -> void:
 	await _frames(2)
 
 
+## Waits for the copy-reading thread, by the clock (up to 30 s): headless frames run as fast as they can, so a frame
+## count passes in well under a second on a busy machine, before the thread is done.
 func _wait_reading(l: Launcher) -> void:
-	for i in 600:
-		if l.state != Launcher.State.READING:
-			return
+	var until := Time.get_ticks_msec() + 30000
+	while l.state == Launcher.State.READING and Time.get_ticks_msec() < until:
 		await process_frame
 
 

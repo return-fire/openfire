@@ -1,17 +1,8 @@
 ## Team colours (`TeamPalette`): brown and green by default, a pick changes models, radar and UI together, picking the
 ## other side's colour swaps the two, bad input falls back to the defaults, and Training's defences are green (brown
 ## when you took green).
-##   Godot --headless --path godot -s tests/team_palette_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . -s tests/team_palette_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
 	var saved_setting = Progress.setting("team_colors", null)
@@ -36,7 +27,4 @@ func _initialize() -> void:
 	_check(Progress.save_path().get_file() == "progress-script-runs.json", "a script run keeps its own save")
 	Progress.set_setting("team_colors", saved_setting if saved_setting != null else [0, 1])
 	TeamPalette.use(TeamPalette.DEFAULT)
-	for f in failures:
-		printerr(f)
-	print("OK" if failures.is_empty() else "FAIL")
-	quit(0 if failures.is_empty() else 1)
+	_finish()

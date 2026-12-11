@@ -1,19 +1,12 @@
 ## Ceasefire (`Game.ceasefire_sec`): until it runs out neither side can hurt the other (rounds pass through enemy
 ## vehicles, enemy structures shrug off hits, turrets hold fire, mines wait), then everything counts again. In
 ## versus computer the AI spends it laying mines with its ASV on the ways in to its base.
-##   Godot --headless --path godot --fixed-fps 60 -s tests/ceasefire_test.gd
-extends SceneTree
-
-var failures: Array[String] = []
-
-
-func _check(ok: bool, what: String) -> void:
-	print("%s  %s" % ["ok  " if ok else "FAIL", what])
-	if not ok:
-		failures.append(what)
-
+##   Godot --headless --path . --fixed-fps 60 -s tests/ceasefire_test.gd
+extends "res://tests/test_base.gd"
 
 func _initialize() -> void:
+	if preload("res://tests/needs_original.gd").skip(self):
+		return
 	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var entry: Dictionary = entries.filter(func(m) -> bool: return m["id"] == "2player_l1_rfmap102")[0]  # (has turrets)
 	var game := Game.new()
