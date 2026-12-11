@@ -1559,6 +1559,11 @@ func _leave_match() -> void:
 		exit_to_menu.emit()
 
 
+## The pause menu while it is up (null otherwise): the settings page over the paused match hides it meanwhile.
+func pause_menu() -> PauseMenu:
+	return _pause
+
+
 func _open_pause() -> void:
 	if _pause:
 		return

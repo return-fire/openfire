@@ -80,6 +80,8 @@ var _editor_return := false
 ## The launcher (every windowed start), and the window CONFIGURE opens the settings in.
 var _launcher: Launcher
 var _config_window: Window
+## The settings over a match (the pause menu's CONFIGURE): a page in the game window itself, above the pause menu.
+var _settings_page: SettingsPage
 ## Where menu screens go: the main window's layer, or the CONFIGURE window while it is open.
 var _ui_host: Node
 
@@ -259,8 +261,13 @@ func _available_maps() -> Array:
 	return all.filter(func(m: Dictionary) -> bool: return FileAccess.file_exists(GamePaths.map_file(str(m["path"]))))
 
 
-## CONFIGURE: the settings screen in a window of its own; closing it (or Close) goes back to the launcher.
+## CONFIGURE: from the launcher, the settings screen in a window of its own; closing it (or Close) goes back to the
+## launcher. Over a match (the pause menu's CONFIGURE) they are a page in the game window instead (`_open_settings_page`):
+## a window sized to the screen spilled past a smaller game window, and floated oddly over a fullscreen one.
 func _open_configure() -> void:
+	if is_instance_valid(_game):
+		_open_settings_page()
+		return
 	if is_instance_valid(_config_window):
 		_config_window.grab_focus()
 		return
@@ -297,6 +304,67 @@ func _close_configure() -> void:
 	_ui_host = _ui
 	_settings_back = Callable()
 	_settings_back_label = ""
+
+
+## The settings over a match, as a page of the game window on the bunker wall (no title flyover, no menu music): the
+## same screen as from the title. It stays live while the match is paused; the pause menu hides meanwhile and comes back
+## when Back or Esc closes the page.
+func _open_settings_page() -> void:
+	if is_instance_valid(_settings_page):
+		return
+	_settings_page = SettingsPage.new()
+	_settings_page.on_input = _on_settings_page_input
+	add_child(_settings_page)  # after the match, so it sees keys before the pause menu does
+	var pause := _game.pause_menu()
+	if pause:
+		pause.visible = false
+	_ui_host = _settings_page
+	_settings_back = _close_settings_page
+	_settings_back_label = ""
+	_settings_back_where = "to the paused match"
+	_show_settings()
+
+
+func _close_settings_page() -> void:
+	_capture = {}
+	Progress.flush()
+	if is_instance_valid(_settings_page):
+		_settings_page.queue_free()
+	_settings_page = null
+	_screen = null
+	_ui_host = _ui
+	_settings_back = Callable()
+	_settings_back_where = ""
+	var pause := _game.pause_menu() if is_instance_valid(_game) else null
+	if pause:
+		pause.visible = true
+		pause.plates[1].grab_focus()  # back on CONFIGURE
+
+
+## Keys on the settings page over a match: Esc goes back to the pause menu; the rest (F11, key rebinding) as in the
+## main window, whose own key handling sleeps while the match is paused.
+func _on_settings_page_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k and k.pressed and not k.echo and k.physical_keycode == KEY_ESCAPE and _capture.is_empty():
+		get_viewport().set_input_as_handled()
+		_close_settings_page.call_deferred()
+		return
+	_input(event)
+
+
+## The layer the settings page lives on: above the pause menu (layer 20), awake while the match is paused.
+class SettingsPage:
+	extends CanvasLayer
+
+	var on_input: Callable
+
+	func _init() -> void:
+		layer = 30
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _input(event: InputEvent) -> void:
+		if on_input.is_valid():
+			on_input.call(event)
 
 
 ## Keys in the CONFIGURE window (Esc, F11, key rebinding) go through the same handler as the main window's.
@@ -629,6 +697,8 @@ func _show_credits() -> void:
 var _settings_back := Callable()
 ## The back plate's word when `_settings_back` is set ("" = "Back", to the Player Selector).
 var _settings_back_label := ""
+## Where that plate goes, for the strip under it ("" = the launcher or the Player Selector, by the label).
+var _settings_back_where := ""
 
 const MODE_TITLES := {Game.Mode.SOLO: "Training", Game.Mode.HOTSEAT: "Tournament", Game.Mode.VS_CPU: "Tournament", Game.Mode.HOST: "Online"}
 
@@ -1513,6 +1583,8 @@ func _show_settings(section: String = "") -> void:
 	if _settings_back.is_valid():
 		word = _settings_back_label if _settings_back_label != "" else "Back"
 		where = "back to the launcher" if _settings_back_label != "" else "to the player selector"
+		if _settings_back_where != "":
+			where = _settings_back_where
 	_plate(bar, word, back_to, "%s · %s" % [word, where])
 	_screen.set_meta("back", back_to)  # Esc
 	match _settings_section:
@@ -1771,6 +1843,8 @@ func _start(entry: Dictionary, mode: int) -> bool:
 ## link and puts back your own team colours (an online guest played in the host's). A test drive goes back to the
 ## editor, whichever button closed the end screen: true then, and the caller has nothing more to show.
 func _leave_match(restore: bool) -> bool:
+	if is_instance_valid(_settings_page):
+		_close_settings_page()  # the match ended (the other player left) with the settings open over it
 	if restore:
 		_close_peer()
 		TeamPalette.use(TeamPalette.saved())
