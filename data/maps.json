@@ -1,0 +1,1439 @@
+{
+  "maps": [
+    {
+      "id": "1player_l1_rfmap001",
+      "name": "The Cakewalk",
+      "playerMode": "1player",
+      "level": 1,
+      "path": "/maps/1player/level1/rfmap001.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap002",
+      "name": "Cornered",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap002.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap003",
+      "name": "Cross Hair",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap003.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap004",
+      "name": "Curl Up And Die",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap004.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap005",
+      "name": "Davy Jones' Jeep",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap005.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap006",
+      "name": "Hammerhead",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap006.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap007",
+      "name": "Mystery Island",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap007.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap008",
+      "name": "Powder Puff",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap008.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap009",
+      "name": "Shortcut",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap009.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap010",
+      "name": "Snake Eyes",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap010.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap011",
+      "name": "Token Resistance",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap011.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap012",
+      "name": "Wading Pool",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap012.rfm"
+    },
+    {
+      "id": "1player_l2_rfmap013",
+      "name": "Will's Agony",
+      "playerMode": "1player",
+      "level": 2,
+      "path": "/maps/1player/level2/rfmap013.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap014",
+      "name": "Chess One",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap014.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap015",
+      "name": "Fool's Goal",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap015.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap016",
+      "name": "Green's Revenge",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap016.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap017",
+      "name": "Long Island",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap017.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap018",
+      "name": "No Man's Land",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap018.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap019",
+      "name": "Road to Ruin",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap019.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap020",
+      "name": "Rocky Road",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap020.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap021",
+      "name": "Surroundabout",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap021.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap022",
+      "name": "The Mineland",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap022.rfm"
+    },
+    {
+      "id": "1player_l3_rfmap023",
+      "name": "The New World",
+      "playerMode": "1player",
+      "level": 3,
+      "path": "/maps/1player/level3/rfmap023.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap024",
+      "name": "Bloodshot",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap024.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap025",
+      "name": "Gator Bait",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap025.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap026",
+      "name": "Go North",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap026.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap027",
+      "name": "High Noon",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap027.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap028",
+      "name": "Lost Keys",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap028.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap029",
+      "name": "Shoot Me Now",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap029.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap030",
+      "name": "The Crusher",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap030.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap031",
+      "name": "The Mission",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap031.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap032",
+      "name": "The OK Corral",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap032.rfm"
+    },
+    {
+      "id": "1player_l4_rfmap033",
+      "name": "Three Ways",
+      "playerMode": "1player",
+      "level": 4,
+      "path": "/maps/1player/level4/rfmap033.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap034",
+      "name": "Against the World",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap034.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap035",
+      "name": "Castaway",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap035.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap036",
+      "name": "Chicken Parts",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap036.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap037",
+      "name": "Fireballs",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap037.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap038",
+      "name": "Forest Fire",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap038.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap039",
+      "name": "Hurts Donut",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap039.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap040",
+      "name": "Irish Spring",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap040.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap041",
+      "name": "No Es Bueno",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap041.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap042",
+      "name": "Ol' Man River",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap042.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap043",
+      "name": "Razor's Edge",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap043.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap044",
+      "name": "Shallow Grave",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap044.rfm"
+    },
+    {
+      "id": "1player_l5_rfmap045",
+      "name": "Shaved Weasel",
+      "playerMode": "1player",
+      "level": 5,
+      "path": "/maps/1player/level5/rfmap045.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap046",
+      "name": "Campgrounds Of America",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap046.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap047",
+      "name": "Chain Of Fools",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap047.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap048",
+      "name": "Dead End",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap048.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap049",
+      "name": "Endless Summer",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap049.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap050",
+      "name": "Little Walls",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap050.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap051",
+      "name": "No Gas Up",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap051.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap052",
+      "name": "Outflanked",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap052.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap053",
+      "name": "Reaper's Realm",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap053.rfm"
+    },
+    {
+      "id": "1player_l6_rfmap054",
+      "name": "S-O-S",
+      "playerMode": "1player",
+      "level": 6,
+      "path": "/maps/1player/level6/rfmap054.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap055",
+      "name": "Boat Race",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap055.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap056",
+      "name": "Break-Out",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap056.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap057",
+      "name": "Coral  1",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap057.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap058",
+      "name": "Deja Vu",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap058.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap059",
+      "name": "Down In Flames",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap059.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap060",
+      "name": "Enormous Camp",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap060.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap061",
+      "name": "Eye of the Storm",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap061.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap062",
+      "name": "Jeep Thrills",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap062.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap063",
+      "name": "Three Kingdoms",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap063.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap064",
+      "name": "Truckin'",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap064.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap065",
+      "name": "Up A Creek",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap065.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap066",
+      "name": "V is for Victim",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap066.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap067",
+      "name": "Walking The Dog",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap067.rfm"
+    },
+    {
+      "id": "1player_l7_rfmap068",
+      "name": "X-Factor",
+      "playerMode": "1player",
+      "level": 7,
+      "path": "/maps/1player/level7/rfmap068.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap069",
+      "name": "Bacon Grease",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap069.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap070",
+      "name": "Big Red Menace",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap070.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap071",
+      "name": "Fried Green Commandos",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap071.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap072",
+      "name": "GOP",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap072.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap073",
+      "name": "MichaelAngelo's World",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap073.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap074",
+      "name": "Mines Over Matter",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap074.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap075",
+      "name": "Missiles and Mayhem",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap075.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap076",
+      "name": "Oliver's Twist",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap076.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap077",
+      "name": "OPEC",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap077.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap078",
+      "name": "Power Mad",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap078.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap079",
+      "name": "Scattergun",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap079.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap080",
+      "name": "Strych-9",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap080.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap081",
+      "name": "Super Soaker",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap081.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap082",
+      "name": "Treasure Island",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap082.rfm"
+    },
+    {
+      "id": "1player_l8_rfmap083",
+      "name": "Wolfsbane",
+      "playerMode": "1player",
+      "level": 8,
+      "path": "/maps/1player/level8/rfmap083.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap084",
+      "name": "Amazing Waste",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap084.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap085",
+      "name": "Doomsday",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap085.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap086",
+      "name": "Enraged Superpower",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap086.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap087",
+      "name": "Gauntlet",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap087.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap088",
+      "name": "Getting Dizzy",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap088.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap089",
+      "name": "Halloween",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap089.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap090",
+      "name": "Heart Attack",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap090.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap091",
+      "name": "I Got Your Flag Right Here",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap091.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap092",
+      "name": "Impossible Dream",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap092.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap093",
+      "name": "Inner Space",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap093.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap094",
+      "name": "Link",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap094.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap095",
+      "name": "Metropolis",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap095.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap096",
+      "name": "Ring Of Fire",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap096.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap097",
+      "name": "Searching For Bobby Fischer",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap097.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap098",
+      "name": "Skipping Rocks",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap098.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap099",
+      "name": "The Decoy",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap099.rfm"
+    },
+    {
+      "id": "1player_l9_rfmap100",
+      "name": "Wallflower",
+      "playerMode": "1player",
+      "level": 9,
+      "path": "/maps/1player/level9/rfmap100.rfm"
+    },
+    {
+      "id": "2player_l1_rfmap101",
+      "name": "Driving School",
+      "playerMode": "2player",
+      "level": 1,
+      "path": "/maps/2player/level1/rfmap101.rfm"
+    },
+    {
+      "id": "2player_l1_rfmap102",
+      "name": "Garden Party",
+      "playerMode": "2player",
+      "level": 1,
+      "path": "/maps/2player/level1/rfmap102.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap103",
+      "name": "Aloha Sailor",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap103.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap104",
+      "name": "Blown Up Good",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap104.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap105",
+      "name": "Broken Treaty",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap105.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap106",
+      "name": "Drag Race",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap106.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap107",
+      "name": "Escalation",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap107.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap108",
+      "name": "Head to Head",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap108.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap109",
+      "name": "Merry-Go-Round",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap109.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap110",
+      "name": "Much Ado About Flags",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap110.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap111",
+      "name": "Nutcracker",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap111.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap112",
+      "name": "Small World",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap112.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap113",
+      "name": "Tale Of Two Cities",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap113.rfm"
+    },
+    {
+      "id": "2player_l2_rfmap114",
+      "name": "Two Islands",
+      "playerMode": "2player",
+      "level": 2,
+      "path": "/maps/2player/level2/rfmap114.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap115",
+      "name": "Armed Expansion",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap115.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap116",
+      "name": "Craterland",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap116.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap117",
+      "name": "Dawn Crossing",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap117.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap118",
+      "name": "Frontal Assault",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap118.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap119",
+      "name": "Me and my Gun",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap119.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap120",
+      "name": "RECON",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap120.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap121",
+      "name": "Sharing Is Caring",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap121.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap122",
+      "name": "Woodchipper",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap122.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap123",
+      "name": "Worlds Collide",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap123.rfm"
+    },
+    {
+      "id": "2player_l3_rfmap124",
+      "name": "Yin and Yang",
+      "playerMode": "2player",
+      "level": 3,
+      "path": "/maps/2player/level3/rfmap124.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap125",
+      "name": "Devil's Island",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap125.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap126",
+      "name": "Dragon's Tooth",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap126.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap127",
+      "name": "El Rompero",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap127.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap128",
+      "name": "Fire Power",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap128.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap129",
+      "name": "Guns of Japan",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap129.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap130",
+      "name": "Oh So Prickly",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap130.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap131",
+      "name": "Sleeping Dogs",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap131.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap132",
+      "name": "Strike Force",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap132.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap133",
+      "name": "Superpowers",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap133.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap134",
+      "name": "Swiss Cheese",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap134.rfm"
+    },
+    {
+      "id": "2player_l4_rfmap135",
+      "name": "Valkyries' Ride",
+      "playerMode": "2player",
+      "level": 4,
+      "path": "/maps/2player/level4/rfmap135.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap136",
+      "name": "Cease Fire",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap136.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap137",
+      "name": "Child's Play",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap137.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap138",
+      "name": "Desparado",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap138.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap139",
+      "name": "Great Wall",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap139.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap140",
+      "name": "Hit and Run and Hit",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap140.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap141",
+      "name": "Island Hopping",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap141.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap142",
+      "name": "Joust For Fun",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap142.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap143",
+      "name": "Merry Isthmus",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap143.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap144",
+      "name": "Pound 'em Again",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap144.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap145",
+      "name": "Powder Keg",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap145.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap146",
+      "name": "Suicide Run",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap146.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap147",
+      "name": "Thunderstrike",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap147.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap148",
+      "name": "Two Fronts",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap148.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap149",
+      "name": "White Knuckles",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap149.rfm"
+    },
+    {
+      "id": "2player_l5_rfmap150",
+      "name": "You'll Get Yours",
+      "playerMode": "2player",
+      "level": 5,
+      "path": "/maps/2player/level5/rfmap150.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap151",
+      "name": "Baron's World",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap151.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap152",
+      "name": "Beachhead",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap152.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap153",
+      "name": "Heavy Shotput",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap153.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap154",
+      "name": "In Your Face",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap154.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap155",
+      "name": "Infinity Squared",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap155.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap156",
+      "name": "Infrastructure",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap156.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap157",
+      "name": "John's World",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap157.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap158",
+      "name": "No Man's Lake",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap158.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap159",
+      "name": "Otto's Funhouse",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap159.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap160",
+      "name": "Reshevsky Vs Fischer",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap160.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap161",
+      "name": "Shootout with the 1 Eyed Bandit",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap161.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap162",
+      "name": "Strike! 2",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap162.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap163",
+      "name": "Tea For Two",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap163.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap164",
+      "name": "The Whole",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap164.rfm"
+    },
+    {
+      "id": "2player_l6_rfmap165",
+      "name": "Tijuana Taxi",
+      "playerMode": "2player",
+      "level": 6,
+      "path": "/maps/2player/level6/rfmap165.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap166",
+      "name": "Achtung Baby",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap166.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap167",
+      "name": "Air Inferiority",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap167.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap168",
+      "name": "B-2 Stealth",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap168.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap169",
+      "name": "Bridgework Is Painful",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap169.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap170",
+      "name": "Coral  2",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap170.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap171",
+      "name": "Double Dutch Death",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap171.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap172",
+      "name": "Hey, Buddy",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap172.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap173",
+      "name": "Maze Duel",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap173.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap174",
+      "name": "My Kingdom For A Flag",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap174.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap175",
+      "name": "No Return",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap175.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap176",
+      "name": "Promoted or Dead",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap176.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap177",
+      "name": "Remorseless",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap177.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap178",
+      "name": "Splat",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap178.rfm"
+    },
+    {
+      "id": "2player_l7_rfmap179",
+      "name": "The Swingers",
+      "playerMode": "2player",
+      "level": 7,
+      "path": "/maps/2player/level7/rfmap179.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap180",
+      "name": "Another Spinout",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap180.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap181",
+      "name": "Gridlock on the I-5",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap181.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap182",
+      "name": "Happy Entrails",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap182.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap183",
+      "name": "It Came from the Desert",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap183.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap184",
+      "name": "Kick-S",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap184.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap185",
+      "name": "Midway Island Revisited",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap185.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap186",
+      "name": "Porkchop Bridge",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap186.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap187",
+      "name": "The Amoeba",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap187.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap188",
+      "name": "The Iron Fist",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap188.rfm"
+    },
+    {
+      "id": "2player_l8_rfmap189",
+      "name": "Turret's Syndrome",
+      "playerMode": "2player",
+      "level": 8,
+      "path": "/maps/2player/level8/rfmap189.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap190",
+      "name": "A Pack O' Lips Now",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap190.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap191",
+      "name": "Boris Spassky",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap191.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap192",
+      "name": "Bridges of Madman's County",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap192.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap193",
+      "name": "Circuit Board",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap193.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap194",
+      "name": "Deep, Damp, & Lost",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap194.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap195",
+      "name": "Doomsday2",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap195.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap196",
+      "name": "Enemy Lines",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap196.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap197",
+      "name": "Moatly Crew",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap197.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap198",
+      "name": "Northern Exposure",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap198.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap199",
+      "name": "Play Nice",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap199.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap200",
+      "name": "Saddam's Oil War",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap200.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap201",
+      "name": "Stay Dry",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap201.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap202",
+      "name": "Stripes",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap202.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap203",
+      "name": "Tiptoe Through the Turrets",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap203.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap204",
+      "name": "Water World",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap204.rfm"
+    },
+    {
+      "id": "2player_l9_rfmap250",
+      "name": "All Tiles Test",
+      "playerMode": "2player",
+      "level": 9,
+      "path": "/maps/2player/level9/rfmap250.rfm"
+    }
+  ]
+}

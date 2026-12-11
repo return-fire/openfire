@@ -1,0 +1,49 @@
+{
+  "asvMinesPerMatch": 30,
+  "vehicles": {
+    "jeep": {
+      "maxHealth": 16,
+      "armour": 0,
+      "primaryAmmoMax": 16,
+      "secondaryAmmoMax": 0,
+      "primaryAmmoLabel": "Grenades",
+      "secondaryAmmoLabel": null,
+      "fuelMax": 500,
+      "moveSpeed": 10.5,
+      "moveSpeedModifier": 1
+    },
+    "helicopter": {
+      "maxHealth": 240,
+      "armour": 3.2,
+      "primaryAmmoMax": 100,
+      "secondaryAmmoMax": 50,
+      "primaryAmmoLabel": "Shells",
+      "secondaryAmmoLabel": "Missiles",
+      "fuelMax": 400,
+      "moveSpeed": 13.5,
+      "moveSpeedModifier": 1
+    },
+    "tank": {
+      "maxHealth": 352,
+      "armour": 4.8,
+      "primaryAmmoMax": 150,
+      "secondaryAmmoMax": 0,
+      "primaryAmmoLabel": "Shells",
+      "secondaryAmmoLabel": null,
+      "fuelMax": 400,
+      "moveSpeed": 7.875,
+      "moveSpeedModifier": 1
+    },
+    "asv": {
+      "maxHealth": 416,
+      "armour": 8,
+      "primaryAmmoMax": 100,
+      "secondaryAmmoMax": 10,
+      "primaryAmmoLabel": "Missiles",
+      "secondaryAmmoLabel": "Mines",
+      "fuelMax": 320,
+      "moveSpeed": 5.4,
+      "moveSpeedModifier": 1
+    }
+  }
+}

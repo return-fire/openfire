@@ -1,0 +1,732 @@
+## Renders a MapWorld: faceted terrain from the tile colours/water masks, the sea, bridge decks and props.
+class_name TerrainView
+extends Node3D
+
+const SUBS_PER_TILE := 2
+const CHUNK_SUBS := 32
+const LAND_Y := 0.0
+const SHALLOW_Y := -0.7
+const DEEP_Y := -1.5
+const WATER_Y := -0.28
+const SAND := Color8(183, 137, 92)
+
+var world: MapWorld
+var _props := {}  # cell index -> MeshInstance3D
+var _decks := {}  # cell index -> MeshInstance3D
+var _broken := {}  # destroyed bridge cells already given broken ends
+## Bunker lift doors: cell index -> {left, right, open_for (seconds the doors stay open)}.
+var _pads := {}
+## Palms and trees that sway in the wind: cell index -> MeshInstance3D.
+var _swaying := {}
+## The same trees by map chunk (`SWAY_CHUNK` cells square): chunk → {cell index → MeshInstance3D}, so only the trees
+## near a match camera are animated (a map can hold thousands).
+var _sway_chunks := {}
+const SWAY_CHUNK := 8
+## Chunks round each camera that sway (±3 chunks = ±24 cells, well past the edge of a player's view).
+const SWAY_REACH := 3
+## Gates: cell index -> {node, leaves, open (wanted), angle (0 shut … 1 open)}.
+var _booms := {}
+var _wave := 0.0
+var _heights := PackedFloat32Array()
+var _colors := PackedColorArray()
+## Open land the clutter may grow on (no roads, props or water).
+var _open := PackedByteArray()
+var _n := 0
+
+
+## Materials of the sea surface and floor, which get the bunker shaft openings cut out.
+var _hole_mats: Array[ShaderMaterial] = []
+
+static var _grain: ImageTexture
+static var _ground_mat: ShaderMaterial
+
+
+## The ground's and the water's fine grain (`terrain.gdshader`): one value per original texel, 64 across.
+static func grain() -> ImageTexture:
+	if _grain == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1996
+		var img := Image.create(64, 64, false, Image.FORMAT_L8)
+		for y in 64:
+			for x in 64:
+				var v := clampf(0.5 + rng.randfn(0.0, 0.2), 0.0, 1.0)
+				img.set_pixel(x, y, Color(v, v, v))
+		_grain = ImageTexture.create_from_image(img)
+	return _grain
+
+
+static func ground_material() -> ShaderMaterial:
+	if _ground_mat == null:
+		_ground_mat = ShaderMaterial.new()
+		_ground_mat.shader = preload("res://shaders/terrain.gdshader")
+		_ground_mat.set_shader_parameter("grain", grain())
+	return _ground_mat
+
+
+func build(w: MapWorld) -> void:
+	world = w
+	_n = MapWorld.COLS * SUBS_PER_TILE
+	_compute_subcells()
+	_build_chunks()
+	_build_kerbs()
+	_build_sea()
+	_build_clutter()
+	for row in MapWorld.ROWS:
+		for col in MapWorld.COLS:
+			_refresh_cell(col, row)
+	world.cell_changed.connect(_refresh_cell)
+	# The sea surface and floor lie across the bunker shafts: cut the openings out of both.
+	var holes: Array[Vector4] = []
+	var h := MapWorld.TILE * 0.5
+	for p in _pads.values():
+		var c: Vector3 = p["pos"]
+		if holes.size() < 8:
+			holes.append(Vector4(c.x - h, c.z - h, c.x + h, c.z + h))
+	var packed: Array[Vector4] = holes.duplicate()
+	packed.resize(8)
+	for m in _hole_mats:
+		m.set_shader_parameter("holes", packed)
+		m.set_shader_parameter("hole_count", holes.size())
+
+
+# ── terrain ───────────────────────────────────────────────────────────────────
+
+
+func _compute_subcells() -> void:
+	_heights.resize(_n * _n)
+	_colors.resize(_n * _n)
+	_open.resize(_n * _n)
+	# A sub-cell's colour and water depend only on the tile id, so average each id's colour blocks once
+	# ({id: [[wet, deep, colour] per sub-cell]}) instead of once per map cell.
+	var per_id := {}
+	for row in MapWorld.ROWS:
+		for col in MapWorld.COLS:
+			var id := world.tile_id(col, row)
+			var t := TileDb.get_tile(id)
+			var item = t.get("item")
+			if not per_id.has(id):
+				per_id[id] = _tile_subcells(id, t)
+			var subs: Array = per_id[id]
+			var on_land_prop: bool = item != null and item != "road" and t.get("terrain") != "water"
+			var open := item == null and world.bridge_axis(col, row) == MapWorld.Span.NONE
+			for sy in SUBS_PER_TILE:
+				for sx in SUBS_PER_TILE:
+					var sub: Array = subs[sy * SUBS_PER_TILE + sx]
+					var color: Color = sub[2]
+					var h := LAND_Y
+					if on_land_prop and item != "gate":
+						color = SAND
+					elif float(sub[0]) >= 0.5:
+						h = DEEP_Y if sub[1] else SHALLOW_Y
+					var i := (row * SUBS_PER_TILE + sy) * _n + col * SUBS_PER_TILE + sx
+					_heights[i] = h
+					_colors[i] = color
+					_open[i] = 1 if open and h == LAND_Y else 0
+
+
+## [wet share, any deep water, average colour] for each of a tile's sub-cells (row-major).
+func _tile_subcells(id: int, t: Dictionary) -> Array:
+	@warning_ignore("integer_division")
+	var blocks := TileDb.sub / SUBS_PER_TILE
+	# Gates sit on a road tile, like the original (52 north–south, 72 east–west, across the wall's line).
+	var ground_id := id
+	if t.get("item") == "gate":
+		ground_id = 72 if str(t.get("shape", "")).ends_with("_V") else 52
+	var water: Array = t.get("water", [])
+	var out := []
+	for sy in SUBS_PER_TILE:
+		for sx in SUBS_PER_TILE:
+			var wet := 0.0
+			var deep := false
+			var c := Vector3.ZERO
+			for by in blocks:
+				for bx in blocks:
+					var gx := sx * blocks + bx
+					var gy := sy * blocks + by
+					wet += TileDb.block_wet(ground_id, gx, gy)
+					var bc := TileDb.block_color(ground_id, gx, gy)
+					c += Vector3(bc.r, bc.g, bc.b)
+					if not water.is_empty() and int(water[gy * TileDb.sub + gx]) == 2:
+						deep = true
+			c /= float(blocks * blocks)
+			out.append([wet / float(blocks * blocks), deep, Color(c.x, c.y, c.z)])
+	return out
+
+
+func _sub_height(x: int, y: int) -> float:
+	if x < 0 or y < 0 or x >= _n or y >= _n:
+		return DEEP_Y
+	return _heights[y * _n + x]
+
+
+func _vertex_height(vx: int, vy: int) -> float:
+	var a := _sub_height(vx - 1, vy - 1)
+	var b := _sub_height(vx, vy - 1)
+	var c := _sub_height(vx - 1, vy)
+	var d := _sub_height(vx, vy)
+	var h := (a + b + c + d) * 0.25
+	if a == LAND_Y and b == LAND_Y and c == LAND_Y and d == LAND_Y:
+		# A little facet noise on open land keeps it from reading as a flat board.
+		h += (float(hash(Vector2i(vx, vy)) % 1000) / 1000.0 - 0.5) * 0.08
+	elif h > LAND_Y - 0.01:
+		h = LAND_Y
+	return h
+
+
+func _sub_world(vx: int, vy: int) -> Vector3:
+	var size := MapWorld.TILE / SUBS_PER_TILE
+	return Vector3(vx * size - MapWorld.HALF, _vertex_height(vx, vy), vy * size - MapWorld.HALF)
+
+
+## Terrain mesh in CHUNK_SUBS² chunks: two flat-shaded triangles per sub-cell, alternating diagonals. Vertex
+## heights are computed once for the whole grid and the arrays filled directly (no SurfaceTool per vertex).
+func _build_chunks() -> void:
+	var nv := _n + 1
+	var corners := PackedVector3Array()
+	corners.resize(nv * nv)
+	for vy in nv:
+		for vx in nv:
+			corners[vy * nv + vx] = _sub_world(vx, vy)
+	@warning_ignore("integer_division")
+	var chunks := _n / CHUNK_SUBS
+	var per_chunk := CHUNK_SUBS * CHUNK_SUBS * 6
+	for cy in chunks:
+		for cx in chunks:
+			var verts := PackedVector3Array()
+			var normals := PackedVector3Array()
+			var colors := PackedColorArray()
+			verts.resize(per_chunk)
+			normals.resize(per_chunk)
+			colors.resize(per_chunk)
+			var i := 0
+			for y in range(cy * CHUNK_SUBS, (cy + 1) * CHUNK_SUBS):
+				for x in range(cx * CHUNK_SUBS, (cx + 1) * CHUNK_SUBS):
+					var col := _colors[y * _n + x]
+					var dark := col.darkened(0.04)
+					var p00 := corners[y * nv + x]
+					var p10 := corners[y * nv + x + 1]
+					var p01 := corners[(y + 1) * nv + x]
+					var p11 := corners[(y + 1) * nv + x + 1]
+					# Bunker cells get a hole for the lift shaft (`Models.bunker_shaft`); degenerate triangles keep the
+					# arrays their fixed size.
+					@warning_ignore("integer_division")
+					if world.tile_info(x / SUBS_PER_TILE, y / SUBS_PER_TILE).get("item") == "bunker":
+						i = _put_tri(verts, normals, colors, i, p00, p00, p00, col)
+						i = _put_tri(verts, normals, colors, i, p00, p00, p00, col)
+						continue
+					# Clockwise seen from above (+y) is Godot's front face.
+					if (x + y) % 2 == 0:
+						i = _put_tri(verts, normals, colors, i, p00, p10, p11, col)
+						i = _put_tri(verts, normals, colors, i, p00, p11, p01, dark)
+					else:
+						i = _put_tri(verts, normals, colors, i, p00, p10, p01, col)
+						i = _put_tri(verts, normals, colors, i, p10, p11, p01, dark)
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			arrays[Mesh.ARRAY_NORMAL] = normals
+			arrays[Mesh.ARRAY_COLOR] = colors
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			mesh.surface_set_material(0, ground_material())
+			var mi := MeshInstance3D.new()
+			mi.name = "Chunk_%d_%d" % [cx, cy]
+			mi.mesh = mesh
+			add_child(mi)
+
+
+## A road sub-cell: on a road tile, greyish (the road's own grey is about 0.15 saturated, sand 0.5, and a corner
+## tile's sub-cells half sand about 0.3), on dry land.
+func _is_road(x: int, y: int) -> bool:
+	if x < 0 or y < 0 or x >= _n or y >= _n or _heights[y * _n + x] != LAND_Y:
+		return false
+	@warning_ignore("integer_division")
+	if world.tile_info(x / SUBS_PER_TILE, y / SUBS_PER_TILE).get("item") != "road":
+		return false
+	return _colors[y * _n + x].s < 0.24
+
+
+## Raised kerbs along the roads' edges, where a road meets open land: the original's road tiles have a light kerb
+## there. One mesh for the map.
+func _build_kerbs() -> void:
+	var k := MeshKit.new()
+	var size := MapWorld.TILE / SUBS_PER_TILE
+	var kerb := Color(0.52, 0.5, 0.47)
+	var count := 0
+	for y in _n:
+		for x in _n:
+			if not _is_road(x, y):
+				continue
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nx := x + d.x
+				var ny := y + d.y
+				if nx < 0 or ny < 0 or nx >= _n or ny >= _n or _is_road(nx, ny) or _heights[ny * _n + nx] != LAND_Y:
+					continue
+				var c := Vector3((x + 0.5 + d.x * 0.5) * size - MapWorld.HALF - d.x * 0.07, 0.03, (y + 0.5 + d.y * 0.5) * size - MapWorld.HALF - d.y * 0.07)
+				var along_x := d.y != 0
+				k.box(c, Vector3(size if along_x else 0.14, 0.08, 0.14 if along_x else size), kerb, Basis.IDENTITY, kerb.lightened(0.06))
+				count += 1
+	if count > 0:
+		add_child(k.instance("Kerbs"))
+
+
+func _put_tri(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, i: int,
+		a: Vector3, b: Vector3, c: Vector3, col: Color) -> int:
+	var nrm := Plane(a, b, c).normal  # the flat normal SurfaceTool.generate_normals gave
+	verts[i] = a
+	verts[i + 1] = b
+	verts[i + 2] = c
+	for k in 3:
+		normals[i + k] = nrm
+		colors[i + k] = col
+	return i + 3
+
+
+func _build_sea() -> void:
+	var floor_mesh := PlaneMesh.new()
+	floor_mesh.size = Vector2(3000, 3000)
+	var floor_mat := ShaderMaterial.new()
+	floor_mat.shader = preload("res://shaders/sea_floor.gdshader")
+	floor_mesh.material = floor_mat
+	_hole_mats.append(floor_mat)
+	var floor_mi := MeshInstance3D.new()
+	floor_mi.name = "SeaFloor"
+	floor_mi.mesh = floor_mesh
+	floor_mi.position.y = DEEP_Y - 0.05
+	add_child(floor_mi)
+
+	# Waves need vertices: a subdivided sheet over the map, a flat one beyond it.
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/water.gdshader")
+	mat.set_shader_parameter("grain", grain())
+	_hole_mats.append(mat)
+	var water := PlaneMesh.new()
+	water.size = Vector2(MapWorld.HALF * 2 + 80, MapWorld.HALF * 2 + 80)
+	water.subdivide_width = 220
+	water.subdivide_depth = 220
+	water.material = mat
+	var wmi := MeshInstance3D.new()
+	wmi.name = "Water"
+	wmi.mesh = water
+	wmi.position.y = WATER_Y
+	wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wmi)
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.albedo_color = Color(0.13, 0.4, 0.46)  # the water shader's deep colour
+	outer_mat.roughness = 0.2
+	for i in 4:
+		var strip := PlaneMesh.new()
+		var long := MapWorld.HALF * 2 + 80 + 2400
+		strip.size = Vector2(long, 1200) if i < 2 else Vector2(1200, MapWorld.HALF * 2 + 80)
+		strip.material = outer_mat
+		var smi := MeshInstance3D.new()
+		smi.mesh = strip
+		var off := MapWorld.HALF + 40 + 600
+		smi.position = [Vector3(0, WATER_Y, -off), Vector3(0, WATER_Y, off), Vector3(-off, WATER_Y, 0), Vector3(off, WATER_Y, 0)][i]
+		add_child(smi)
+
+
+# ── clutter ───────────────────────────────────────────────────────────────────
+
+
+## Grass tufts on green ground, pebbles and dry tufts on sand: one MultiMesh each, deterministic per sub-cell.
+func _build_clutter() -> void:
+	var tuft := MeshKit.new()
+	for i in 4:
+		var b := Basis(Vector3.UP, i * 1.6) * Basis(Vector3.RIGHT, 0.35)
+		tuft.taper(Vector3(0.1 * cos(i * 1.6), 0, 0.1 * sin(i * 1.6)), Vector2(0.16, 0.05), Vector2(0.0, 0.0), 0.45 + 0.1 * (i % 2), Color.WHITE, b)
+	var pebble := MeshKit.new()
+	pebble.blob(Vector3(0, 0.05, 0), Vector3(0.22, 0.12, 0.18), Color.WHITE, 3, 0.3)
+	pebble.blob(Vector3(0.25, 0.03, 0.12), Vector3(0.12, 0.08, 0.1), Color.WHITE.darkened(0.1), 5, 0.3)
+	var tufts: Array[Transform3D] = []
+	var tuft_colors: Array[Color] = []
+	var pebbles: Array[Transform3D] = []
+	var pebble_colors: Array[Color] = []
+	var size := MapWorld.TILE / SUBS_PER_TILE
+	for y in _n:
+		for x in _n:
+			var i := y * _n + x
+			if _open[i] == 0:
+				continue
+			var hsh := hash(Vector2i(x * 3, y * 7))
+			var c := _colors[i]
+			var green := c.g > c.r * 0.98
+			var roll := float(hsh % 1000) / 1000.0
+			var pos := Vector3((x + 0.2 + float((hsh >> 10) % 60) / 100.0) * size - MapWorld.HALF, 0.0, (y + 0.2 + float((hsh >> 16) % 60) / 100.0) * size - MapWorld.HALF)
+			var rot := Basis(Vector3.UP, roll * TAU).scaled(Vector3.ONE * (0.7 + roll * 0.7))
+			if green and roll < 0.55:
+				tufts.append(Transform3D(rot, pos))
+				tuft_colors.append(c.darkened(0.25).lerp(Color(0.3, 0.5, 0.2), 0.4))
+			elif not green and roll < 0.06:
+				pebbles.append(Transform3D(rot, pos))
+				pebble_colors.append(c.darkened(0.35).lerp(Color(0.5, 0.48, 0.45), 0.5))
+			elif not green and roll < 0.1:
+				tufts.append(Transform3D(rot.scaled(Vector3(0.8, 0.6, 0.8)), pos))
+				tuft_colors.append(Color(0.55, 0.5, 0.3))
+	_add_multimesh("GrassTufts", tuft.commit(), tufts, tuft_colors)
+	_add_multimesh("Pebbles", pebble.commit(), pebbles, pebble_colors)
+	_build_shore_and_yard_clutter()
+
+
+## Rocks along the waterline, and crates and oil drums lying around near buildings.
+func _build_shore_and_yard_clutter() -> void:
+	var rock := MeshKit.new()
+	rock.blob(Vector3(0, 0.1, 0), Vector3(0.55, 0.4, 0.45), Color.WHITE, 21, 0.35)
+	rock.blob(Vector3(0.45, 0.0, 0.3), Vector3(0.3, 0.25, 0.28), Color.WHITE.darkened(0.08), 23, 0.35)
+	var crate := MeshKit.new()
+	crate.box(Vector3(0, 0.3, 0), Vector3(0.6, 0.6, 0.6), Color(0.62, 0.5, 0.32), Basis.IDENTITY, Color(0.68, 0.56, 0.36))
+	crate.box(Vector3(0, 0.3, 0), Vector3(0.64, 0.1, 0.64), Color(0.45, 0.35, 0.22))
+	crate.box(Vector3(0.75, 0.25, 0.1), Vector3(0.5, 0.5, 0.5), Color(0.58, 0.47, 0.3), Basis(Vector3.UP, 0.4))
+	var drum := MeshKit.new()
+	drum.cylinder(Vector3.ZERO, 0.28, 0.28, 0.75, 8, Color.WHITE, Basis.IDENTITY, Color.WHITE.darkened(0.15))
+	drum.cylinder(Vector3(0, 0.2, 0), 0.29, 0.29, 0.05, 8, Color.WHITE.darkened(0.3))
+	drum.cylinder(Vector3(0, 0.5, 0), 0.29, 0.29, 0.05, 8, Color.WHITE.darkened(0.3))
+	drum.cylinder(Vector3(0.6, 0.28, 0.15), 0.28, 0.28, 0.75, 8, Color.WHITE.darkened(0.05), Basis(Vector3.FORWARD, PI / 2))  # one on its side
+	var rocks: Array[Transform3D] = []
+	var rock_colors: Array[Color] = []
+	var crates: Array[Transform3D] = []
+	var crate_colors: Array[Color] = []
+	var drums: Array[Transform3D] = []
+	var drum_colors: Array[Color] = []
+	var size := MapWorld.TILE / SUBS_PER_TILE
+	for y in _n:
+		for x in _n:
+			var hsh := hash(Vector2i(x * 11 + 3, y * 5 + 1))
+			var roll := float(hsh % 1000) / 1000.0
+			var pos := Vector3((x + 0.5) * size - MapWorld.HALF, 0.0, (y + 0.5) * size - MapWorld.HALF)
+			var rot := Basis(Vector3.UP, roll * TAU).scaled(Vector3.ONE * (0.7 + roll * 0.8))
+			var h := _heights[y * _n + x]
+			if h == SHALLOW_Y and roll < 0.09 and _touches_land(x, y):
+				pos.y = SHALLOW_Y + 0.25
+				rocks.append(Transform3D(rot, pos))
+				rock_colors.append(Color(0.55, 0.53, 0.5).darkened(roll))
+			elif _open[y * _n + x] == 1 and roll < 0.07 and _near_structure(floori(x / float(SUBS_PER_TILE)), floori(y / float(SUBS_PER_TILE))):
+				if roll < 0.04:
+					crates.append(Transform3D(rot, pos))
+					crate_colors.append(Color.WHITE)
+				else:
+					drums.append(Transform3D(rot, pos))
+					drum_colors.append([Color(0.55, 0.15, 0.12), Color(0.25, 0.35, 0.22), Color(0.3, 0.35, 0.5)][hsh % 3])
+	_add_multimesh("ShoreRocks", rock.commit(), rocks, rock_colors)
+	_add_multimesh("Crates", crate.commit(), crates, crate_colors)
+	_add_multimesh("Drums", drum.commit(), drums, drum_colors)
+
+
+func _touches_land(x: int, y: int) -> bool:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if _sub_height(x + d.x, y + d.y) == LAND_Y:
+			return true
+	return false
+
+
+func _near_structure(col: int, row: int) -> bool:
+	for dr in range(-1, 2):
+		for dc in range(-1, 2):
+			if world.solid_class(col + dc, row + dr) == "struct":
+				return true
+	return false
+
+
+func _add_multimesh(name_: String, mesh: Mesh, xforms: Array[Transform3D], colors: Array[Color]) -> void:
+	# MeshKit's material multiplies vertex colour (white here) by the instance colour.
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, colors[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = name_
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+# ── props & bridges ───────────────────────────────────────────────────────────
+
+
+func _collapse(mesh: Mesh, pos: Vector3, phase: float) -> void:
+	var ghost := MeshInstance3D.new()
+	ghost.mesh = mesh
+	ghost.position = pos
+	add_child(ghost)
+	var lean := Vector3(sin(phase) * 0.12, 0, cos(phase * 1.3) * 0.12)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(ghost, "position:y", pos.y - 3.2, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(ghost, "rotation", lean, 1.1)
+	tw.tween_property(ghost, "scale", Vector3(1.05, 0.7, 1.05), 1.1)
+	tw.chain().tween_callback(ghost.queue_free)
+	var fx := get_parent().get_node_or_null("Fx") as Fx
+	if fx:
+		for k in 8:
+			var a := TAU * k / 8.0
+			fx.puff(pos + Vector3(cos(a) * 2.0, 0.4, sin(a) * 2.0), 0.9, Color(0.78, 0.72, 0.62, 0.7), 1.6)
+
+
+## A tree that is shot down falls over (intact model rotating to the ground), bounces, and fades out.
+func _topple(mesh: Mesh, pos: Vector3, phase: float) -> void:
+	var tree := MeshInstance3D.new()
+	tree.mesh = mesh
+	add_child(tree)
+	var pivot := Node3D.new()
+	pivot.position = pos
+	add_child(pivot)
+	tree.reparent(pivot, false)
+	pivot.rotation.y = fmod(phase * 1.7, TAU)  # which way it falls
+	var tw := create_tween()
+	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.88, 0.12).set_ease(Tween.EASE_OUT)  # bounce
+	tw.tween_property(pivot, "rotation:x", PI / 2 * 0.97, 0.15).set_ease(Tween.EASE_IN)
+	tw.tween_interval(6.0)
+	tw.tween_property(pivot, "scale", Vector3(0.01, 0.01, 0.01), 1.5)
+	tw.tween_callback(pivot.queue_free)
+	var fx := get_parent().get_node_or_null("Fx") as Fx
+	if fx:
+		_after(0.9, func() -> void:
+			var dir := Vector3(sin(pivot.rotation.y), 0, cos(pivot.rotation.y))
+			for k in 4:
+				fx.puff(pos + dir * (0.8 + k * 0.6) * -1.0 + Vector3(0, 0.3, 0), 0.5, Color(0.85, 0.74, 0.55, 0.6), 1.0))
+
+
+func _refresh_cell(col: int, row: int) -> void:
+	var i := world.idx(col, row)
+	var c := world.cell_center(col, row)
+	var pos := MapWorld.to_3d(c.x, c.y)
+	var t := world.tile_info(col, row)
+	var stage := world.cell_stage(col, row)
+	var mesh := Models.prop_mesh(t, stage, col, row, world.wall_ends[i])
+	if _swaying.has(i) and stage == MapWorld.Stage.DESTROYED and is_inside_tree():
+		_topple((_swaying[i] as MeshInstance3D).mesh, (_swaying[i] as Node3D).position, float(col * 3 + row))
+	var mi: MeshInstance3D = _props.get(i)
+	# A building, wall or turret that is destroyed collapses: the old model sinks and leans as the rubble appears.
+	var cell_item = t.get("item")
+	if mi and mi.mesh and mesh != mi.mesh and stage == MapWorld.Stage.DESTROYED and is_inside_tree() \
+			and cell_item not in ["palm", "bush", "bed", "rock", "road"] and not _swaying.has(i):
+		_collapse(mi.mesh, mi.position, float(col * 5 + row))
+	if mesh == null:
+		if mi:
+			mi.queue_free()
+			_props.erase(i)
+	else:
+		if mi == null:
+			mi = MeshInstance3D.new()
+			mi.position = pos
+			add_child(mi)
+			_props[i] = mi
+		mi.mesh = mesh
+	var sway_shape = t.get("shape")
+	var sways: bool = mi != null and mesh != null and stage != MapWorld.Stage.DESTROYED and (str(sway_shape).begins_with("BNO_PALM") or sway_shape == "BNO_TREE_S" or cell_item == "palm")
+	if sways:
+		mi.set_meta("phase", float(col * 1.7 + row * 2.3))
+		_swaying[i] = mi
+		@warning_ignore("integer_division")
+		var ck := Vector2i(col / SWAY_CHUNK, row / SWAY_CHUNK)
+		if not _sway_chunks.has(ck):
+			_sway_chunks[ck] = {}
+		_sway_chunks[ck][i] = mi
+	elif _swaying.has(i):
+		_swaying.erase(i)
+		@warning_ignore("integer_division")
+		var ck := Vector2i(col / SWAY_CHUNK, row / SWAY_CHUNK)
+		if _sway_chunks.has(ck):
+			(_sway_chunks[ck] as Dictionary).erase(i)
+
+	if cell_item == "bunker" and not _pads.has(i):
+		var team := maxi(world.cell_owner(col, row), 0)
+		var shaft := MeshInstance3D.new()
+		shaft.mesh = Models.bunker_shaft()
+		shaft.position = pos
+		add_child(shaft)
+		var doors := []
+		for sgn in [-1.0, 1.0]:
+			var d := MeshInstance3D.new()
+			d.mesh = Models.pad_door(team, sgn)
+			d.position = pos + Vector3(sgn * 0.675, 0.2, 0)
+			add_child(d)
+			doors.append(d)
+		_pads[i] = {"doors": doors, "pos": pos, "open": 0.0, "hold": 0.0, "team": team, "lit": false}
+
+	# Gate leaves on intact gates: two half-walls that slide apart.
+	var gate: Dictionary = _booms.get(i, {})
+	var wants_gate: bool = t.get("item") == "gate" and stage != MapWorld.Stage.DESTROYED
+	if wants_gate and gate.is_empty():
+		var along_x := str(t.get("shape", "")).ends_with("_H")
+		var h := float(t.get("topPx", 19)) / 8.0
+		var holder := Node3D.new()
+		holder.position = pos
+		holder.rotation.y = 0.0 if along_x else PI / 2
+		var leaves: Array = []
+		for s in [-1.0, 1.0]:
+			var leaf := MeshInstance3D.new()
+			leaf.mesh = Models.gate_leaf(maxf(h, 2.0), maxi(world.cell_owner(col, row), 0))
+			leaf.position = Vector3(s * 1.0, 0, 0)
+			leaf.rotation.y = PI if s > 0.0 else 0.0  # each leaf's long (outer) end into its own neighbour
+			holder.add_child(leaf)
+			leaves.append(leaf)
+		add_child(holder)
+		_booms[i] = {"node": holder, "leaves": leaves, "open": false, "angle": 0.0}
+	elif not wants_gate and not gate.is_empty():
+		(gate["node"] as Node).queue_free()
+		_booms.erase(i)
+
+	# A destroyed bridge section leaves broken deck ends on its neighbours (`bridgeDeckDamage.ts`).
+	if world.span[i] != MapWorld.Span.NONE or str(world.tile_info(col, row).get("shape", "")).begins_with("BNO_BRIGE"):
+		if stage == MapWorld.Stage.DESTROYED and not _broken.has(i):
+			_broken[i] = true
+			var ew: bool = world.span[i] == MapWorld.Span.EW or str(world.tile_info(col, row).get("shape", "")).ends_with("_H")
+			var k := MeshKit.new()
+			var dir := Vector3(1, 0, 0) if ew else Vector3(0, 0, 1)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = i
+			for sgn in [-1.0, 1.0]:
+				for n in 4:
+					var off: Vector3 = dir * sgn * (1.75 - n * 0.22) + (Vector3(0, 0, 1) if ew else Vector3(1, 0, 0)) * (-1.2 + n * 0.8)
+					var plank := Basis(Vector3.UP, 0.0 if ew else PI / 2) * Basis(Vector3.BACK if ew else Vector3.RIGHT, sgn * rng.randf_range(0.3, 0.7))
+					k.box(off + Vector3(0, -0.25, 0), Vector3(0.48, 0.14, 0.7), Models.WOOD.darkened(rng.randf_range(0.0, 0.3)), plank)
+			var broken_mi := k.instance("BrokenDeck")
+			broken_mi.position = pos + Vector3(0, -0.05, 0)
+			add_child(broken_mi)
+			# `sub_402FD0`: the span throws 2–8 planks that splash down (runs on every peer, like this refresh).
+			var fx := get_parent().get_node_or_null("Fx") as Fx
+			if fx and is_inside_tree():
+				fx.bridge_planks(pos + Vector3(0, 0.05, 0), not ew)
+
+	var axis := world.bridge_axis(col, row)
+	# Bridge-end road tiles carry the deck too (on a concrete abutment), so the bridge reaches over the shore and
+	# foam onto the road instead of stopping at the waterline.
+	var end_axis = t.get("bridgeEnd")
+	if axis == MapWorld.Span.NONE and end_axis != null and stage != MapWorld.Stage.DESTROYED:
+		axis = MapWorld.Span.EW if end_axis == "EW" else MapWorld.Span.NS
+	var deck: MeshInstance3D = _decks.get(i)
+	if axis == MapWorld.Span.NONE:
+		if deck:
+			deck.queue_free()
+			_decks.erase(i)
+	elif deck == null:
+		deck = MeshInstance3D.new()
+		deck.mesh = Models.bridge_deck(axis == MapWorld.Span.EW, end_axis != null)
+		deck.position = pos + Vector3(0, 0.02, 0)  # one height for every deck tile, so spans and ends line up
+		add_child(deck)
+		_decks[i] = deck
+
+
+## Open the lift doors on the bunker pad at world (x, z) for `seconds`, then shut them.
+func open_pad(at: Vector2, seconds: float) -> void:
+	var c := world.cell_at(at.x, at.y)
+	var p: Dictionary = _pads.get(world.idx(c.x, c.y), {})
+	if not p.is_empty():
+		p["hold"] = seconds + 0.3
+
+
+## Light the bunker pad at world (x, z) (its plates a lighter team shade) while its player can go down, as the
+## original does; otherwise they are a darker shade.
+func set_pad_lit(at: Vector2, lit: bool) -> void:
+	var c := world.cell_at(at.x, at.y)
+	var p: Dictionary = _pads.get(world.idx(c.x, c.y), {})
+	if p.is_empty() or p["lit"] == lit:
+		return
+	p["lit"] = lit
+	var doors: Array = p["doors"]
+	for d in 2:
+		(doors[d] as MeshInstance3D).mesh = Models.pad_door(p["team"], -1.0 if d == 0 else 1.0, lit)
+
+
+## Raise (true) or lower a gate's barrier. Returns true when that changes what the gate is doing.
+func set_gate_open(cell: Vector2i, open: bool) -> bool:
+	var b: Dictionary = _booms.get(world.idx(cell.x, cell.y), {})
+	if b.is_empty() or b["open"] == open:
+		return false
+	b["open"] = open
+	return true
+
+
+func _process(dt: float) -> void:
+	_wave += dt
+	for p in _pads.values():
+		p["hold"] = maxf(0.0, p["hold"] - dt)
+		p["open"] = move_toward(p["open"], 1.0 if p["hold"] > 0.0 else 0.0, dt * 2.5)
+		var doors: Array = p["doors"]
+		var pos: Vector3 = p["pos"]
+		# Trapdoors: each half swings down into the shaft about its outer edge.
+		var o: float = p["open"]
+		for d in 2:
+			var sgn := -1.0 if d == 0 else 1.0
+			var door := doors[d] as Node3D
+			door.position = pos + Vector3(sgn * (0.675 + o * 0.6), 0.2 - o * 0.68, 0)
+			door.rotation.z = sgn * o * PI / 2
+	for b in _booms.values():
+		# `GATE_SLIDE_SEC` 0.5 each way; the leaves part by 15/16 of a half tile.
+		b["angle"] = move_toward(b["angle"], 1.0 if b["open"] else 0.0, dt / 0.5)
+		var leaves: Array = b["leaves"]
+		(leaves[0] as Node3D).position.x = -1.0 - b["angle"] * 1.875
+		(leaves[1] as Node3D).position.x = 1.0 + b["angle"] * 1.875
+	_sway_near_cameras()
+	if world and (_warm_next < MapWorld.COLS * MapWorld.ROWS or not _warm_todo.is_empty()):
+		_warm_looks()
+
+
+## The looks the map's structures can still take (damaged, destroyed, a wall's broken ends), built a little each frame
+## from the start instead of when a blast first brings that kind of structure down: each look is up to 1.5 ms of mesh
+## building, and one blast can bring down several. A map has 100–500 of them (30–160 ms in all), so this is done
+## after a second or two of play; `_refresh_cell` still builds any look not reached yet.
+var _warm_next := 0  # the next cell whose looks are queued
+var _warm_cell := -1  # the cell whose looks are in `_warm_todo`
+var _warm_todo: Array[Vector2i] = []  # its looks still to build: (stage, wall ends)
+const WARM_USEC := 1000  # a frame's share
+
+
+func _warm_looks() -> void:
+	var stop := Time.get_ticks_usec() + WARM_USEC
+	while Time.get_ticks_usec() < stop:
+		if _warm_todo.is_empty():
+			if _warm_next >= MapWorld.COLS * MapWorld.ROWS:
+				return
+			_warm_cell = _warm_next
+			_warm_next += 1
+			@warning_ignore("integer_division")
+			var t := world.tile_info(_warm_cell % MapWorld.COLS, _warm_cell / MapWorld.COLS)
+			if t.get("shape") == null and t.get("item") == null:
+				continue
+			var ends := world.wall_ends[_warm_cell]
+			# A wall whose neighbour falls gets a broken end towards it (`MapWorld._break_neighbour_walls`).
+			var end_sets := [ends, ends | 1, ends | 2, ends | 3] if t.get("item") == "wall" else [ends]
+			for e in end_sets:
+				for stage in range(world.stage[_warm_cell], MapWorld.Stage.DESTROYED + 1):
+					_warm_todo.append(Vector2i(stage, e))
+			continue
+		var look: Vector2i = _warm_todo.pop_back()
+		var col := _warm_cell % MapWorld.COLS
+		@warning_ignore("integer_division")
+		var row := _warm_cell / MapWorld.COLS
+		Models.prop_mesh(world.tile_info(col, row), look.x, col, row, look.y)
+
+
+func _sway_near_cameras() -> void:
+	var chunks := {}
+	var cams := get_tree().get_nodes_in_group(FollowCamera.GROUP) if is_inside_tree() else []
+	if cams.is_empty():
+		chunks = _sway_chunks  # no match camera (title backdrop, tests): all of them
+	else:
+		var span := SWAY_CHUNK * MapWorld.TILE
+		for cam in cams:
+			var p := (cam as Node3D).global_position
+			# Game x = 3D x, game z = −3D z; cell_center puts column 0 at −HALF and row 0 at +HALF.
+			var c0 := Vector2i(floori((p.x + MapWorld.HALF) / span), floori((p.z + MapWorld.HALF) / span))
+			for dy in range(-SWAY_REACH, SWAY_REACH + 1):
+				for dx in range(-SWAY_REACH, SWAY_REACH + 1):
+					var ck := c0 + Vector2i(dx, dy)
+					if _sway_chunks.has(ck):
+						chunks[ck] = _sway_chunks[ck]
+	for ck in chunks:
+		for m in (chunks[ck] as Dictionary).values():
+			var node := m as Node3D
+			var ph: float = node.get_meta("phase")
+			node.rotation = Vector3(sin(_wave * 1.3 + ph) * 0.035, 0, cos(_wave * 1.1 + ph * 0.7) * 0.03)
+
+
+## Run `cb` after `sec` seconds of this node's time: the tween dies with the node (no callback into freed nodes
+## after a match ends) and waits while the game is paused.
+func _after(sec: float, cb: Callable) -> void:
+	create_tween().tween_callback(cb).set_delay(sec)

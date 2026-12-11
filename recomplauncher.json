@@ -1,0 +1,22 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Open Fire",
+  "repo": "return-fire/openfire",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your Return Fire CD (PC, 1996): its disc image (.iso, .cue or .bin) or a folder with the CD's files",
+      "help": "Open Fire reads the maps, sounds, music and victory films from it once, into its own data folder.",
+      "formats": [{ "type": "file", "extensions": ["iso", "cue", "bin"] }, { "type": "folder" }],
+      "check": { "iso9660": "RFIRE.BIN", "file": "RFIRE.BIN" }
+    }
+  ],
+  "start": {
+    "program": ["RFire.exe", "Open Fire.exe", "Open Fire.app", "OpenFire.x86_64"],
+    "args": ["--", "--game={input:game}"]
+  },
+  "saves": ["{data}/progress.json", "{data}/maps"],
+  "exit_codes": { "0": "ok" }
+}

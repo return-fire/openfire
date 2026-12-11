@@ -1,0 +1,99 @@
+## One player's screen: 3D view of the shared world through their own camera, the bottom console (radar and
+## gauges), messages and their motor pool. Solo and online use one; hotseat puts two side by side.
+class_name PlayerView
+extends Control
+
+var slot := 0
+var team := 0
+var camera := FollowCamera.new()
+var pool := MotorPool.new()
+var viewport := SubViewport.new()
+
+var bar := BottomBar.new()
+var death := DeathOverlay.new()
+## The radar in the bottom console (the game sets its markers).
+var minimap: Minimap
+var _name_tag: Label
+
+
+func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_name: String, bindings: Dictionary, solo: bool) -> void:
+	slot = p_slot
+	team = p_team
+	theme = UiTheme.theme()
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	clip_contents = true
+
+	# 3D view above, the original-style console below it.
+	var column := VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.add_theme_constant_override("separation", 0)
+	add_child(column)
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(svc)
+	viewport.msaa_3d = Viewport.MSAA_2X
+	viewport.audio_listener_enable_3d = false
+	viewport.scaling_3d_scale = Display.scale_3d()
+	viewport.add_to_group(Display.SCALED_GROUP)
+	svc.add_child(viewport)
+	viewport.add_child(camera)
+	camera.current = true
+
+	var stripe := ColorRect.new()
+	stripe.color = TeamPalette.ui(team)
+	stripe.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	stripe.custom_minimum_size = Vector2(0, 4)
+	stripe.visible = not solo
+	add_child(stripe)
+	# Player name tag in the team colour (top left), for hotseat and online.
+	_name_tag = UiTheme.label("", 16, TeamPalette.ui(team), 5)
+	_name_tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_name_tag.position = Vector2(12, 8)
+	_name_tag.visible = not solo
+	add_child(_name_tag)
+
+	column.add_child(bar)
+	bar.setup(world, not solo)
+	minimap = bar.radar
+
+	# The death wash is a full-rect sibling drawn after the column, so it blacks out the 3D view and the console
+	# together (this player's half in two-player); the motor pool comes after it and covers it once it is back.
+	add_child(death)
+	death.setup(team)
+	add_child(pool)
+	pool.setup(slot, team, stats, world, map_name, bindings, solo)
+
+
+func show_pool(lives: Dictionary, sel: int, message: String) -> void:
+	pool.set_map_markers(minimap.markers)
+	if not pool.visible:
+		pool.set_active(true)
+		bar.retract()
+	pool.refresh(lives, sel, message)
+
+
+func hide_pool() -> void:
+	if pool.visible:
+		pool.set_active(false)
+		bar.play_enter()
+
+
+func update_vehicle(v: Vehicle) -> void:
+	if v != null:
+		bar.update_vehicle(v)
+
+
+func _process(_dt: float) -> void:
+	minimap.queue_redraw()
+
+
+func set_player_name(n: String) -> void:
+	if _name_tag:
+		_name_tag.text = n
+
+
+func show_name_tag(on: bool) -> void:
+	if _name_tag:
+		_name_tag.visible = on
