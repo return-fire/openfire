@@ -62,8 +62,9 @@ jobs:
           failed=()
           for t in tests/*_test.gd; do
             echo "::group::$t"
-            # The slowest test runs in about 25 s; a hung one fails here instead of using up the job.
-            if timeout 180 "$GODOT" --headless --path . --fixed-fps 60 -s "$t"; then
+            # The slowest test runs in about 25 s; a hung one fails here instead of using up the job. A script error
+            # fails the test too: a test can carry on past one and still exit 0.
+            if timeout 180 "$GODOT" --headless --path . --fixed-fps 60 -s "$t" 2>&1 | tee test.log && [ "${PIPESTATUS[0]}" -eq 0 ] && ! grep -q "SCRIPT ERROR" test.log; then
               echo "passed: $t"
             else
               echo "::error file=$t::$t failed"

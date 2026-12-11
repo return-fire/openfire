@@ -9,7 +9,7 @@ const DT := 1.0 / 60.0
 
 func _initialize() -> void:
 	var stats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/vehicle-stats.json"))["vehicles"]
-	var rfm := RfmMap.load_path(GamePaths.media() + "/maps/2player/level1/rfmap101.rfm")
+	var rfm := RfmMap.blank()  # it all happens at sea off the map's edge, so any map will do (CI has none of the original's)
 	var w := MapWorld.new()
 	w.load_rfm(rfm)
 	var failures: Array[String] = []
