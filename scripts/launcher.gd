@@ -208,6 +208,7 @@ func _build() -> void:
 		p.position = sheet.position + r.position
 		p.size = r.size
 		p.pressed.connect(_on_plate.bind(l[0]))
+		p.primary = l[0] == "play"
 		add_child(p)
 		plates[l[0]] = p
 

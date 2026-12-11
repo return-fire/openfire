@@ -84,7 +84,7 @@ func setup(title: String, subtitle: String, title_color: Color, rows: Array, min
 	bar = PlateBar.new()
 	root.add_child(bar)
 	if can_continue:
-		bar.add("CONTINUE", func() -> void: continued.emit(), "Continue · the next map you haven't won")
+		bar.add("CONTINUE", func() -> void: continued.emit(), "Continue · the next map you haven't won").primary = true
 	var hof := bar.add("HALL OF FAME", func() -> void: hall_of_fame.emit(), "Hall of Fame · best times and medals")
 	hof.set_disabled_state(not hall_of_fame_offered)
 	var menu := bar.add("MENU", func() -> void: closed.emit(), "Menu · back to the title menu")
