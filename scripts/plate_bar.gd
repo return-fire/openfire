@@ -14,6 +14,7 @@ var _row := HBoxContainer.new()
 var _steel := TextureRect.new()
 var _hint := RichTextLabel.new()
 var _fixed_hint := ""
+var _corner := Label.new()
 
 
 func _init() -> void:
@@ -45,6 +46,14 @@ func _init() -> void:
 	_hint.add_theme_font_size_override("bold_font_size", 15)
 	_hint.add_theme_color_override("default_color", Kit.HINT_TEXT)
 	add_child(_hint)
+	_corner.name = "Corner"
+	_corner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_corner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_corner.add_theme_font_override("font", Kit.heading_font())
+	_corner.add_theme_font_size_override("font_size", 13)
+	_corner.add_theme_color_override("font_color", Kit.HINT_SOFT)
+	add_child(_corner)
 	resized.connect(_layout)
 
 
@@ -63,6 +72,11 @@ func add(text: String, action: Callable, description: String = "", px: int = 22)
 	plates.append(p)
 	_layout()
 	return p
+
+
+## Small text at the strip's right end, dimmer than the hint (the title's version).
+func set_corner(text: String) -> void:
+	_corner.text = text
 
 
 ## Fixed text for the strip instead of the lit plate's description ("" goes back to the descriptions).
@@ -100,6 +114,8 @@ func _layout() -> void:
 	strip.size = Vector2(size.x, HINT_H)
 	_hint.position = Vector2(0, ROW_H + 5)
 	_hint.size = Vector2(size.x, HINT_H - 5)
+	_corner.position = Vector2(size.x - 214, ROW_H)
+	_corner.size = Vector2(200, HINT_H)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

@@ -15,7 +15,7 @@
   ],
   "start": {
     "program": ["RFire.exe", "Open Fire.exe", "Open Fire.app", "OpenFire.x86_64"],
-    "args": ["--", "--game={input:game}"]
+    "args": ["--", "--game={input:game}", "--no-update-check"]
   },
   "saves": ["{data}/progress.json", "{data}/maps"],
   "exit_codes": { "0": "ok" }

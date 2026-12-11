@@ -1,0 +1,175 @@
+# Builds Open Fire for Windows, macOS and Linux and, for a v* tag, publishes the builds as a GitHub release. Godot and
+# its export templates come straight from Godot's own release, checked against their SHA-512, as in tests.yml (no
+# third-party Godot actions). Pull requests that change the export set-up build too, without publishing, and so does a
+# manual run (Actions → Release → Run workflow), which keeps the builds as the run's artifact.
+#
+# To release: set config/version in project.godot, merge, then tag that commit `v<version>` and push the tag. An
+# annotated tag's message heads the release notes (and the game's update screen), above GitHub's list of merged PRs.
+# See docs/DEVELOPMENT.md → Releases.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - export_presets.cfg
+      - recomplauncher.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.8-stable
+      # SHA-512s from the release's SHA512-SUMS.txt.
+      GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+      TEMPLATES_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version players see, and the one a tag must name.
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          if [ -z "$version" ]; then
+            echo "::error file=project.godot::project.godot has no config/version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error file=project.godot::The tag is $GITHUB_REF_NAME but project.godot says $version: tag v$version, or change config/version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
+
+      - name: Install Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fsSL -o "$zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${zip}"
+          echo "${GODOT_SHA512}  ${zip}" | sha512sum -c -
+          unzip -q "$zip" -d "$HOME/godot"
+
+      - name: Use Godot
+        run: echo "GODOT=$HOME/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+
+      # The templates file is 1.3 GB; only the three release templates are kept (and cached), about 200 MB.
+      - name: Cache the export templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: templates-${{ env.GODOT_VERSION }}-${{ env.TEMPLATES_SHA512 }}
+
+      - name: Install the export templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          tpz="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          curl -fsSL -o "$tpz" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${tpz}"
+          echo "${TEMPLATES_SHA512}  ${tpz}" | sha512sum -c -
+          dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$dir"
+          unzip -j -q "$tpz" templates/version.txt templates/windows_release_x86_64.exe templates/linux_release.x86_64 \
+            templates/macos.zip -d "$dir"
+          rm "$tpz"
+
+      - name: Cache the import
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}
+          restore-keys: import-${{ env.GODOT_VERSION }}-
+
+      - name: Import the project
+        run: timeout 300 "$GODOT" --headless --path . --import
+
+      - name: Export
+        run: |
+          mkdir -p export/windows export/macos export/linux
+          "$GODOT" --headless --path . --export-release "Windows Desktop" export/windows/RFire.exe
+          "$GODOT" --headless --path . --export-release "macOS" "export/macos/Open Fire.zip"
+          "$GODOT" --headless --path . --export-release "Linux" export/linux/OpenFire.x86_64
+          # Godot can print an export error and still exit 0: check every build is there.
+          for f in export/windows/RFire.exe "export/macos/Open Fire.zip" export/linux/OpenFire.x86_64; do
+            [ -s "$f" ] || { echo "::error::$f wasn't exported"; exit 1; }
+          done
+
+      # One file per system, named the way Recomp Launcher and the game's own update check pick them
+      # (scripts/updater.gd), with recomplauncher.json, the licence and the credits beside the program.
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="OpenFire-v${VERSION}"
+          extras=(recomplauncher.json LICENSE CREDITS.md)
+          mkdir -p dist stage/windows stage/macos stage/linux
+
+          cp export/windows/RFire.exe "${extras[@]}" stage/windows/
+          (cd stage/windows && zip -X -q -r "../../dist/${name}-Windows-x64.zip" .)
+
+          unzip -q "export/macos/Open Fire.zip" -d stage/macos
+          cp "${extras[@]}" stage/macos/
+          (cd stage/macos && zip -X -q -r -y "../../dist/${name}-macOS-universal.zip" .)
+
+          cp export/linux/OpenFire.x86_64 "${extras[@]}" stage/linux/
+          chmod 755 stage/linux/OpenFire.x86_64
+          tar -C stage/linux --owner=0 --group=0 -czf "dist/${name}-Linux-x64.tar.gz" OpenFire.x86_64 "${extras[@]}"
+
+          ls -l dist
+          unzip -l "dist/${name}-macOS-universal.zip" | grep -E 'Info.plist|MacOS/' || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenFire-v${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpenFire-v${{ needs.build.outputs.version }}
+          path: dist
+
+      # The notes: an annotated tag's message (what changed, for players), how to play, then GitHub's list of PRs.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          message=""
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')
+          if [ "${ref%% *}" = tag ]; then
+            message=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${ref#* }" --jq .message | sed '/-----BEGIN PGP SIGNATURE-----/,$d')
+          fi
+          {
+            if [ -n "$message" ]; then printf '%s\n\n' "$message"; fi
+            echo "**You need Return Fire (PC, 1996).** Open Fire ships none of the original's files: on the first start, press L and pick your CD, a copy of its files or a disc image. See the [README](https://github.com/$GITHUB_REPOSITORY#you-need-return-fire)."
+            echo
+            echo "Download the file for your system: Windows (\`Windows-x64.zip\`), macOS (\`macOS-universal.zip\`, Apple Silicon and Intel; right-click → Open the first time) or Linux (\`Linux-x64.tar.gz\`). It also installs and updates through [Recomp Launcher](https://recomplauncher.com)."
+          } > notes.md
+          prerelease=false
+          case "$VERSION" in *-*) prerelease=true ;; esac
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Open Fire $VERSION" \
+            --notes "$(cat notes.md)" --generate-notes --prerelease="$prerelease"

@@ -158,6 +158,9 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--game=<path>`                               | Read that copy of Return Fire in the launcher, then play              |
 | `--data=<folder>`                             | Keep saves, settings, editor maps and imported files there            |
 | `--no-dev-media`                              | Ignore `media/`, as an exported game would                            |
+| `--no-update-check`                           | Don't ask GitHub for a newer release                                  |
+| `--update-check`                              | Ask even when run from source (installing stays off)                  |
+| `--fake-update=<version>`                     | From source: act as if that version is out (the update screen)        |
 
 For screenshots that show only Open Fire's own work, use a generated map (`--map=random:12`) and a fresh `--data`
 folder, and move `media/icons` aside so the fleet lists show our own vehicle renders.
@@ -233,10 +236,30 @@ have that project.
 
 ## Releases
 
-Three export presets (`export_presets.cfg`) write into `export/` (gitignored), each leaving out `media/`, `tests/` and
-`tools/`, so a build carries none of the original's files: Windows (`export/windows/RFire.exe`), macOS (`export/macos/
-Open Fire.zip`, a universal app, ad-hoc signed) and Linux (`export/linux/OpenFire.x86_64`). They need Godot 4.8's export
-templates (Editor → Manage Export Templates). From a terminal:
+`.github/workflows/release.yml` builds and publishes a release. To make one:
+
+1. Set `config/version` in `project.godot` (the version players see in the launcher, on the title and in About) and
+   merge that.
+2. Tag the merged commit with the same version and push the tag. An annotated tag's message, a line or two per change
+   for players, heads the release notes and the game's update screen:
+
+   ```bash
+   git tag -a v0.2.0 -m "Faster map loading" -m "- New lift sound"
+   git push origin v0.2.0
+   ```
+
+The workflow checks the tag against `project.godot`, exports the three presets with Godot 4.8 and its export templates
+(both downloaded from Godot's own GitHub release and checked against their SHA-512), and publishes
+`OpenFire-v<version>-Windows-x64.zip`, `-macOS-universal.zip` and `-Linux-x64.tar.gz`, each with `recomplauncher.json`,
+`LICENSE` and `CREDITS.md` beside the program. A version with a `-` in it (`0.2.0-beta.1`) is published as a
+pre-release, which neither the game nor Recomp Launcher offers to players. Keep those file names: the game's update
+check and Recomp Launcher both pick a file by them. A pull request that changes the workflow, the export presets or
+`recomplauncher.json` runs the build without publishing, and so does Actions → Release → Run workflow, which keeps the
+files as the run's artifact. The `release tags` ruleset stops a `v*` tag being moved or deleted once it's pushed.
+
+The export presets (`export_presets.cfg`) write into `export/` (gitignored), each leaving out `media/`, `tests/` and
+`tools/`, so a build carries none of the original's files. To build by hand, install Godot 4.8's export templates
+(Editor → Manage Export Templates), then:
 
 ```bash
 Godot --headless --path . --export-release "Windows Desktop" export/windows/RFire.exe
@@ -244,9 +267,17 @@ Godot --headless --path . --export-release "macOS" "export/macos/Open Fire.zip"
 Godot --headless --path . --export-release "Linux" export/linux/OpenFire.x86_64
 ```
 
-For a GitHub release, zip each build with `recomplauncher.json` at the top, named like
-`OpenFire-v0.1.0-Windows-x64.zip`, `OpenFire-v0.1.0-macOS-universal.zip` and `OpenFire-v0.1.0-Linux-x64.zip`. The macOS
-app isn't signed with an Apple developer account, so players open it with right-click → Open the first time.
+The macOS app is ad-hoc signed, not signed with an Apple developer account, so players open it with right-click → Open
+the first time.
+
+### Updates
+
+When the launcher opens, an exported game asks GitHub for the latest release (`scripts/updater.gd`). If it's newer,
+the status lamp turns amber. U opens the update screen with the notes, and there U downloads the file for this system,
+checks it against the SHA-256 GitHub keeps, swaps it in beside the program and restarts. The replaced files wait in
+`.openfire-update/` beside the program until the next start. Where the folder isn't writable, or macOS runs the app
+from a temporary copy, U opens the release page instead. There's no check under Recomp Launcher (`RECOMPLAUNCHER` is
+set, and its manifest passes `--no-update-check`), from source, or when Configure → Updates turns it off.
 
 ## Where things came from
 

@@ -52,6 +52,11 @@ and unzip it.
 
 The builds also work with [Recomp Launcher](https://recomplauncher.com).
 
+**Updates:** the launcher shows your version at the bottom right. When a newer release is out, its lamp turns amber:
+press **U** to read what changed, then **U** again to download it and restart. The check asks GitHub for the latest
+release when the launcher opens and sends nothing else. Turn it off in Configure → Updates. Under Recomp Launcher the
+game doesn't check: Recomp Launcher updates it.
+
 **From source (any system):** install [Godot](https://godotengine.org/download) 4.8 or later, open this folder in it
 and press F5. Or from a terminal (macOS path shown):
 

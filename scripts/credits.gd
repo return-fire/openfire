@@ -24,7 +24,7 @@ static func bbcode() -> String:
 	var dim := UiTheme.TEXT_DIM.to_html(false)
 	var bright := Color8(240, 234, 216).to_html(false)
 	var left := PackedStringArray()
-	left.append(_heading("Open Fire"))
+	left.append(_heading("Open Fire %s" % Updater.current_version()))
 	left.append("[color=#%s]A remake of Return Fire (1995) by Silent Software, Inc.:[/color]" % bright)
 	left.append("[color=#%s]%s[/color]\n" % [dim, "\n".join(ORIGINAL_TEAM)])
 	left.append(_heading("This remake"))

@@ -6,6 +6,11 @@
 ## (system file picker, or dropped on the window) and `OriginalImport` copies what the game needs, on a thread, while a
 ## bunker-style screen (`Art/1pBScrH.rfa`'s frame) ticks off what it found. HELP shows where the files come from.
 ## Recomp Launcher passes the copy in (`recomp_path`): it is read at once and PLAY follows by itself.
+##
+## The status line ends in this copy's version. When `Updater` finds a newer release, the lamp turns amber ("0.2.0 IS
+## OUT, PRESS U"); U (or a click on the status line) opens the bunker screen with its notes, and there U downloads it,
+## swaps the files and restarts, S skips that version, Esc keeps it for later. When the update can't go in by itself
+## (a read-only folder, a run from source), U opens the release page instead.
 class_name Launcher
 extends Control
 
@@ -24,7 +29,7 @@ const LOGO := preload("res://assets/logo.svg")
 const AMBER := Kit.AMBER
 const LAMP := {"red": Color8(255, 74, 58), "amber": Color8(255, 176, 46), "green": Color8(95, 224, 90)}
 
-enum State { MISSING, HELP, READING, READY, WRONG }
+enum State { MISSING, HELP, READING, READY, WRONG, UPDATE, UPDATING }
 
 ## Recomp Launcher's copy of the game (`--game=<path>`): read straight away, then PLAY on its own.
 var recomp_path := ""
@@ -45,6 +50,12 @@ var _found := {}
 var _source := ""
 var _base := State.MISSING
 var _error := ""
+var _updater: Updater
+## The newer release `Updater` found ({} when none), why it can't install by itself ("" when it can), and the last
+## update's error.
+var _update := {}
+var _update_why := ""
+var _update_error := ""
 
 
 func _ready() -> void:
@@ -54,6 +65,15 @@ func _ready() -> void:
 	get_window().files_dropped.connect(_on_files_dropped)
 	_base = State.READY if GamePaths.has_media() else State.MISSING
 	_set_state(_base)
+	_updater = Updater.new()
+	add_child(_updater)
+	_updater.found.connect(_on_update_found)
+	_updater.progress.connect(_on_update_progress)
+	_updater.failed.connect(_on_update_failed)
+	_updater.installed.connect(_on_update_installed)
+	_updater.check()
+	# What the last update left beside the program, once that program has had time to close.
+	get_tree().create_timer(5.0).timeout.connect(Updater.clean_up)
 	if recomp_path != "":
 		var m := OriginalImport.manifest()
 		if GamePaths.media() == GamePaths.original_dir() and str(m.get("source", "")) == recomp_path:
@@ -221,13 +241,15 @@ func _build() -> void:
 	bar.size = Vector2(SIZE.x - PAD * 2, STATUS_H)
 	add_child(bar)
 	_lamp = _Lamp.new()
+	_lamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lamp.position = Vector2(14, (STATUS_H - 12) / 2.0)
 	_lamp.size = Vector2(12, 12)
 	bar.add_child(_lamp)
+	bar.gui_input.connect(_on_status_input)
 	_status = Label.new()
 	_status.name = "Status"
 	_status.position = Vector2(34, 0)
-	_status.size = Vector2(bar.size.x - 44, STATUS_H)
+	_status.size = Vector2(bar.size.x - 44 - 64, STATUS_H)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_status.clip_text = true
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -238,6 +260,18 @@ func _build() -> void:
 	_status.add_theme_font_size_override("font_size", 15)
 	_status.add_theme_color_override("font_color", Color8(216, 211, 196))
 	bar.add_child(_status)
+	var version := Label.new()
+	version.name = "Version"
+	version.text = "v" + Updater.current_version()
+	version.position = Vector2(bar.size.x - 14 - 60, 0)
+	version.size = Vector2(60, STATUS_H)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	version.add_theme_font_override("font", sf)
+	version.add_theme_font_size_override("font_size", 13)
+	version.add_theme_color_override("font_color", Color8(128, 125, 116))
+	bar.add_child(version)
 
 
 static func _bunker_frame() -> StyleBoxFlat:
@@ -260,12 +294,12 @@ static func _bunker_frame() -> StyleBoxFlat:
 
 func _set_state(s: State) -> void:
 	state = s
-	var panel := s in [State.HELP, State.READING, State.WRONG]
+	var panel := s in [State.HELP, State.READING, State.WRONG, State.UPDATE, State.UPDATING]
 	_panel.visible = panel
 	_art.get_node("Shade").visible = panel
 	_art.get_node("Logo").visible = not panel
-	_bar.visible = s == State.READING
-	var busy := s == State.READING
+	_bar.visible = s in [State.READING, State.UPDATING]
+	var busy := s in [State.READING, State.UPDATING]
 	var have := GamePaths.has_media()
 	(plates["play"] as SteelPlate).disabled = busy or not have
 	for k in ["configure", "locate", "help", "quit"]:
@@ -275,8 +309,20 @@ func _set_state(s: State) -> void:
 			_lamp_set("red", "No game files — press L to locate")
 			_focus("locate")
 		State.READY:
-			_lamp_set("green", "%s · ready" % _copy_name())
+			if not _update.is_empty():
+				_lamp_set("amber", "%s is out, press U" % _update["version"])
+			elif Updater.updated_from() != "":
+				_lamp_set("green", "Updated to %s · %s ready" % [Updater.current_version(), _copy_name()])
+			else:
+				_lamp_set("green", "%s · ready" % _copy_name())
 			_focus("play")
+		State.UPDATE:
+			_text.text = _update_text()
+			_lamp_set("amber", "%s is out" % _update["version"])
+		State.UPDATING:
+			_bar.value = 0.0
+			_text.text = _updating_text(0.0, "download")
+			_lamp_set("amber", "Downloading %s…" % _update["version"])
 		State.HELP:
 			_text.text = _help_text()
 			_focus("help")
@@ -328,6 +374,19 @@ const HOTKEYS := {KEY_P: "play", KEY_C: "configure", KEY_L: "locate", KEY_H: "he
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k := (event as InputEventKey).keycode
+		if k == KEY_U and not _update.is_empty() and state not in [State.READING, State.UPDATING]:
+			accept_event()
+			if state == State.UPDATE:
+				_start_update()
+			else:
+				_open_update()
+			return
+		if k == KEY_S and state == State.UPDATE:
+			accept_event()
+			Progress.set_setting(Updater.SKIP_SETTING, _update["version"])
+			_update = {}
+			_set_state(_base)
+			return
 		if HOTKEYS.has(k):
 			var p := plates[HOTKEYS[k]] as SteelPlate
 			if not p.disabled:
@@ -335,9 +394,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				p.grab_focus()
 				_on_plate(HOTKEYS[k])
 			return
-	if event.is_action_pressed("ui_cancel") and state in [State.HELP, State.WRONG]:
+	if event.is_action_pressed("ui_cancel") and state in [State.HELP, State.WRONG, State.UPDATE]:
 		accept_event()
 		_set_state(_base)
+	elif event.is_action_pressed("ui_cancel") and state == State.UPDATING and _updater.busy():
+		accept_event()
+		_updater.cancel()
+		_update_error = "Download stopped."
+		_set_state(State.UPDATE)
 
 
 func _on_plate(which: String) -> void:
@@ -353,6 +417,102 @@ func _on_plate(which: String) -> void:
 			_set_state(_base if state == State.HELP else State.HELP)
 		"quit":
 			quit.emit()
+
+
+# ── updates ───────────────────────────────────────────────────────────────────
+
+
+func _on_update_found(release: Dictionary) -> void:
+	_update = release
+	if state == State.READY:
+		_set_state(State.READY)
+
+
+## A click on the status line opens the update screen while the lamp says there's one.
+func _on_status_input(event: InputEvent) -> void:
+	var b := event as InputEventMouseButton
+	if b and b.pressed and b.button_index == MOUSE_BUTTON_LEFT and not _update.is_empty() and state not in [State.READING, State.UPDATING]:
+		accept_event()
+		if state == State.UPDATE:
+			_set_state(_base)
+		else:
+			_open_update()
+
+
+func _open_update() -> void:
+	_update_why = Updater.cant_install(_update)
+	_update_error = ""
+	_set_state(State.UPDATE)
+
+
+## U on the update screen: download and install, or, when it can't go in by itself, the release page.
+func _start_update() -> void:
+	if _update_why != "" or _update_error != "":
+		OS.shell_open(str(_update.get("page", Updater.PAGE)))
+		return
+	_set_state(State.UPDATING)
+	_updater.install(_update)
+
+
+func _on_update_progress(share: float, step: String) -> void:
+	if state != State.UPDATING:
+		return
+	_bar.value = share * 100.0
+	_text.text = _updating_text(share, step)
+	if step == "download":
+		_status.text = ("Downloading %s… %d%%" % [_update["version"], roundi(share * 100.0)]).to_upper()
+	else:
+		_status.text = ("Installing %s…" % _update["version"]).to_upper()
+
+
+func _on_update_failed(why: String) -> void:
+	_update_error = why
+	_set_state(State.UPDATE)
+
+
+func _on_update_installed() -> void:
+	_lamp_set("green", "Restarting…")
+	_text.text = "[font_size=24][color=#%s]OPEN FIRE %s IS IN[/color][/font_size]\nStarting it now…" % [AMBER.to_html(false), _update["version"]]
+	# One frame to show it, then the new program takes over.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_updater.restart()
+
+
+## The update screen: the new version, a few lines of its notes, and the keys.
+func _update_text() -> String:
+	var amber := AMBER.to_html(false)
+	var dim := "9a978d"
+	var t := "[font_size=24][color=#%s]OPEN FIRE %s IS OUT[/color][/font_size]\n[color=#%s]You have %s.[/color]\n" % [amber, _update["version"], dim, Updater.current_version()]
+	var notes: PackedStringArray = _update.get("notes", PackedStringArray())
+	if not notes.is_empty():
+		var lines := PackedStringArray()
+		for n in notes.slice(0, 5):
+			lines.append(_clip(n, 80).replace("[", "[lb]"))
+		t += "\n" + "\n".join(lines) + "\n"
+	var problem := _update_error if _update_error != "" else _update_why
+	if problem != "":
+		t += "\n[color=#%s]%s[/color]\n" % [LAMP["red"].to_html(false), problem.replace("[", "[lb]")]
+	var how := "update and restart" if problem == "" else "open the download page"
+	t += "\n[b]U[/b]  %s\n[b]S[/b]  skip %s  ·  [b]Esc[/b]  later" % [how, _update["version"]]
+	return t
+
+
+func _updating_text(share: float, step: String) -> String:
+	var amber := AMBER.to_html(false)
+	var what := "Downloading… %d%%" % roundi(share * 100.0)
+	match step:
+		"check":
+			what = "Checking the download…"
+		"unpack":
+			what = "Unpacking…"
+		"swap":
+			what = "Putting it in place…"
+	return "[font_size=24][color=#%s]UPDATING TO %s[/color][/font_size]\n%s\n\n[color=#9a978d]Your saves, settings and imported game files stay as they are. Esc stops the download.[/color]" % [amber, _update["version"], what]
+
+
+static func _clip(s: String, most: int) -> String:
+	return s if s.length() <= most else s.substr(0, most - 1).strip_edges() + "…"
 
 
 ## The system file picker: a folder (the CD, or a copy of it) or a file (.iso, .cue, .bin, .zip).

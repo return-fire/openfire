@@ -660,6 +660,7 @@ func _front_menu(new_game: bool) -> void:
 		_plate(bar, "Map editor", _show_editor, "Map editor · draw your own island")
 		_plate(bar, "Configure", _show_settings, "Configure · controls, screen and sound")
 		_plate(bar, "Quit", func() -> void: get_tree().quit(), "Quit · back to the desktop")
+		bar.set_corner("v" + Updater.current_version())
 		var credits := Chip.new("Credits", 14)
 		credits.toggle_mode = false
 		MenuParts.named(credits, "Credits")
@@ -1545,7 +1546,7 @@ func _detach_editor() -> void:
 
 ## Configure (the original's "Return Fire Configuration"): Controls, Screen and Sound tabs (Debug in a debug build),
 ## the chosen one in a bunker screen. The same screen opens in the launcher's CONFIGURE window (Close there).
-const SETTINGS_SECTIONS := [["controls", "Controls"], ["screen", "Screen"], ["sound", "Sound"]]
+const SETTINGS_SECTIONS := [["controls", "Controls"], ["screen", "Screen"], ["sound", "Sound"], ["updates", "Updates"]]
 var _settings_section := "controls"
 
 
@@ -1598,6 +1599,9 @@ func _show_settings(section: String = "") -> void:
 		"screen":
 			_build_display(v)
 			bar.set_hint("Screen · F11 or Alt+Enter toggles fullscreen at any time")
+		"updates":
+			_build_updates(v)
+			bar.set_hint("Updates · Open Fire %s" % Updater.current_version())
 		"debug":
 			_build_debug(v)
 			bar.set_hint("Debug · saved on this machine; a release build ignores it")
@@ -1733,6 +1737,21 @@ func _build_sound(v: VBoxContainer) -> void:
 	_setting(v, "Music", _on_off(bool(Progress.setting("music", true)), func(on: bool) -> void: Progress.set_setting("music", on), "music"))
 	v.add_child(_gap(12))
 	v.add_child(Kit.text("Takes effect from the next match.", 14, Kit.TEXT_DIM))
+
+
+## Whether the launcher looks for a newer release on start (`Updater`).
+func _build_updates(v: VBoxContainer) -> void:
+	_setting(v, "Version", MenuParts.line(Updater.current_version(), 19))
+	_setting(v, "Check for updates", _on_off(bool(Progress.setting(Updater.SETTING, true)),
+		func(on: bool) -> void: Progress.set_setting(Updater.SETTING, on), "check_updates"),
+		"When the launcher opens, ask GitHub whether a newer Open Fire is out.")
+	v.add_child(_gap(12))
+	var note := "When the launcher opens, it asks GitHub whether a newer Open Fire is out, and offers to put it in. Nothing about you or your games is sent."
+	if OS.get_environment("RECOMPLAUNCHER") != "":
+		note = "Recomp Launcher keeps this copy up to date, so the game doesn't check by itself."
+	elif not OS.has_feature("template"):
+		note = "This copy runs from source: it doesn't check (pull the new version instead)."
+	v.add_child(Kit.text(note, 14, Kit.TEXT_DIM))
 
 
 func _build_debug(v: VBoxContainer) -> void:
