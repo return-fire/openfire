@@ -426,6 +426,9 @@ func _on_update_found(release: Dictionary) -> void:
 	_update = release
 	if state == State.READY:
 		_set_state(State.READY)
+	if Updater.test_feed() != "":  # `--update-test`: U, U without the keys
+		_open_update()
+		_start_update()
 
 
 ## A click on the status line opens the update screen while the lamp says there's one.

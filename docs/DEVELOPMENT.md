@@ -161,6 +161,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--no-update-check`                           | Don't ask GitHub for a newer release                                  |
 | `--update-check`                              | Ask even when run from source (installing stays off)                  |
 | `--fake-update=<version>`                     | From source: act as if that version is out (the update screen)        |
+| `--update-test=<url>`                         | Exported: ask that feed instead of GitHub and install what it offers  |
 
 For screenshots that show only Open Fire's own work, use a generated map (`--map=random:12`) and a fresh `--data`
 folder, and move `media/icons` aside so the fleet lists show our own vehicle renders.

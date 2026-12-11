@@ -38,6 +38,9 @@ var _http: HTTPRequest
 var _thread: Thread
 var _release := {}
 var _work := ""
+## Where this copy was when the update began: once the running program has moved aside, the system reports its new
+## place (macOS, and Linux's /proc/self/exe), so the swap and the restart use this.
+var _target := {}
 var _step := ""
 
 
@@ -46,10 +49,21 @@ static func current_version() -> String:
 	return str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
 
 
+## `--update-test=<address>`: ask that address instead of GitHub (JSON shaped like GitHub's latest release), and put in
+## what it offers without asking, to try an update end to end. "" without it.
+static func test_feed() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--update-test="):
+			return a.trim_prefix("--update-test=")
+	return ""
+
+
 ## Whether to look for updates at all (see the class notes).
 static func enabled() -> bool:
 	if OS.get_environment("RECOMPLAUNCHER") != "" or DisplayServer.get_name() == "headless":
 		return false
+	if test_feed() != "":
+		return true
 	var args := OS.get_cmdline_user_args()
 	if "--no-update-check" in args:
 		return false
@@ -74,7 +88,8 @@ func check() -> void:
 	_check_http.timeout = 15.0
 	add_child(_check_http)
 	_check_http.request_completed.connect(_on_checked)
-	if _check_http.request(LATEST, PackedStringArray(HEADERS)) != OK:
+	var feed := test_feed()
+	if _check_http.request(feed if feed != "" else LATEST, PackedStringArray(HEADERS)) != OK:
 		_check_http.queue_free()
 		_check_http = null
 
@@ -87,7 +102,7 @@ func _on_checked(result: int, code: int, _headers: PackedStringArray, body: Pack
 	var r := parse_release(JSON.parse_string(body.get_string_from_utf8()))
 	if r.is_empty() or not newer(r["version"], current_version()):
 		return
-	if r["version"] == str(Progress.setting(SKIP_SETTING, "")):
+	if r["version"] == str(Progress.setting(SKIP_SETTING, "")) and test_feed() == "":
 		return
 	found.emit(r)
 
@@ -203,9 +218,10 @@ static func _plain(line: String) -> String:
 # ── installing ────────────────────────────────────────────────────────────────
 
 
-## This copy's folder and its program (the .app on macOS): {dir, program}, or {} when it can't be told.
+## This copy's folder and its program (the .app on macOS): {dir, program}, or {} when it can't be told. Ask before
+## anything moves: afterwards it names where the running program went.
 static func install_target() -> Dictionary:
-	var exe := OS.get_executable_path()
+	var exe := OS.get_executable_path().replace("\\", "/")
 	if OS.get_name() == "macOS":
 		var app := exe.get_base_dir().get_base_dir().get_base_dir()
 		return {"dir": app.get_base_dir(), "program": app} if app.ends_with(".app") else {}
@@ -221,6 +237,8 @@ static func cant_install(release: Dictionary) -> String:
 	var t := install_target()
 	if t.is_empty():
 		return "Open Fire can't tell where it's installed."
+	if str(t["program"]).contains("/%s/" % WORK):
+		return "This is the copy an update replaced. Start Open Fire from its own folder."
 	if OS.get_name() == "macOS" and str(t["program"]).contains("/AppTranslocation/"):
 		return "macOS runs this copy from a temporary place. Move Open Fire into Applications and start it from there."
 	var probe := str(t["dir"]).path_join(".openfire-write-test")
@@ -240,7 +258,8 @@ func install(release: Dictionary) -> void:
 		return
 	cancel()
 	_release = release
-	_work = str(install_target()["dir"]).path_join(WORK)
+	_target = install_target()
+	_work = str(_target["dir"]).path_join(WORK)
 	remove_tree(_work)
 	DirAccess.make_dir_recursive_absolute(_work.path_join("new"))
 	_http = HTTPRequest.new()
@@ -281,8 +300,7 @@ func _process(_dt: float) -> void:
 			return
 		_step = "swap"
 		progress.emit(1.0, "swap")
-		var target := install_target()
-		err = swap(_work, str(target["dir"]), str(target["program"]), PROGRAM.get(OS.get_name(), ""))
+		err = swap(_work, str(_target["dir"]), str(_target["program"]), PROGRAM.get(OS.get_name(), ""))
 		if err != "":
 			# The work folder stays: if a file couldn't be moved back, the only copy of it is in there.
 			_step = ""
@@ -416,7 +434,7 @@ func restart() -> void:
 		if not a.begins_with("--updated-from="):
 			args.append(a)
 	args.append("--updated-from=" + current_version())
-	var program := str(install_target()["program"])
+	var program := str((_target if not _target.is_empty() else install_target())["program"])
 	if OS.get_name() == "macOS":
 		OS.create_process("/usr/bin/open", PackedStringArray(["-n", program, "--args"]) + args)
 	else:
@@ -438,7 +456,8 @@ static func clean_up() -> void:
 	if not OS.has_feature("template"):
 		return
 	var t := install_target()
-	if not t.is_empty():
+	# Never from inside the work folder: that would delete the program that's running.
+	if not t.is_empty() and not str(t["program"]).contains("/%s/" % WORK):
 		remove_tree(str(t["dir"]).path_join(WORK))
 
 
