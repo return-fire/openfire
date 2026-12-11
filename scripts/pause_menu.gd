@@ -123,6 +123,7 @@ func _build_plates(stage: Control) -> SteelPlate:
 		plate.pressed.connect(func() -> void: sig.emit())
 		col.add_child(plate)
 		plates.append(plate)
+	plates[0].primary = true  # Resume
 	if not can_configure:
 		plates[1].set_disabled_state(true)
 	return plates[0]

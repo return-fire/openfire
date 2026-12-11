@@ -587,7 +587,7 @@ func _front_menu(new_game: bool) -> void:
 		_plate(bar, "Back", _show_title, "Back · to the title")
 		_screen.set_meta("back", _show_title)  # Esc
 	else:
-		_plate(bar, "New game", _show_new_game, "New game · training, tournament or online")
+		_plate(bar, "New game", _show_new_game, "New game · training, tournament or online").primary = true
 		_plate(bar, "Hall of fame", _show_high_scores, "Hall of fame · best times, the online board and your medals")
 		_plate(bar, "Map editor", _show_editor, "Map editor · draw your own island")
 		_plate(bar, "Configure", _show_settings, "Configure · controls, screen and sound")
@@ -689,6 +689,7 @@ func _setup_match(mode: int) -> void:
 		_settings_back = func() -> void: _setup_match(mode)
 		_show_settings("controls"), "Controls · change the keys", 1)
 	var go := _plate(bar, "Choose map", func() -> void: _choose_map(mode), "Choose map · on to the level selector", 7)
+	go.primary = true
 	if first_field:
 		first_field.text_submitted.connect(func(_t: String) -> void: go.grab_focus())
 	_focus(go)
@@ -1063,6 +1064,7 @@ func _choose_map(mode: int) -> void:
 			_host(_selected)
 		else:
 			_start(_selected, mode), "Start · play the map")
+	go.primary = true
 	var verb := "host" if host else "start"
 
 	var select := func(i: int) -> void:
@@ -1346,6 +1348,7 @@ func _show_online() -> void:
 	_addresses(radio)
 	_match_summary(parts[1], {})
 	var go := _plate(parts[2], "Host game", func() -> void: _setup_match(Game.Mode.HOST), "Host game · your side and the ceasefire, then the map")
+	go.primary = true
 	_focus(go)
 
 
@@ -1382,7 +1385,7 @@ func _show_join() -> void:
 	how.add_child(Kit.text("They choose Online → Host game, pick a map, and read you one of the addresses on their screen.", 16))
 	how.add_child(_gap(8))
 	how.add_child(Kit.text("Port %d (UDP) has to reach them: the same network, or forwarded on their router for play over the internet." % PORT, 14, Kit.TEXT_DIM))
-	_plate(parts[2], "Connect", func() -> void: _join(ip.text.strip_edges()), "Connect · to the host's address")
+	_plate(parts[2], "Connect", func() -> void: _join(ip.text.strip_edges()), "Connect · to the host's address").primary = true
 	(parts[2] as PlateBar).set_hint("Join game · type the host's address, then Enter or Connect")
 	ip.text_submitted.connect(func(t: String) -> void: _join(t.strip_edges()))
 	_focus(ip)
@@ -1884,7 +1887,9 @@ func _host(entry: Dictionary) -> void:
 	_addresses(radio)
 	_match_summary(parts[1], entry)
 	var bar: PlateBar = parts[2]
-	_plate(bar, "Start", func() -> void: pass, "Start · the match starts as soon as the other player is in").set_disabled_state(true)
+	var start := _plate(bar, "Start", func() -> void: pass, "Start · the match starts as soon as the other player is in")
+	start.primary = true
+	start.set_disabled_state(true)
 	bar.set_hint("Host game · the match starts as soon as the other player is in")
 	_focus(bar.plates[0])
 
