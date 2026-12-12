@@ -2,7 +2,8 @@
 ## channel without RL_SESSION; `hello` first; medals from before go once, marked earlier; a medal won now goes as an
 ## event; `quiet` stops the game's own pop-up; a dropped channel is found again, with `hello` first and what was won
 ## meanwhile after it; a new best time sends its level's board once the level is won, and the campaign board once
-## every single-player map is. macOS and Linux only (Windows uses a named pipe, which this can't stand in for).
+## every single-player map is; the "Now playing" line goes when it changes, and again after a reconnect. macOS and
+## Linux only (Windows uses a named pipe, which this can't stand in for).
 ##   Godot --headless --path . -s tests/recomp_achievements_test.gd
 extends "res://tests/test_base.gd"
 
@@ -38,6 +39,7 @@ func _run() -> void:
 	OS.set_environment("RL_SESSION", _sock)
 	var r := RecompAchievements.start(root)
 	_check(r != null and r.session == _sock, "with RL_SESSION it starts, on that channel")
+	r.presence_gap = 0.2
 	await _accept()
 	var lines := await _lines(2)
 	var hello: Dictionary = lines[0] if lines.size() > 0 else {}
@@ -47,6 +49,11 @@ func _run() -> void:
 	var had: Dictionary = lines[1] if lines.size() > 1 else {}
 	_check(had.get("t") == "event" and had.get("name") == "first_win" and had.get("earlier") == true,
 		"a medal from before goes as an earlier event")
+	var said := await _line_where(func(m: Dictionary) -> bool: return m.get("t") == "presence")
+	_check(said.get("text") == "In the menus", "Now playing starts as In the menus: %s" % said)
+	RecompAchievements.now_playing("Training · Level 1 · Test map")
+	said = await _line_where(func(m: Dictionary) -> bool: return m.get("t") == "presence")
+	_check(said.get("text") == "Training · Level 1 · Test map", "a new Now playing line goes: %s" % said)
 
 	_check(not Achievements.quiet, "the game's own pop-up is on until the launcher says quiet")
 	_peer.put_data('{"t":"quiet"}\n'.to_utf8_buffer())
@@ -54,8 +61,7 @@ func _run() -> void:
 	_check(Achievements.quiet, "quiet from the launcher turns the game's own pop-up off")
 
 	Achievements.unlock("blitz")
-	lines = await _lines(1)
-	var won: Dictionary = lines[0] if lines.size() > 0 else {}
+	var won := await _line_where(func(m: Dictionary) -> bool: return m.get("t") == "event")
 	_check(won.get("t") == "event" and won.get("name") == "blitz" and not won.has("earlier") and won.get("frame", -1) >= 0,
 		"a medal won now goes as an event, not earlier")
 
@@ -72,6 +78,8 @@ func _run() -> void:
 		"it connects again: hello first, then the medal that waited")
 	_check(lines.size() == 2 and not lines.any(func(m: Dictionary) -> bool: return m.get("earlier", false)),
 		"earlier medals aren't sent twice")
+	said = await _line_where(func(m: Dictionary) -> bool: return m.get("t") == "presence")
+	_check(said.get("text") == "Training · Level 1 · Test map", "the new connection hears Now playing again: %s" % said)
 
 	# Leaderboards. Level 1 has one single-player map: its first win completes the level.
 	var solo: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"].filter(

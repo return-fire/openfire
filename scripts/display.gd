@@ -27,9 +27,15 @@ static func _headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
 
+## Started from Recomp Launcher's Big Picture mode, its controller view for the couch and the Steam Deck: full screen
+## this session instead of a window, without changing the saved setting. A mode the player picks wins (`set_mode`).
+static var big_picture := OS.get_environment("RECOMPLAUNCHER_MODE") == "bigpicture"
+
+
 static func mode() -> String:
 	var m := str(Progress.setting("window_mode", "windowed"))
-	return m if m in MODES else "windowed"
+	m = m if m in MODES else "windowed"
+	return "fullscreen" if big_picture and m == "windowed" else m
 
 
 static func window_size() -> Vector2i:
@@ -67,6 +73,7 @@ static func sizes_for_screen() -> Array:
 
 
 static func set_mode(m: String, root: Window) -> void:
+	big_picture = false
 	Progress.set_setting("window_mode", m)
 	apply(root)
 

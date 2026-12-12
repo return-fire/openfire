@@ -6,6 +6,8 @@
 ## recomplauncher.com maps those names to its achievements, and the launcher keeps each unlock once. A new best time
 ## sends leaderboard times (`lboard`, milliseconds): board N is level N's single-player maps added up, sent once each
 ## is won, and CAMPAIGN_BOARD all of them. Only times beaten during a launcher session go, so they can count as Ranked.
+## `now_playing` sets the "Now playing" line on the player's recomplauncher.com profile (`presence`), sent when it
+## changes and at most every `presence_gap` seconds, and again after a reconnect.
 ##
 ## Medals the player already had when the game started go once, marked `earlier`: kept, never Ranked. Lines wait until
 ## they're sent, and a dropped channel is looked for again every RETRY_SEC. The launcher answers `hello` with `quiet`,
@@ -28,8 +30,16 @@ const CAMPAIGN_BOARD := 10
 const SDK_VERSION := 1
 const RETRY_SEC := 2.0
 
+## The reporter running now (null outside Recomp Launcher), for `now_playing`.
+static var _running: RecompAchievements
+
 ## The channel RL_SESSION names.
 var session := ""
+## Seconds between "Now playing" lines at the most (the format asks for about 5).
+var presence_gap := 5.0
+var _presence := "In the menus"
+var _presence_sent := ""
+var _presence_at := -INF
 ## `hello` for the connection now open, until it's sent.
 var _greeting := PackedByteArray()
 ## Event lines not yet sent, oldest first.
@@ -56,9 +66,17 @@ static func start(parent: Node) -> RecompAchievements:
 	return r
 
 
+## What the player is doing, in a few words ("Training · Level 3 · <map>"), for their profile's "Now playing" line.
+## Nothing happens outside Recomp Launcher.
+static func now_playing(text: String) -> void:
+	if _running:
+		_running._presence = text
+
+
 func _ready() -> void:
 	name = "RecompAchievements"
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_running = self
 	for id: String in Achievements.LIST:
 		if Achievements.is_unlocked(id):
 			_queue.append(_line({"t": "event", "name": id, "earlier": true, "frame": Engine.get_process_frames()}))
@@ -71,6 +89,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	Achievements.on_unlocked.erase(_on_unlocked)
 	Progress.on_best.erase(_on_best)
+	if _running == self:
+		_running = null
 	_close()
 
 
@@ -87,7 +107,17 @@ func _process(_delta: float) -> void:
 				_close()
 	if _pipe == null and _uds == null and Time.get_ticks_msec() / 1000.0 >= _retry_at:
 		_open()
+	_say()
 	_flush()
+
+
+## The "Now playing" line, live only: it goes while a channel is open, when it changed, once per `presence_gap`.
+func _say() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if is_open() and _presence != _presence_sent and now - _presence_at >= presence_gap:
+		_queue.append(_line({"t": "presence", "text": _presence}))
+		_presence_sent = _presence
+		_presence_at = now
 
 
 ## True while a channel is open and taking lines.
@@ -146,6 +176,7 @@ func _open() -> void:
 
 
 func _close() -> void:
+	_presence_sent = ""  # the next connection hears it again
 	if _uds:
 		_uds.disconnect_from_host()
 	_uds = null

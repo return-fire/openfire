@@ -94,7 +94,10 @@ game. The launcher answers `quiet` and shows the unlock itself, so `Achievements
 the game's own pop-up away. Without `RL_SESSION` (a start outside the launcher, or achievements off there), nothing is
 sent. A new best time sends leaderboard times (milliseconds): board N is level N's single-player maps added up, once
 each is won, and board 10 (`CAMPAIGN_BOARD`) all of them; only times beaten during a launcher session go. The boards are
-in `recomp-achievements.json` too. Windows is off for now (`RecompAchievements.WINDOWS_PIPE`): Godot's `FileAccess.open` checks a path before it
+in `recomp-achievements.json` too. `RecompAchievements.now_playing` sets the "Now playing" line on the player's profile:
+the mode and map during a match, "Building a map" in the editor, "In the menus" otherwise. Started from the launcher's
+Big Picture mode (`RECOMPLAUNCHER_MODE=bigpicture`), a windowed setting plays full screen without being changed
+(`Display.big_picture`) until the player picks a mode. Windows is off for now (`RecompAchievements.WINDOWS_PIPE`): Godot's `FileAccess.open` checks a path before it
 opens it, and on a pipe that check connects and leaves, using up the one instance the launcher keeps waiting. It works
 once the launcher keeps two waiting.
 
@@ -245,6 +248,7 @@ touches gameplay.
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
+| `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
 

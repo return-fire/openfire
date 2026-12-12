@@ -1533,12 +1533,14 @@ func _match_summary(parent: VBoxContainer, entry: Dictionary) -> void:
 func _show_editor() -> void:
 	_clear_screen()
 	_park_backdrop()
+	RecompAchievements.now_playing("Building a map")
 	if _editor == null:
 		_editor = MapEditor.new()
 		_editor.exit_requested.connect(func() -> void:
 			_detach_editor()
 			_editor.queue_free()
 			_editor = null
+			RecompAchievements.now_playing("In the menus")
 			_show_title())
 		_editor.test_drive_requested.connect(func(m: RfmMap) -> void:
 			_editor_return = true
@@ -1819,6 +1821,7 @@ func _start(entry: Dictionary, mode: int) -> bool:
 	if not _game.start(entry, mode):
 		_back_to_menu("Could not load the map %s." % entry.get("name", entry.get("id", "")))
 		return false
+	RecompAchievements.now_playing(_now_playing(entry, mode))
 	_game.exit_to_menu.connect(func() -> void: _back_to_menu(""))
 	_game.continue_requested.connect(func() -> void: _continue_after(entry, mode))
 	# Pause → CONFIGURE: the settings in a window over the paused match. Victory → HALL OF FAME.
@@ -1867,6 +1870,22 @@ func _start(entry: Dictionary, mode: int) -> bool:
 	return true
 
 
+## Recomp Launcher's "Now playing" line for a match on `entry` (`RecompAchievements.now_playing`).
+func _now_playing(entry: Dictionary, mode: int) -> String:
+	if _editor_return:
+		return "Test-driving a map"
+	var level := int(entry.get("level", 0))
+	var where := "Random map" if level == RANDOM_LEVEL else ("Custom map" if level == CUSTOM_LEVEL else "Level %d · %s" % [level, entry.get("name", "")])
+	match mode:
+		Game.Mode.SOLO:
+			return "Training · " + where
+		Game.Mode.HOTSEAT:
+			return "Tournament, two players · " + where
+		Game.Mode.VS_CPU:
+			return "Tournament vs the computer (%s) · %s" % [str(AI_LEVELS[_game.ai_difficulty]).capitalize(), where]
+	return "Online · " + where
+
+
 ## Leaves the finished match: the game freed and the per-match vehicle picks forgotten; `restore` also closes an online
 ## link and puts back your own team colours (an online guest played in the host's). A test drive goes back to the
 ## editor, whichever button closed the end screen: true then, and the caller has nothing more to show.
@@ -1879,6 +1898,7 @@ func _leave_match(restore: bool) -> bool:
 	if _game:
 		_game.queue_free()
 		_game = null
+	RecompAchievements.now_playing("In the menus")
 	_args.erase("vehicle")
 	_args.erase("vehicle2")
 	if _editor_return:
