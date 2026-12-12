@@ -1,0 +1,57 @@
+# The website (https://return-fire.github.io/openfire/): docs/index.html and its images, published as they are. This
+# replaces GitHub's built-in "pages build and deployment" (Jekyll, whose actions still target Node 20); the page is
+# plain HTML, so nothing needs building. Pull requests that touch it only check the upload; main publishes.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/index.html
+      - docs/images/**
+      - .github/workflows/pages.yml
+  pull_request:
+    paths:
+      - docs/index.html
+      - docs/images/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time, and a newer one waits rather than cancelling one already going.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Only the site: the page and its images (DEVELOPMENT.md is read on GitHub, where the page links to it).
+      - name: The site
+        run: |
+          mkdir _site
+          cp docs/index.html _site/
+          cp -R docs/images _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
