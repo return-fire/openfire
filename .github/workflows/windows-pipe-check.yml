@@ -1,0 +1,43 @@
+# RecompAchievements on Windows, against a stand-in Recomp Launcher (.github/pipe-check/pipe_check.py): a byte-mode named
+# pipe with one instance waiting, as the launcher keeps it today, and with two. Godot's FileAccess.open checks a path
+# before opening it, which on a pipe uses up a waiting instance, so only the two-instance run can pass; once the
+# launcher keeps two waiting, RecompAchievements.WINDOWS_PIPE can go on. Runs when that code or this check changes.
+name: Windows pipe check
+
+on:
+  pull_request:
+    paths:
+      - scripts/recomp_achievements.gd
+      - .github/pipe-check/**
+      - .github/workflows/windows-pipe-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  pipe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.8-stable
+      # SHA-512 of Godot_v4.8-stable_win64.exe.zip, from the release's SHA512-SUMS.txt.
+      GODOT_SHA512: 77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Godot
+        shell: bash
+        run: |
+          zip="Godot_v${GODOT_VERSION}_win64.exe.zip"
+          curl -fsSL -o "$zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${zip}"
+          echo "${GODOT_SHA512}  ${zip}" | sha512sum -c -
+          7z x -y -ogodot "$zip" > /dev/null
+          ls godot
+
+      - name: Import the project
+        shell: bash
+        run: '"godot/Godot_v${GODOT_VERSION}_win64_console.exe" --headless --path . --import > import.log 2>&1 || (tail -20 import.log; exit 1)'
+
+      - name: Pipe check
+        shell: bash
+        run: python .github/pipe-check/pipe_check.py "godot/Godot_v${GODOT_VERSION}_win64_console.exe"
