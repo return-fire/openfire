@@ -92,7 +92,9 @@ the copy pasted there, and `recomp_achievements_test` fails until it has an entr
 the end (achievement ids never change either) and paste the file into the hub again, or the medal unlocks only in the
 game. The launcher answers `quiet` and shows the unlock itself, so `Achievements.quiet` keeps
 the game's own pop-up away. Without `RL_SESSION` (a start outside the launcher, or achievements off there), nothing is
-sent. Windows is off for now (`RecompAchievements.WINDOWS_PIPE`): Godot's `FileAccess.open` checks a path before it
+sent. A new best time sends leaderboard times (milliseconds): board N is level N's single-player maps added up, once
+each is won, and board 10 (`CAMPAIGN_BOARD`) all of them; only times beaten during a launcher session go. The boards are
+in `recomp-achievements.json` too. Windows is off for now (`RecompAchievements.WINDOWS_PIPE`): Godot's `FileAccess.open` checks a path before it
 opens it, and on a pipe that check connects and leaves, using up the one instance the launcher keeps waiting. It works
 once the launcher keeps two waiting.
 
@@ -244,7 +246,7 @@ touches gameplay.
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
-| `recomp_achievements_test.gd` | recomp-achievements.json matches the medals; as the launcher: hello, old medals as earlier, new ones live, quiet, reconnects |
+| `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
 `troop`, `volume`) each describe what they check at the top of the file.

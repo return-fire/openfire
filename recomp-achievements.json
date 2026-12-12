@@ -32,5 +32,17 @@
     {"id": 25, "title": "Machine Breaker", "description": "Beat the computer on Hard.", "points": 25, "event": "cpu_hard", "icon": "controller"},
     {"id": 26, "title": "Moving Day", "description": "Win after carrying your own flag to a new hiding place.", "points": 10, "event": "moving_day", "icon": "flag"},
     {"id": 27, "title": "Minefield", "description": "Destroy 5 enemy vehicles with your mines.", "points": 10, "event": "minefield", "icon": "bomb"}
+  ],
+  "leaderboards": [
+    {"id": 1, "title": "Level 1", "description": "The best time on level 1's single-player map.", "format": "millisecs", "lower_is_better": true},
+    {"id": 2, "title": "Level 2", "description": "The best times on level 2's 12 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 3, "title": "Level 3", "description": "The best times on level 3's 10 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 4, "title": "Level 4", "description": "The best times on level 4's 10 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 5, "title": "Level 5", "description": "The best times on level 5's 12 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 6, "title": "Level 6", "description": "The best times on level 6's 9 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 7, "title": "Level 7", "description": "The best times on level 7's 14 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 8, "title": "Level 8", "description": "The best times on level 8's 15 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 9, "title": "Level 9", "description": "The best times on level 9's 17 single-player maps, added up.", "format": "millisecs", "lower_is_better": true},
+    {"id": 10, "title": "Grand Campaign", "description": "The best times on all 100 single-player maps, added up.", "format": "millisecs", "lower_is_better": true}
   ]
 }

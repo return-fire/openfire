@@ -12,6 +12,8 @@ static var _loaded := false
 static var _dirty := false
 ## `--unlock-all`, or the debug "All levels" switch. The switch is saved; a release build ignores that save.
 static var unlock_all := false
+## Called with the map id after a new best time is saved (`RecompAchievements` sends leaderboard times from it).
+static var on_best: Array[Callable] = []
 
 
 ## Script runs (the tests) keep their own save beside the player's, so a test never touches the player's progress,
@@ -94,6 +96,8 @@ static func record_win(map_id: String, seconds: float) -> bool:
 		return false
 	_data["best"][map_id] = seconds
 	_save()
+	for cb in on_best:
+		cb.call(map_id)
 	return true
 
 

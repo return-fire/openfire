@@ -139,6 +139,30 @@ static func backfill() -> void:
 			unlock(id, true)
 
 
+## The level of a shipped single-player map (1–LEVELS), or 0 for any other map.
+static func solo_level(map_id: String) -> int:
+	for m in _all_maps():
+		if m["id"] == map_id and m["playerMode"] == "1player":
+			return int(m["level"])
+	return 0
+
+
+## The sum of the best times of `level`'s single-player maps (every level's with 0), in seconds; -1 until each of
+## them is won.
+static func solo_time(level: int = 0) -> float:
+	var total := 0.0
+	var maps := 0
+	for m in _all_maps():
+		if m["playerMode"] != "1player" or (level > 0 and int(m["level"]) != level):
+			continue
+		var t := Progress.best(m["id"])
+		if t < 0.0:
+			return -1.0
+		total += t
+		maps += 1
+	return total if maps > 0 else -1.0
+
+
 ## "level_N" for each level whose single-player maps all have a best time, "campaign" when they all do.
 static func _unlock_levels(solo: Array, silent: bool) -> void:
 	if solo.is_empty():

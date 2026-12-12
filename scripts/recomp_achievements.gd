@@ -3,7 +3,9 @@
 ## Linux, a named pipe on Windows. Both sides send one JSON object per line, in the Recomp Achievements format
 ## (version 1: github.com/elripalda/RecompAchievements, docs/SPEC.md). This sends `hello` at the start of every
 ## connection, then an `event` for each medal won, named by its `Achievements.LIST` id. The achievement list on
-## recomplauncher.com maps those names to its achievements, and the launcher keeps each unlock once.
+## recomplauncher.com maps those names to its achievements, and the launcher keeps each unlock once. A new best time
+## sends leaderboard times (`lboard`, milliseconds): board N is level N's single-player maps added up, sent once each
+## is won, and CAMPAIGN_BOARD all of them. Only times beaten during a launcher session go, so they can count as Ranked.
 ##
 ## Medals the player already had when the game started go once, marked `earlier`: kept, never Ranked. Lines wait until
 ## they're sent, and a dropped channel is looked for again every RETRY_SEC. The launcher answers `hello` with `quiet`,
@@ -21,6 +23,8 @@ extends Node
 const WINDOWS_PIPE := false
 ## The game's id on recomplauncher.com (the launcher only notes a mismatch).
 const GAME := "openfire"
+## The leaderboard for every single-player map's best time added up; boards 1–9 are the levels.
+const CAMPAIGN_BOARD := 10
 const SDK_VERSION := 1
 const RETRY_SEC := 2.0
 
@@ -59,12 +63,14 @@ func _ready() -> void:
 		if Achievements.is_unlocked(id):
 			_queue.append(_line({"t": "event", "name": id, "earlier": true, "frame": Engine.get_process_frames()}))
 	Achievements.on_unlocked.append(_on_unlocked)
+	Progress.on_best.append(_on_best)
 	_open()
 	_flush()
 
 
 func _exit_tree() -> void:
 	Achievements.on_unlocked.erase(_on_unlocked)
+	Progress.on_best.erase(_on_best)
 	_close()
 
 
@@ -96,6 +102,17 @@ func pending() -> int:
 
 func _on_unlocked(id: String) -> void:
 	_queue.append(_line({"t": "event", "name": id, "frame": Engine.get_process_frames()}))
+	_flush()
+
+
+func _on_best(map_id: String) -> void:
+	var level := Achievements.solo_level(map_id)
+	if level == 0:
+		return
+	for board: int in [level, CAMPAIGN_BOARD]:
+		var seconds := Achievements.solo_time(level if board == level else 0)
+		if seconds >= 0.0:
+			_queue.append(_line({"t": "lboard", "id": board, "value": roundi(seconds * 1000.0), "frame": Engine.get_process_frames()}))
 	_flush()
 
 
