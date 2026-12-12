@@ -10,13 +10,85 @@
       "label": "Your Return Fire CD (PC, 1996): its disc image (.iso, .cue or .bin) or a folder with the CD's files",
       "help": "Open Fire reads the maps, sounds, music and victory films from it once, into its own data folder.",
       "formats": [{ "type": "file", "extensions": ["iso", "cue", "bin"] }, { "type": "folder" }],
-      "check": { "iso9660": "RFIRE.BIN", "file": "RFIRE.BIN" }
+      "check": { "iso9660": "RFIRE.BIN", "file": "RFIRE.BIN" },
+      "dumps": [{ "name": "Europe", "size": 343540176, "crc32": "9175ab4d" }]
     }
   ],
   "start": {
     "program": ["RFire.exe", "Open Fire.exe", "Open Fire.app", "OpenFire.x86_64"],
     "args": ["--log-file", "{data}/logs/godot.log", "--", "--game={input:game}", "--no-update-check"]
   },
+  "config": [{ "format": "json", "file": [{ "path": "{data}/progress.json" }] }],
+  "settings": [
+    {
+      "id": "window_mode",
+      "label": "Display Mode",
+      "group": "Screen",
+      "choices": [
+        { "label": "Windowed", "set": { "settings/window_mode": "\"windowed\"" } },
+        { "label": "Fullscreen (borderless)", "set": { "settings/window_mode": "\"fullscreen\"" } },
+        { "label": "Fullscreen (exclusive)", "set": { "settings/window_mode": "\"exclusive\"" } }
+      ],
+      "defaults": { "settings/window_mode": "\"windowed\"" }
+    },
+    {
+      "id": "render_scale",
+      "label": "3D Resolution",
+      "help": "The 3D picture as a share of the window. The menus stay sharp.",
+      "group": "Screen",
+      "choices": [
+        { "label": "100%", "set": { "settings/render_scale": "1.0" } },
+        { "label": "85%", "set": { "settings/render_scale": "0.85" } },
+        { "label": "75%", "set": { "settings/render_scale": "0.75" } },
+        { "label": "67%", "set": { "settings/render_scale": "0.67" } },
+        { "label": "50%", "set": { "settings/render_scale": "0.5" } }
+      ],
+      "defaults": { "settings/render_scale": "1.0" }
+    },
+    {
+      "id": "shadows",
+      "label": "Shadows",
+      "help": "How soft the sun's shadows are. High is the look the game was made with; Low is lightest on the graphics card.",
+      "group": "Screen",
+      "choices": [
+        { "label": "High", "set": { "settings/shadows": "\"high\"" } },
+        { "label": "Medium", "set": { "settings/shadows": "\"medium\"" } },
+        { "label": "Low", "set": { "settings/shadows": "\"low\"" } }
+      ],
+      "defaults": { "settings/shadows": "\"high\"" }
+    },
+    {
+      "id": "vsync",
+      "label": "Vertical Sync",
+      "help": "Matches the frame rate to the screen, so the picture doesn't tear.",
+      "group": "Screen",
+      "choices": [
+        { "label": "On", "set": { "settings/vsync": "true" } },
+        { "label": "Off", "set": { "settings/vsync": "false" } }
+      ],
+      "defaults": { "settings/vsync": "true" }
+    },
+    {
+      "id": "sound",
+      "label": "Sound Effects",
+      "group": "Sound",
+      "choices": [
+        { "label": "On", "set": { "settings/sound": "true" } },
+        { "label": "Off", "set": { "settings/sound": "false" } }
+      ],
+      "defaults": { "settings/sound": "true" }
+    },
+    {
+      "id": "music",
+      "label": "Music",
+      "group": "Sound",
+      "choices": [
+        { "label": "On", "set": { "settings/music": "true" } },
+        { "label": "Off", "set": { "settings/music": "false" } }
+      ],
+      "defaults": { "settings/music": "true" }
+    }
+  ],
   "saves": ["{data}/progress.json", "{data}/maps"],
   "folders": { "logs": [{ "path": "{data}/logs" }] },
   "exit_codes": { "0": "ok" }

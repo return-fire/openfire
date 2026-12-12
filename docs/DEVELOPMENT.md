@@ -69,6 +69,12 @@ straight away and starts the game when it's done (at once when that copy is alre
 Godot's log goes there too, as `logs/godot.log` (`--log-file`, before the `--`), where the launcher's crash reports
 pick it up. Only Godot's shader cache still goes to the user folder: Godot has no switch to move it.
 
+The launcher's game page shows the Screen and Sound settings (display mode, 3D resolution, shadows, vertical sync,
+sound effects, music): it edits them in `progress.json` (`settings/<key>`) before the game starts, keeping the rest of
+the file. Keep those rows in step when a setting's key or values change. The disc's `dumps` entry is Redump's one PC
+disc, Return Fire (Europe) (En,Fr,De,Es,It) as a raw 2352-byte `.bin`: that dump gets the launcher's verified badge;
+any other copy still plays without it.
+
 ## Menus
 
 Every menu uses the original's look: a strip of steel plates along the bottom with red italic lettering (the
