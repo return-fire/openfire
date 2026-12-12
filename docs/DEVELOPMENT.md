@@ -258,6 +258,14 @@ check and Recomp Launcher both pick a file by them. A pull request that changes 
 `recomplauncher.json` runs the build without publishing, and so does Actions → Release → Run workflow, which keeps the
 files as the run's artifact. The `release tags` ruleset stops a `v*` tag being moved or deleted once it's pushed.
 
+Once the release is out, `.github/workflows/virustotal.yml` uploads the three downloads and the program inside each to
+VirusTotal (`tools/virustotal.py`) and adds a table of the results, with links to the reports, to the end of the release
+notes, after GitHub's list of changes. Recomp Launcher's reviewers check these. It takes about 10 minutes, because the
+free API allows 4 requests a minute, and it needs the `VIRUSTOTAL_API_KEY` repository secret. Without the secret it
+warns and skips the scan. To scan a release again, or one published before the workflow existed, use Actions →
+VirusTotal → Run workflow with its tag. A re-run replaces the table. Large unsigned Godot programs sometimes get a
+flag or two from machine-learning or heuristic engines. Those are worth reporting to the vendor as false positives.
+
 The export presets (`export_presets.cfg`) write into `export/` (gitignored), each leaving out `media/`, `tests/` and
 `tools/`, so a build carries none of the original's files. To build by hand, install Godot 4.8's export templates
 (Editor → Manage Export Templates), then:

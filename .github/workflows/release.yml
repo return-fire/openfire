@@ -173,3 +173,13 @@ jobs:
           case "$VERSION" in *-*) prerelease=true ;; esac
           gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Open Fire $VERSION" \
             --notes "$(cat notes.md)" --generate-notes --prerelease="$prerelease"
+
+  # VirusTotal reports for the published files, added to the end of the release notes.
+  virustotal:
+    needs: [build, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      tag: v${{ needs.build.outputs.version }}
+    secrets: inherit
