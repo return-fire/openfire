@@ -1,0 +1,62 @@
+# Uploads a release's three downloads, and the program inside each, to VirusTotal and adds a table of the results, with
+# links to the reports, to the end of the release notes (a re-run replaces it). Recomp Launcher's reviewers check these.
+# release.yml runs it after publishing a release; Actions → VirusTotal → Run workflow runs it for an existing tag.
+# It needs the VIRUSTOTAL_API_KEY secret (without it, it warns and stops) and takes about 10 minutes, as the free API
+# allows 4 requests a minute. See docs/DEVELOPMENT.md → Releases.
+name: VirusTotal
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the release
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir scan/release
+          mkdir -p scan/windows scan/macos scan/linux
+          unzip -q scan/release/*-Windows-x64.zip -d scan/windows
+          unzip -q scan/release/*-macOS-universal.zip -d scan/macos
+          tar -xzf scan/release/*-Linux-x64.tar.gz -C scan/linux
+
+      - name: Scan
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          if [ -z "$VIRUSTOTAL_API_KEY" ]; then
+            echo "::warning::The VIRUSTOTAL_API_KEY secret isn't set: $TAG wasn't scanned"
+            exit 0
+          fi
+          python3 tools/virustotal.py --markdown scan/virustotal.md scan/release/* scan/windows/RFire.exe \
+            "scan/macos/Open Fire.app/Contents/MacOS/Open Fire" scan/linux/OpenFire.x86_64
+          cat scan/virustotal.md >> "$GITHUB_STEP_SUMMARY"
+
+      # The table goes last, after GitHub's list of changes, so the game's update screen (which reads the notes up to
+      # the first heading) doesn't show it.
+      - name: Add the results to the release notes
+        run: |
+          [ -s scan/virustotal.md ] || exit 0
+          notes=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          notes=$(printf '%s\n' "$notes" | sed '/^## VirusTotal\r\?$/,$d')
+          printf '%s\n\n%s' "$notes" "$(cat scan/virustotal.md)" > scan/notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file scan/notes.md
