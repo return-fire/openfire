@@ -14,7 +14,7 @@
 ##   --poolmap         open the motor pool's map
 ##   --fps             print frame rate and render/script timings over seconds 3–8, then quit
 ##   --unlock-all      open every level in the map picker (debug builds also have an All levels switch there)
-##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|editor|credits  open that menu screen
+##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits  open that menu screen
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
 ##   --editor-map=<file.rfm>  with --screen=editor: open that map
 ##   --zoom=<f>        camera distance multiplier (e.g. 0.3 for a close look)
@@ -26,12 +26,18 @@
 ##   --prepare         Recomp Launcher's setup step, run headless: read --game=<path> into the data folder, print
 ##                     progress lines, quit (`Prepare`)
 ##   --data=<folder>   keep saves, settings, editor maps and the imported files there instead of the user folder
+##   --code=<code>     with --mode=join: join by the host's field radio code (instead of --ip)
+##   --no-radio        with --mode=host: no field radio code, the address lobby as before (LAN without the internet)
+##   --rendezvous=<url>  another field radio server (a local `wrangler dev`: ws://127.0.0.1:8787)
 ##   --no-dev-media    ignore res://media (developer files), as an exported game would
 extends Node
 
 const PORT := 24680
 ## Seconds to wait for the other computer's version (`OnlineMatch.hello`); a game from before the check sends none.
 const AUTH_SEC := 5.0
+## The field radio: the godot-rendezvous service that gives a host a join code (`Rendezvous`; `--rendezvous=<url>` for
+## another, like a local `wrangler dev`).
+const RENDEZVOUS_SERVER := "wss://godot-rendezvous.productionas.workers.dev"
 ## Title backdrop: generated map TITLE_SEED (`MapGenerator`: our own map, not a shipped level), the squad parked at
 ## TITLE_FOCUS (game x, z) and the camera circling it. Picked by eye for open sand with turrets, water and palms in
 ## view; the focus only fits its own seed's map, so change the two together.
@@ -81,6 +87,16 @@ var _pending_map: Dictionary = {}
 var _peer_name := ""
 ## Peers turned away in the version check, so the failed-check signal that follows says nothing more.
 var _auth_refused := {}
+## The field radio while hosting or joining by code; null otherwise.
+var _radio: Rendezvous
+## Games on your network: announced while hosting, listened for on the Join screen.
+var _beacon: LanBeacon
+## The host lobby's box for the code (or, without the field radio, the addresses).
+var _host_box: VBoxContainer
+## Join by code: the ticked steps under the lamp.
+var _steps: VBoxContainer
+## Join: the games heard on the network.
+var _lan_list: VBoxContainer
 ## The map editor, kept while a test drive runs so it comes back as it was.
 var _editor: MapEditor
 var _editor_return := false
@@ -166,6 +182,8 @@ func _ready() -> void:
 			_editor.load_file(_args["editor-map"])
 	elif _args.get("screen", "") == "online":
 		_show_online()
+	elif _args.get("screen", "") == "join":
+		_show_join()
 	elif _args.get("screen", "") == "settings":
 		_show_settings()
 	elif _args.get("screen", "") == "display":
@@ -179,7 +197,11 @@ func _ready() -> void:
 		var entry := _map_by_id(_args.get("map", ""))
 		match _mode:
 			Game.Mode.CLIENT:
-				_join(_args.get("ip", "127.0.0.1"))
+				if _args.has("code"):
+					_show_join()
+					_join_code(_args["code"])
+				else:
+					_join(_args.get("ip", "127.0.0.1"))
 			Game.Mode.HOST:
 				_host(entry)
 			_:
@@ -1437,9 +1459,9 @@ func _show_online() -> void:
 	var parts := _online_frame(0, "Setup", _show_new_game)
 	var radio: VBoxContainer = parts[0]
 	radio.add_child(Kit.heading("Host a game", 24))
-	radio.add_child(Kit.text("You pick your side, the ceasefire and the map; the other player joins with one of this computer's addresses.", 17))
+	radio.add_child(Kit.text("You pick your side, the ceasefire and the map. The field radio then gives you a short code for the other player to type in.", 17))
 	radio.add_child(_gap(10))
-	_addresses(radio)
+	radio.add_child(Kit.text("On the same network they'll find your game in their list, and without the internet you can give them this computer's address instead.", 15, Kit.TEXT_DIM))
 	_match_summary(parts[1], {})
 	var go := _plate(parts[2], "Host game", func() -> void: _setup_match(Game.Mode.HOST), "Host game · your side and the ceasefire, then the map")
 	go.primary = true
@@ -1448,24 +1470,34 @@ func _show_online() -> void:
 
 func _show_join() -> void:
 	_mode = Game.Mode.CLIENT
-	var parts := _online_frame(1, "How", _show_new_game)
+	var parts := _online_frame(1, "How it links", _show_new_game)
 	var radio: VBoxContainer = parts[0]
 	radio.add_child(Kit.heading("Join a game", 24))
-	radio.add_child(_gap(4))
-	radio.add_child(MenuParts.caption("Host address", 16))
-	var ip := MenuParts.field(_args.get("ip", "127.0.0.1"), "192.168.1.20", 22)
-	ip.custom_minimum_size = Vector2(420, 44)
+	radio.add_child(_gap(2))
+	radio.add_child(MenuParts.caption("The host's code", 16))
+	var code := MenuParts.field(_args.get("code", ""), "K7Q-XPM", 34)
+	code.custom_minimum_size = Vector2(260, 60)
+	code.max_length = 9
+	code.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	code.text_changed.connect(func(t: String) -> void:
+		var tidy := t.to_upper()
+		if tidy != t:
+			var at := code.caret_column
+			code.text = tidy
+			code.caret_column = at)
+	radio.add_child(code)
+	radio.add_child(MenuParts.caption("Or an address on your network", 14))
+	var ip := MenuParts.field(_args.get("ip", ""), "192.168.1.20", 18)
+	ip.custom_minimum_size = Vector2(260, 38)
 	ip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	radio.add_child(ip)
 	radio.add_child(_gap(6))
-	radio.add_child(MenuParts.caption("Your name", 16))
-	var name_edit := MenuParts.field(Progress.player_name(0), "Your name")
-	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(420, 42)
-	name_edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(0, t, false))
-	radio.add_child(name_edit)
-	radio.add_child(_gap(14))
+	radio.add_child(MenuParts.caption("Games on your network", 16))
+	_lan_list = VBoxContainer.new()
+	_lan_list.add_theme_constant_override("separation", 2)
+	radio.add_child(_lan_list)
+	_show_lan_games([])
+	radio.add_child(_gap(6))
 	var lamp_row := HBoxContainer.new()
 	lamp_row.add_theme_constant_override("separation", 10)
 	_status_lamp = MenuParts.Lamp.new()
@@ -1474,15 +1506,63 @@ func _show_join() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lamp_row.add_child(_status)
 	radio.add_child(lamp_row)
+	_steps = VBoxContainer.new()
+	radio.add_child(_steps)
 	var how: VBoxContainer = parts[1]
-	how.add_child(Kit.heading("Ask the host", 24))
-	how.add_child(Kit.text("They choose Online → Host game, pick a map, and read you one of the addresses on their screen.", 16))
+	how.add_child(Kit.heading("How it links", 24))
+	how.add_child(Kit.text("The field radio finds the host by its code, then links your two computers directly. When a router won't let that through, the match goes via the relay instead: a little more delay, and it always works.", 16))
 	how.add_child(_gap(8))
-	how.add_child(Kit.text("Port %d (UDP) has to reach them: the same network, or forwarded on their router for play over the internet." % PORT, 14, Kit.TEXT_DIM))
-	_plate(parts[2], "Connect", func() -> void: _join(ip.text.strip_edges()), "Connect · to the host's address").primary = true
-	(parts[2] as PlateBar).set_hint("Join game · type the host's address, then Enter or Connect")
-	ip.text_submitted.connect(func(t: String) -> void: _join(t.strip_edges()))
-	_focus(ip)
+	how.add_child(Kit.text("No port forwarding needed. An address links the two computers on your own network, without the field radio.", 14, Kit.TEXT_DIM))
+	how.add_child(_gap(14))
+	how.add_child(MenuParts.caption("Your name", 16))
+	var name_edit := MenuParts.field(Progress.player_name(0), "Your name")
+	name_edit.max_length = 16
+	name_edit.custom_minimum_size = Vector2(300, 42)
+	name_edit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	name_edit.text_changed.connect(func(t: String) -> void: Progress.set_player_name(0, t, false))
+	how.add_child(name_edit)
+	var connect := func() -> void:
+		if code.text.strip_edges() != "":
+			_join_code(code.text)
+		elif ip.text.strip_edges() != "":
+			_join(ip.text.strip_edges())
+		else:
+			_set_status("Type the host's code, or an address on your network.", Kit.AMBER)
+	_plate(parts[2], "Connect", connect, "Connect · to the host's code or address").primary = true
+	(parts[2] as PlateBar).set_hint("Join game · type the code, or ↑ ↓ pick a game on your network · Enter connects")
+	code.text_submitted.connect(func(_t: String) -> void: connect.call())
+	ip.text_submitted.connect(func(_t: String) -> void: connect.call())
+	_beacon = LanBeacon.new()
+	add_child(_beacon)
+	_beacon.listen()
+	_beacon.games_changed.connect(_show_lan_games)
+	_focus(code)
+
+
+## The games heard on the network, one row each (host · map, and its code or address); picking one joins it.
+func _show_lan_games(games: Array) -> void:
+	if not is_instance_valid(_lan_list):
+		return
+	for c in _lan_list.get_children():
+		c.queue_free()
+	if games.is_empty():
+		_lan_list.add_child(Kit.text("None heard yet.", 15, Kit.TEXT_DIM))
+		return
+	for g: Dictionary in games:
+		var code := str(g["code"])
+		var right := _format_code(code) if code != "" else str(g["address"])
+		var row := MenuParts.ListRow.new("%s · %s" % [g["name"], g["map"]], "·", Kit.TEXT_DIM, right)
+		row.pressed.connect(func() -> void:
+			if code != "":
+				_join_code(code)
+			else:
+				_join(str(g["address"])))
+		_lan_list.add_child(row)
+
+
+## "K7QXPM" as players read it: "K7Q · XPM".
+static func _format_code(code: String) -> String:
+	return "%s · %s" % [code.left(3), code.substr(3)] if code.length() == 6 else code
 
 
 ## The Online screen's frame: Host game / Join game tabs, the "field radio" bunker on the left, a narrower one on the
@@ -1987,6 +2067,7 @@ func _continue_after(entry: Dictionary, mode: int) -> void:
 
 
 func _close_peer() -> void:
+	_stop_radio()
 	if multiplayer.multiplayer_peer and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -1995,17 +2076,12 @@ func _close_peer() -> void:
 # ── online ────────────────────────────────────────────────────────────────────
 
 
-## Host: open the port and wait in the lobby (the "field radio" screen: this computer's addresses, the lamp amber until
-## the other player is in; the match then starts by itself).
+## Host: the lobby (the "field radio" screen, the lamp amber until the other player is in; the match then starts by
+## itself). The field radio gives a code for the other player; without it (no internet, or no WebRTC library in this
+## copy) the port opens and the lobby shows this computer's addresses instead. Either way the game is announced on the
+## network.
 func _host(entry: Dictionary) -> void:
 	_close_peer()
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(PORT, 1)
-	if err != OK:
-		_show_title()
-		_set_status("Could not open port %d (error %d)." % [PORT, err])
-		return
-	multiplayer.multiplayer_peer = peer
 	_pending_map = entry
 	var parts := _online_frame(0, "Setup", _show_online)
 	var radio: VBoxContainer = parts[0]
@@ -2015,19 +2091,157 @@ func _host(entry: Dictionary) -> void:
 	_status_lamp = MenuParts.Lamp.new()
 	_status_lamp.color = Kit.AMBER
 	wait.add_child(_status_lamp)
-	_status = Kit.text("Waiting for a player…", 20, Kit.TEXT)
+	_status = Kit.text("Reaching the field radio…", 20, Kit.TEXT)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wait.add_child(_status)
 	radio.add_child(wait)
 	radio.add_child(_gap(10))
-	_addresses(radio)
+	_host_box = VBoxContainer.new()
+	radio.add_child(_host_box)
 	_match_summary(parts[1], entry)
 	var bar: PlateBar = parts[2]
+	var copy := _plate(bar, "Copy code", func() -> void:
+		if _radio and _radio.code != "":
+			DisplayServer.clipboard_set(_format_code(_radio.code))
+			_set_status("Code copied. Waiting for a player…", Kit.AMBER), "Copy code · to paste in a chat")
+	copy.set_disabled_state(true)
 	var start := _plate(bar, "Start", func() -> void: pass, "Start · the match starts as soon as the other player is in")
 	start.primary = true
 	start.set_disabled_state(true)
 	bar.set_hint("Host game · the match starts as soon as the other player is in")
 	_focus(bar.plates[0])
+	if _args.has("no-radio") or not Rendezvous.available():
+		_host_by_address(entry, "" if _args.has("no-radio") else "This copy has no WebRTC library, so no code: give the other player one of these addresses.")
+		return
+	_radio = _new_radio()
+	_radio.code_ready.connect(func(code: String) -> void:
+		print("Hosting with field radio code %s" % code)
+		for c in _host_box.get_children():
+			c.queue_free()
+		_host_box.add_child(MenuParts.caption("Give the other player this code", 16))
+		var big := Kit.heading(_format_code(code), 64)
+		big.add_theme_font_override("font", Kit.plate_font(8))
+		_host_box.add_child(big)
+		_host_box.add_child(Kit.text("Six letters and digits · good for typing, a chat message or Discord", 15, Kit.TEXT_DIM))
+		_host_box.add_child(_gap(18))
+		_host_box.add_child(Kit.text("Same network? They'll find you under GAMES ON YOUR NETWORK.", 14, Kit.TEXT_DIM))
+		copy.set_disabled_state(false)
+		bar.set_hint("Host game · C copies the code · the match starts as soon as the other player is in")
+		_set_status("Waiting for a player…", Kit.AMBER)
+		_announce(entry, code))
+	_radio.failed.connect(func(why: String, _detail: Dictionary) -> void:
+		if why in ["unreachable", "closed", "timeout", "no-webrtc"]:
+			_host_by_address(entry, "The field radio can't be reached, so no code: give the other player one of these addresses.")
+		else:
+			_set_status(_radio_problem(why, _detail), LAMP_RED))
+	_radio.host(2)
+
+
+## The lobby without the field radio: the port opens for an address, as before codes.
+func _host_by_address(entry: Dictionary, note: String) -> void:
+	if _radio:
+		_radio.queue_free()
+		_radio = null
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(PORT, 1)
+	if err != OK:
+		_set_status("Could not open port %d (error %d)." % [PORT, err], LAMP_RED)
+		return
+	multiplayer.multiplayer_peer = peer
+	if is_instance_valid(_host_box):
+		for c in _host_box.get_children():
+			c.queue_free()
+		if note != "":
+			_host_box.add_child(Kit.text(note, 15, Kit.AMBER_SOFT))
+			_host_box.add_child(_gap(8))
+		_addresses(_host_box)
+	_set_status("Waiting for a player…", Kit.AMBER)
+	_announce(entry, "")
+
+
+## Tells the network about the hosted game (`LanBeacon`).
+func _announce(entry: Dictionary, code: String) -> void:
+	if _beacon:
+		_beacon.queue_free()
+	_beacon = LanBeacon.new()
+	add_child(_beacon)
+	_beacon.start_announcing({"name": Progress.player_name(0), "map": str(entry.get("name", "")), "code": code, "port": PORT})
+
+
+## Join by the host's code: the field radio finds the host, then links the two computers (directly, or via the relay).
+## Each step is ticked off under the lamp; a problem says why.
+func _join_code(typed: String) -> void:
+	if _radio:
+		_radio.queue_free()
+		_radio = null
+	if multiplayer.multiplayer_peer and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if is_instance_valid(_steps):
+		for c in _steps.get_children():
+			c.queue_free()
+	if not Rendezvous.available():
+		_set_status(_radio_problem("no-webrtc", {}), LAMP_RED)
+		return
+	_radio = _new_radio()
+	_radio.step.connect(_on_join_step)
+	_radio.failed.connect(func(why: String, detail: Dictionary) -> void: _set_status(_radio_problem(why, detail), LAMP_RED))
+	_radio.join(typed)
+	_set_status("Reaching the field radio…", Kit.AMBER)
+
+
+func _on_join_step(step: String, _id: int) -> void:
+	match step:
+		"found":
+			_tick("Field radio reached")
+			_tick("Host found: %s" % _format_code(_radio.code))
+			_set_status("Linking…", Kit.AMBER)
+		"linked":
+			_tick("Linked")
+
+
+func _tick(text: String) -> void:
+	if is_instance_valid(_steps):
+		var l := Kit.text("✓  " + text, 17, Kit.TEXT)
+		_steps.add_child(l)
+
+
+## What went wrong with the field radio, for the player.
+func _radio_problem(why: String, detail: Dictionary) -> String:
+	match why:
+		"no-room":
+			return "No game with that code. Check it with the host."
+		"version":
+			return "The host runs Open Fire %s and you have %s. You both need the same version." % [detail.get("host_version", "?"), Updater.current_version()]
+		"full":
+			return "That game already has its players."
+		"closed":
+			return "The host closed the game."
+		"timeout":
+			return "Couldn't link to the host. Try again, or ask for their address on your network."
+		"no-webrtc":
+			return "This copy can't join by code (its WebRTC library is missing). Use the host's address instead."
+	return "The field radio can't be reached. Check your connection, or use the host's address on your network."
+
+
+func _new_radio() -> Rendezvous:
+	var r := Rendezvous.new()
+	r.server = _args.get("rendezvous", RENDEZVOUS_SERVER)
+	r.game = "openfire"
+	r.version = Updater.current_version()
+	add_child(r)
+	return r
+
+
+## The field radio and the network announcements go (the match, once started, keeps its link).
+func _stop_radio() -> void:
+	if _radio:
+		_radio.close()
+		_radio.queue_free()
+		_radio = null
+	if _beacon:
+		_beacon.queue_free()
+		_beacon = null
 
 
 func _join(address: String) -> void:
@@ -2091,6 +2305,7 @@ func _on_peer_connected(id: int) -> void:
 	if not multiplayer.is_server() or _pending_map.is_empty():
 		return
 	rpc_id(id, "net_begin", OnlineMatch.payload(_pending_map, _map_bytes(_pending_map)), Progress.player_name(0), TeamPalette.saved())
+	_stop_radio()
 	_start(_pending_map, Game.Mode.HOST)
 	_pending_map = {}
 
@@ -2114,6 +2329,7 @@ func net_begin(info: Dictionary, host_name: String = "", colors: Array = []) -> 
 		return
 	if int(info.get("level", 0)) == CUSTOM_LEVEL and info.has("map"):
 		OnlineMatch.keep(info["map"], str(entry["name"]), host_name, MapEditor.user_dir())
+	_stop_radio()
 	if not _start(entry, Game.Mode.CLIENT):
 		return
 	rpc_id(1, "net_client_ready", Progress.player_name(0))

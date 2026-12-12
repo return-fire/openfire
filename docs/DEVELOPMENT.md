@@ -168,7 +168,15 @@ its own flag to a better hiding place when one is in reach. It sees more than a 
 enemy vehicle's health, and which of its own flag houses holds its flag.
 
 `addons/rendezvous` is a copy of the client from [godot-rendezvous](https://github.com/PetterRuud/godot-rendezvous)
-(commit f38dcb8, MIT): copy the folder again to update it. Online, one player hosts (UDP port 24680) and the other joins by IP. The host runs the match; the joining player sends
+(commit 21eac4d, MIT): copy the folder again to update it.
+
+Online, a host gets a code from the field radio (`Rendezvous`, `RENDEZVOUS_SERVER`, the godot-rendezvous Worker on
+Cloudflare) and the other player joins with it; the two link over WebRTC, directly or through Cloudflare's TURN
+relay. Without the field radio (no internet, `--no-radio`, or a copy without the WebRTC library) the host opens UDP
+port 24680 and the other joins by address over ENet, as before codes. A host also announces its game on the network
+(`LanBeacon`, UDP broadcast on port 24681: name, map, and its code or port), and the Join screen lists what it hears.
+Once the match starts the room closes and the announcing stops; the link stays. The host runs the match; the joining
+player sends
 input and draws the host's snapshots. Before that (`OnlineMatch`), both computers send their version in Godot's
 authentication step and go on only with exactly the same one: RPCs are numbered by name across the whole node, so
 any change to them between versions would call the wrong one. The host then sends the map itself in `net_begin`, its
@@ -202,6 +210,9 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--play`                                      | Recomp Launcher: the launcher presses PLAY once the files are in      |
 | `--prepare --game=<path>`                     | Recomp Launcher's setup step, headless: import that copy, then quit   |
 | `--data=<folder>`                             | Keep saves, settings, editor maps and imported files there            |
+| `--code=<code>`                               | With `--mode=join`: join by the host's field radio code               |
+| `--no-radio`                                  | With `--mode=host`: no code, the address lobby (LAN without internet) |
+| `--rendezvous=<url>`                          | Another field radio server (a local `wrangler dev`)                   |
 | `--no-dev-media`                              | Ignore `media/`, as an exported game would                            |
 | `--no-update-check`                           | Don't ask GitHub for a newer release                                  |
 | `--update-check`                              | Ask even when run from source (installing stays off)                  |
@@ -258,6 +269,7 @@ touches gameplay.
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
+| `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (random by seed); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |

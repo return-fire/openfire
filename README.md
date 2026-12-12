@@ -98,11 +98,17 @@ player 1 has controller 1 and player 2 controller 2.
 
 ## Online
 
-1. **Host:** New game → Online → Host game → pick a map, one of your own from the editor too. The lobby lists your
-   LAN addresses.
-2. Make sure UDP port 24680 reaches the host: same LAN, or forward the port on the router for internet play. Allow
-   the game through the firewall when asked.
-3. **Join:** New game → Online → Join game → enter one of the host's addresses → Connect.
+1. **Host:** New game → Online → Host game → pick a map, one of your own from the editor too. The field radio gives
+   you a six-letter code (C copies it).
+2. **Join:** New game → Online → Join game → type the host's code → Connect. On the same network the host's game is
+   also in the list under GAMES ON YOUR NETWORK.
+
+No port forwarding: the field radio introduces the two computers, which then link directly, or through a relay when
+a router won't allow that. The field radio is our own small service on Cloudflare
+([godot-rendezvous](https://github.com/PetterRuud/godot-rendezvous)); it sees the two computers' IP addresses to
+link them, and keeps nothing after the game starts. Without the internet, the host's lobby shows this computer's
+addresses instead: the other player types one under "Or an address on your network" (UDP port 24680, same network).
+Allow the game through the firewall when asked.
 
 Both players need the same version of Open Fire. The host's map comes with the match, so the other player doesn't
 need it, and a map from the editor is kept in their ADD-ONS as "<name> (from <host>)".
