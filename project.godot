@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Open Fire"
 config/description="A capture-the-flag war game. You take turns sending out a jeep, a tank, a helicopter and an amphibious ASV from your underground bunker. You use them to find the enemy flag hidden in one of their flag houses, then bring it home in the jeep before they get yours. Chunky, toy-like 3D models, smooth coastlines, swaying palms and lasting craters."
-config/version="0.1.0"
+config/version="0.1.1"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 boot_splash/bg_color=Color(0.07, 0.08, 0.07, 1)
