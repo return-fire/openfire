@@ -5,6 +5,8 @@ A low-poly capture-the-flag war game for one or two players.<br>
 A fan remake of <b>Return Fire</b> (Silent Software, 1996), made with Godot.
 </p>
 
+<p align="center"><a href="https://recomplauncher.com/game/openfire"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+
 ![The title menu: a squad of brown vehicles parked on a generated island](docs/images/title.jpg)
 
 Each side has an underground bunker, a motor pool of jeeps, tanks, helicopters and amphibious ASVs, and a flag hidden
@@ -50,7 +52,7 @@ and unzip it.
   time, right-click it and choose Open.
 - **Linux:** run `OpenFire.x86_64` (mark it executable if your unzip tool didn't).
 
-The builds also work with [Recomp Launcher](https://recomplauncher.com).
+Or install it through [Recomp Launcher](https://recomplauncher.com/game/openfire), which keeps it up to date.
 
 **Updates:** the launcher shows your version at the bottom right. When a newer release is out, its lamp turns amber:
 press **U** to read what changed, then **U** again to download it and restart. The check asks GitHub for the latest
