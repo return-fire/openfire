@@ -63,9 +63,17 @@ Without the original's `ART.CAR`, the fleet lists fall back to our own vehicle r
 ### Recomp Launcher
 
 `recomplauncher.json` describes the game to [Recomp Launcher](https://recomplauncher.com/sdk): one input, the player's
-Return Fire disc image or folder (checked for `RFIRE.BIN`), passed as `-- --game=<path>`. The launcher reads that copy
-straight away and starts the game when it's done (at once when that copy is already in). Recomp Launcher's data folder
-(`RECOMPLAUNCHER_DATA`) takes the place of the user folder for saves, settings, editor maps and the imported files.
+Return Fire disc image or folder (checked for `RFIRE.BIN`). Its setup step (`prepare`) runs the game headless with
+`-- --prepare --game=<path>` (`scripts/prepare.gd`): `OriginalImport` reads the copy into `original/` in the data folder,
+printing `progress <share> <step>` lines, or `wrong-input game <reason>` for a copy that isn't Return Fire. It runs
+again after every new release, and without the copy when the player has none to hand (`keeps_copy`): with the files in,
+in this `OriginalImport.FORMAT`, it prints `progress 1 Already built`. Bump `FORMAT` when the import reads something new,
+and the next release reads the CD again (asking for it when the player has deleted theirs). Play passes `-- --play`: the
+launcher shows for a moment and presses PLAY by itself, so the disc image can go once the setup step has run.
+`project.godot` flushes stdout on every print (`run/flush_stdout_on_print`): a release build would otherwise hold the
+setup step's lines back until it quits. Recomp
+Launcher's data folder (`RECOMPLAUNCHER_DATA`) takes the place of the user folder for saves, settings, editor maps and
+the imported files.
 Godot's log goes there too, as `logs/godot.log` (`--log-file`, before the `--`), where the launcher's crash reports
 pick it up. Only Godot's shader cache still goes to the user folder: Godot has no switch to move it.
 
@@ -176,6 +184,8 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
 | `--screen=launcher`                           | Show the launcher                                                     |
 | `--game=<path>`                               | Read that copy of Return Fire in the launcher, then play              |
+| `--play`                                      | Recomp Launcher: the launcher presses PLAY once the files are in      |
+| `--prepare --game=<path>`                     | Recomp Launcher's setup step, headless: import that copy, then quit   |
 | `--data=<folder>`                             | Keep saves, settings, editor maps and imported files there            |
 | `--no-dev-media`                              | Ignore `media/`, as an exported game would                            |
 | `--no-update-check`                           | Don't ask GitHub for a newer release                                  |
@@ -232,7 +242,8 @@ touches gameplay.
 | `disc_reader_test.gd`     | a made-up disc reads alike as a folder, .iso, raw .bin via .cue, zip, and zip holding an image             |
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
-| `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy goes straight in   |
+| `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
+| `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | recomp-achievements.json matches the medals; as the launcher: hello, old medals as earlier, new ones live, quiet, reconnects |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,

@@ -5,7 +5,8 @@
 ## PLAY waits until the player's Return Fire files are in. LOCATE takes the CD, a copy of it, a disc image or a zip
 ## (system file picker, or dropped on the window) and `OriginalImport` copies what the game needs, on a thread, while a
 ## bunker-style screen (`Art/1pBScrH.rfa`'s frame) ticks off what it found. HELP shows where the files come from.
-## Recomp Launcher passes the copy in (`recomp_path`): it is read at once and PLAY follows by itself.
+## A copy passed in (`recomp_path`, `--game`) is read at once and PLAY follows by itself. Recomp Launcher reads the copy
+## in its own setup step (`Prepare`) and passes `--play` (`recomp_play`): with the files in, PLAY follows at once.
 ##
 ## The status line ends in this copy's version. When `Updater` finds a newer release, the lamp turns amber ("0.2.0 IS
 ## OUT, PRESS U"); U (or a click on the status line) opens the bunker screen with its notes, and there U downloads it,
@@ -31,8 +32,10 @@ const LAMP := {"red": Color8(255, 74, 58), "amber": Color8(255, 176, 46), "green
 
 enum State { MISSING, HELP, READING, READY, WRONG, UPDATE, UPDATING }
 
-## Recomp Launcher's copy of the game (`--game=<path>`): read straight away, then PLAY on its own.
+## A copy of the game passed in (`--game=<path>`): read straight away, then PLAY on its own.
 var recomp_path := ""
+## Started by Recomp Launcher after its setup step read the copy (`--play`): PLAY on its own once the files are in.
+var recomp_play := false
 var state := State.MISSING
 ## The plates by name: play, configure, locate, help, quit.
 var plates := {}
@@ -80,6 +83,8 @@ func _ready() -> void:
 			play.emit.call_deferred()
 		else:
 			locate(recomp_path)
+	elif recomp_play and _base == State.READY:
+		play.emit.call_deferred()
 	elif _base == State.MISSING and OS.has_feature("template"):
 		# An exported game copied into the original's own folder (or next to it) finds the files by itself.
 		var here := OS.get_executable_path().get_base_dir()

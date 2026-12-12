@@ -21,7 +21,10 @@
 ##   --autoplay        player 1 drives at the enemy flag building (smoke test)
 ##   --shot=<png>      save a screenshot after --shot-delay seconds (default 4) and quit
 ##   --screen=launcher show the launcher (it opens by itself on every windowed start without a direct-start switch)
-##   --game=<path>     Recomp Launcher: read this Return Fire copy in the launcher, then play
+##   --game=<path>     read this Return Fire copy in the launcher, then play
+##   --play            Recomp Launcher, after its setup step: the launcher presses PLAY by itself once the files are in
+##   --prepare         Recomp Launcher's setup step, run headless: read --game=<path> into the data folder, print
+##                     progress lines, quit (`Prepare`)
 ##   --data=<folder>   keep saves, settings, editor maps and the imported files there instead of the user folder
 ##   --no-dev-media    ignore res://media (developer files), as an exported game would
 extends Node
@@ -95,6 +98,10 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var parts := a.trim_prefix("--").split("=", true, 1)
 		_args[parts[0]] = parts[1] if parts.size() > 1 else "true"
+	if _args.has("prepare"):
+		_ui.free()  # never shown: no window, no game
+		get_tree().quit(Prepare.run(_args.get("game", "")))
+		return
 	var f := FileAccess.open("res://data/maps.json", FileAccess.READ)
 	if f == null:
 		push_error("Missing res://data/maps.json — it is part of the repository; restore it from git.")
@@ -190,10 +197,10 @@ func _map_by_id(id: String, strict: bool = false) -> Dictionary:
 
 
 ## The launcher opens on every start with a window, unless the command line goes somewhere directly (a screen, a match,
-## the gallery). Recomp Launcher's `--game` and `--screen=launcher` always open it; so does a direct start without
-## the game files, which couldn't run.
+## the gallery). `--game`, Recomp Launcher's `--play` and `--screen=launcher` always open it; so does a direct start
+## without the game files, which couldn't run.
 func _wants_launcher(mode_arg: String) -> bool:
-	if _args.has("game") or _args.get("screen", "") == "launcher":
+	if _args.has("game") or _args.has("play") or _args.get("screen", "") == "launcher":
 		return true
 	var direct := mode_arg != "" or _args.has("gallery") or _args.has("screen")
 	if direct:
@@ -208,6 +215,7 @@ func _show_launcher() -> void:
 	_launcher_window(true)
 	_launcher = Launcher.new()
 	_launcher.recomp_path = _args.get("game", "")
+	_launcher.recomp_play = _args.has("play")
 	_launcher.play.connect(_on_launcher_play)
 	_launcher.configure.connect(_open_configure)
 	_launcher.quit.connect(func() -> void: get_tree().quit())

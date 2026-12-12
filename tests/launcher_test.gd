@@ -1,6 +1,7 @@
 ## The launcher (`Launcher`): without the game's files PLAY is greyed out and LOCATE lit; a folder without them gives
 ## "Not Return Fire"; H opens and closes HELP; a copy of the disc (`disc_fixture.gd`) is read on a thread and PLAY lights
-## up; P then starts; and Recomp Launcher's copy, already imported, goes straight to PLAY. Runs on a scratch data folder.
+## up; P then starts; and Recomp Launcher's copy, already imported, or --play after its setup step goes straight to
+## PLAY. Runs on a scratch data folder.
 ##   Godot --headless --path . -s tests/launcher_test.gd
 extends "res://tests/test_base.gd"
 
@@ -93,6 +94,17 @@ func _run() -> void:
 	await _frames(3)
 	_check(auto[0], "Recomp Launcher's copy, already in, goes straight to PLAY")
 	r.queue_free()
+	await _frames(2)
+
+	# Recomp Launcher after its setup step read the copy (--play): straight to PLAY, no copy needed.
+	var p := Launcher.new()
+	p.recomp_play = true
+	var went := [false]
+	p.play.connect(func() -> void: went[0] = true)
+	root.add_child(p)
+	await _frames(3)
+	_check(went[0], "--play with the files in goes straight to PLAY")
+	p.queue_free()
 	await _frames(2)
 
 	GamePaths.data_override = ""
