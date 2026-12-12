@@ -75,6 +75,19 @@ the file. Keep those rows in step when a setting's key or values change. The dis
 disc, Return Fire (Europe) (En,Fr,De,Es,It) as a raw 2352-byte `.bin`: that dump gets the launcher's verified badge;
 any other copy still plays without it.
 
+Medals reach Recomp Achievements (`scripts/recomp_achievements.gd`). The launcher starts the game with `RL_SESSION`
+naming a Unix socket (macOS, Linux) or a named pipe (Windows), and the game sends JSON lines in the Recomp Achievements
+format: `hello`, each medal it already had once as an `earlier` event (kept, never Ranked), then each medal won as an
+`event` named by its `Achievements.LIST` id. The achievement list on recomplauncher.com (the developer hub's
+Achievements page) maps those names to its achievements, so an id must never change. `recomp-achievements.json` is
+the copy pasted there, and `recomp_achievements_test` fails until it has an entry for every medal: add the new one at
+the end (achievement ids never change either) and paste the file into the hub again, or the medal unlocks only in the
+game. The launcher answers `quiet` and shows the unlock itself, so `Achievements.quiet` keeps
+the game's own pop-up away. Without `RL_SESSION` (a start outside the launcher, or achievements off there), nothing is
+sent. Windows is off for now (`RecompAchievements.WINDOWS_PIPE`): Godot's `FileAccess.open` checks a path before it
+opens it, and on a pipe that check connects and leaves, using up the one instance the launcher keeps waiting. It works
+once the launcher keeps two waiting.
+
 ## Menus
 
 Every menu uses the original's look: a strip of steel plates along the bottom with red italic lettering (the
@@ -220,6 +233,7 @@ touches gameplay.
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy goes straight in   |
+| `recomp_achievements_test.gd` | recomp-achievements.json matches the medals; as the launcher: hello, old medals as earlier, new ones live, quiet, reconnects |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
 `troop`, `volume`) each describe what they check at the top of the file.

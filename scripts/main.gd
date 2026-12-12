@@ -101,6 +101,7 @@ func _ready() -> void:
 		return
 	_maps = JSON.parse_string(f.get_as_text())["maps"]
 	Achievements.backfill()
+	RecompAchievements.start(self)
 	_maps.sort_custom(func(a, b): return [a["playerMode"], int(a["level"]), a["name"]] < [b["playerMode"], int(b["level"]), b["name"]])
 	_ui.layer = 10
 	add_child(_ui)

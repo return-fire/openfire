@@ -38,8 +38,10 @@ const BLITZ_SECONDS := 180.0
 ## The medal toast's card, in 1280×720 units.
 const TOAST_SIZE := Vector2(390, 104)
 
-## Called with the id after an achievement unlocks (hook for Steam, analytics…).
+## Called with the id after an achievement unlocks (hook for Steam, analytics…; `RecompAchievements` uses it).
 static var on_unlocked: Array[Callable] = []
+## Recomp Launcher shows unlocks itself (`RecompAchievements`): no pop-up of our own.
+static var quiet := false
 static var _maps: Array = []
 ## Ids unlocked since `begin_match`, in order (the end screen's new medals).
 static var _match_unlocks: Array[String] = []
@@ -163,7 +165,7 @@ static func _all_maps() -> Array:
 ## Slide-in card at the top right, on its own layer above menus and the match; stacks if several unlock at once.
 static func _toast(id: String) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	if tree == null or DisplayServer.get_name() == "headless":
+	if tree == null or DisplayServer.get_name() == "headless" or quiet:
 		return
 	var layer := CanvasLayer.new()
 	layer.layer = 40
