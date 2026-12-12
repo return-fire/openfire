@@ -1,7 +1,8 @@
-# Uploads a release's three downloads, and the program inside each, to VirusTotal and adds a table of the results, with
-# links to the reports, to the end of the release notes (a re-run replaces it). Recomp Launcher's reviewers check these.
+# Uploads a release's three downloads, the program inside each and the WebRTC libraries to VirusTotal and adds a table
+# of the results, with links to the reports, to the end of the release notes (a re-run replaces it). Recomp Launcher's
+# reviewers check these.
 # release.yml runs it after publishing a release; Actions → VirusTotal → Run workflow runs it for an existing tag.
-# It needs the VIRUSTOTAL_API_KEY secret (without it, it warns and stops) and takes about 10 minutes, as the free API
+# It needs the VIRUSTOTAL_API_KEY secret (without it, it warns and stops) and takes about 13 minutes, as the free API
 # allows 4 requests a minute. See docs/DEVELOPMENT.md → Releases.
 name: VirusTotal
 
@@ -48,7 +49,9 @@ jobs:
             exit 0
           fi
           python3 tools/virustotal.py --markdown scan/virustotal.md scan/release/* scan/windows/RFire.exe \
-            "scan/macos/Open Fire.app/Contents/MacOS/Open Fire" scan/linux/OpenFire.x86_64
+            "scan/macos/Open Fire.app/Contents/MacOS/Open Fire" scan/linux/OpenFire.x86_64 \
+            scan/windows/libwebrtc_native.windows.template_release.x86_64.dll \
+            scan/linux/libwebrtc_native.linux.template_release.x86_64.so
           cat scan/virustotal.md >> "$GITHUB_STEP_SUMMARY"
 
       # The table goes last, after GitHub's list of changes, so the game's update screen (which reads the notes up to

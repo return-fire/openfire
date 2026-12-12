@@ -95,8 +95,16 @@ jobs:
           key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}
           restore-keys: import-${{ env.GODOT_VERSION }}-
 
+      # Online play by code: Godot's webrtc-native extension, checked against its SHA-256 (not kept in git).
+      - name: WebRTC extension
+        run: tools/fetch-webrtc.sh
+
+      # Godot 4.8's editor crashes on exit the first time an import finds a new GDExtension (webrtc-native). The
+      # import is done by then, and the next one exits cleanly, so the first may fail and the second may not.
       - name: Import the project
-        run: timeout 300 "$GODOT" --headless --path . --import
+        run: |
+          timeout 300 "$GODOT" --headless --path . --import > import.log 2>&1 || true
+          timeout 300 "$GODOT" --headless --path . --import > import.log 2>&1 || (tail -20 import.log; exit 1)
 
       - name: Export
         run: |
@@ -110,25 +118,39 @@ jobs:
           done
 
       # One file per system, named the way Recomp Launcher and the game's own update check pick them
-      # (scripts/updater.gd), with recomplauncher.json, the licence and the credits beside the program.
+      # (scripts/updater.gd), with recomplauncher.json, the licence, the credits and licenses/ (the WebRTC
+      # extension's and the rendezvous addon's licence texts) beside the program. The WebRTC library goes beside the
+      # program on Windows and Linux (inside the app on macOS): without it there's no online play by code.
       - name: Package
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           name="OpenFire-v${VERSION}"
-          extras=(recomplauncher.json LICENSE CREDITS.md)
+          mkdir -p licenses
+          cp addons/webrtc_native/LICENSE.* licenses/
+          cp addons/rendezvous/LICENSE licenses/LICENSE.godot-rendezvous
+          extras=(recomplauncher.json LICENSE CREDITS.md licenses)
           mkdir -p dist stage/windows stage/macos stage/linux
 
-          cp export/windows/RFire.exe "${extras[@]}" stage/windows/
+          win_lib=export/windows/libwebrtc_native.windows.template_release.x86_64.dll
+          linux_lib=export/linux/libwebrtc_native.linux.template_release.x86_64.so
+          for f in "$win_lib" "$linux_lib"; do
+            [ -s "$f" ] || { echo "::error::$f wasn't exported"; exit 1; }
+          done
+
+          cp -R export/windows/RFire.exe "$win_lib" "${extras[@]}" stage/windows/
           (cd stage/windows && zip -X -q -r "../../dist/${name}-Windows-x64.zip" .)
 
           unzip -q "export/macos/Open Fire.zip" -d stage/macos
-          cp "${extras[@]}" stage/macos/
+          ls -d "stage/macos/Open Fire.app/Contents/Frameworks/"libwebrtc_native.macos.* > /dev/null \
+            || { echo "::error::the macOS app has no WebRTC library"; exit 1; }
+          cp -R "${extras[@]}" stage/macos/
           (cd stage/macos && zip -X -q -r -y "../../dist/${name}-macOS-universal.zip" .)
 
-          cp export/linux/OpenFire.x86_64 "${extras[@]}" stage/linux/
+          cp -R export/linux/OpenFire.x86_64 "$linux_lib" "${extras[@]}" stage/linux/
           chmod 755 stage/linux/OpenFire.x86_64
-          tar -C stage/linux --owner=0 --group=0 -czf "dist/${name}-Linux-x64.tar.gz" OpenFire.x86_64 "${extras[@]}"
+          tar -C stage/linux --owner=0 --group=0 -czf "dist/${name}-Linux-x64.tar.gz" \
+            OpenFire.x86_64 "$(basename "$linux_lib")" "${extras[@]}"
 
           ls -l dist
           unzip -l "dist/${name}-macOS-universal.zip" | grep -E 'Info.plist|MacOS/' || true

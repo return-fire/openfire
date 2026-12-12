@@ -4,8 +4,8 @@
 
 The VirusTotal workflow (.github/workflows/virustotal.yml) runs it on each release's downloads and the program inside
 each, then adds the table to the release notes. A file VirusTotal already knows (same SHA-256) isn't uploaded again;
-its last scan is reported. Calls are spaced 16 s apart to stay within the free API's 4 requests a minute, so six files
-take about 10 minutes. The key goes to curl on stdin, never on its command line.
+its last scan is reported. Calls are spaced 16 s apart to stay within the free API's 4 requests a minute, so eight files
+take about 13 minutes. The key goes to curl on stdin, never on its command line.
 """
 import argparse
 import hashlib

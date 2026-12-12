@@ -11,6 +11,11 @@ Open the repository folder in Godot 4.8 or later and press F5, or from a termina
 /Applications/Godot.app/Contents/MacOS/Godot --path .
 ```
 
+Online play by code needs Godot's webrtc-native extension: run `tools/fetch-webrtc.sh` once. It puts version 1.2.2 in
+`addons/webrtc_native/` (gitignored), checked against its SHA-256. The first import that finds it crashes Godot 4.8's
+editor on exit, after the import is done; the next start is fine. Without it the game runs, but the field radio can't
+make a code.
+
 The game needs the original's files to run a match (see the README). The launcher imports them once from your copy
 into `original/` in the data folder, and headless runs and the tests read the same imported copy. A developer can
 instead keep a `media/` folder in the checkout (gitignored), with the same layout as the imported copy: `maps/`,
@@ -162,7 +167,8 @@ with its ASV on the ways in to its base and steers round the mines it sees; in a
 its own flag to a better hiding place when one is in reach. It sees more than a player: every mine on the map, the
 enemy vehicle's health, and which of its own flag houses holds its flag.
 
-Online, one player hosts (UDP port 24680) and the other joins by IP. The host runs the match; the joining player sends
+`addons/rendezvous` is a copy of the client from [godot-rendezvous](https://github.com/PetterRuud/godot-rendezvous)
+(commit f38dcb8, MIT): copy the folder again to update it. Online, one player hosts (UDP port 24680) and the other joins by IP. The host runs the match; the joining player sends
 input and draws the host's snapshots. Before that (`OnlineMatch`), both computers send their version in Godot's
 authentication step and go on only with exactly the same one: RPCs are numbered by name across the whole node, so
 any change to them between versions would call the wrong one. The host then sends the map itself in `net_begin`, its
@@ -252,6 +258,7 @@ touches gameplay.
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
+| `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (random by seed); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |

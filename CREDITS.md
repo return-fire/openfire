@@ -11,6 +11,23 @@ original team first.
 [Godot Engine](https://godotengine.org), under the MIT licence (<https://godotengine.org/license>). The in-game
 Credits screen shows its licence text.
 
+## Online
+
+Online play by code goes through [godot-rendezvous](https://github.com/PetterRuud/godot-rendezvous) (`addons/rendezvous`,
+MIT, copyright 2026 PetterRuud) and Godot's [webrtc-native](https://github.com/godotengine/webrtc-native) extension
+1.2.2 (MIT, copyright 2018 Godot Engine), which ships as a library beside the program and contains:
+
+| Component                                                          | Licence                              |
+| ------------------------------------------------------------------ | ------------------------------------ |
+| [libdatachannel](https://github.com/paullouisageneau/libdatachannel) | Mozilla Public License 2.0           |
+| [libjuice](https://github.com/paullouisageneau/libjuice)           | Mozilla Public License 2.0           |
+| [usrsctp](https://github.com/sctplab/usrsctp)                      | BSD 3-Clause                         |
+| [libsrtp](https://github.com/cisco/libsrtp)                        | BSD 3-Clause (Cisco Systems)         |
+| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)                    | Apache 2.0 (or GPL 2.0 or later)     |
+| [plog](https://github.com/SergiusTheBest/plog)                     | MIT                                  |
+
+Their licence texts are in the `licenses/` folder of every download. Their source, unchanged, is at the links above.
+
 ## Fonts
 
 Both under the SIL Open Font License, version 1.1; the licence texts sit next to the fonts.

@@ -54,8 +54,16 @@ jobs:
           key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}
           restore-keys: import-${{ env.GODOT_VERSION }}-
 
+      # Online play by code: Godot's webrtc-native extension, checked against its SHA-256 (not kept in git).
+      - name: WebRTC extension
+        run: tools/fetch-webrtc.sh
+
+      # Godot 4.8's editor crashes on exit the first time an import finds a new GDExtension (webrtc-native). The
+      # import is done by then, and the next one exits cleanly, so the first may fail and the second may not.
       - name: Import the project
-        run: timeout 300 "$GODOT" --headless --path . --import
+        run: |
+          timeout 300 "$GODOT" --headless --path . --import > import.log 2>&1 || true
+          timeout 300 "$GODOT" --headless --path . --import > import.log 2>&1 || (tail -20 import.log; exit 1)
 
       - name: Run the tests
         run: |

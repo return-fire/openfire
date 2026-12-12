@@ -60,7 +60,7 @@ release when the launcher opens and sends nothing else. Turn it off in Configure
 game doesn't check: Recomp Launcher updates it.
 
 **From source (any system):** install [Godot](https://godotengine.org/download) 4.8 or later, open this folder in it
-and press F5. Or from a terminal (macOS path shown):
+and press F5 (for online play by code, run `tools/fetch-webrtc.sh` once first). Or from a terminal (macOS path shown):
 
 ```bash
 /Applications/Godot.app/Contents/MacOS/Godot --path .
