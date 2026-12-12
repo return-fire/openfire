@@ -24,12 +24,12 @@ jobs:
       # SHA-512 of Godot_v4.8-stable_linux.x86_64.zip, from the release's SHA512-SUMS.txt.
       GODOT_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Godot itself, downloaded once per version (checked against its SHA-512 when downloaded).
       - name: Cache Godot
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/godot
           key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
@@ -48,7 +48,7 @@ jobs:
       # The imported assets from the last run with the same assets and import settings; the import below still runs
       # (it brings anything changed up to date), it just has less to do.
       - name: Cache the import
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot
           key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}

@@ -33,7 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The version players see, and the one a tag must name.
       - name: Read the version
@@ -52,7 +52,7 @@ jobs:
 
       - name: Cache Godot
         id: godot-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/godot
           key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
@@ -71,7 +71,7 @@ jobs:
       # The templates file is 1.3 GB; only the three release templates are kept (and cached), about 200 MB.
       - name: Cache the export templates
         id: templates-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/share/godot/export_templates
           key: templates-${{ env.GODOT_VERSION }}-${{ env.TEMPLATES_SHA512 }}
@@ -89,7 +89,7 @@ jobs:
           rm "$tpz"
 
       - name: Cache the import
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot
           key: import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot', '**/*.import', 'assets/**') }}
@@ -155,7 +155,7 @@ jobs:
           ls -l dist
           unzip -l "dist/${name}-macOS-universal.zip" | grep -E 'Info.plist|MacOS/' || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: OpenFire-v${{ steps.version.outputs.version }}
           path: dist/
@@ -168,7 +168,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: OpenFire-v${{ needs.build.outputs.version }}
           path: dist

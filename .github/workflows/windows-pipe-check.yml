@@ -23,7 +23,7 @@ jobs:
       # SHA-512 of Godot_v4.8-stable_win64.exe.zip, from the release's SHA512-SUMS.txt.
       GODOT_SHA512: 77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Godot
         shell: bash
