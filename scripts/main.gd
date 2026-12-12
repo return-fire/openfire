@@ -30,6 +30,8 @@
 extends Node
 
 const PORT := 24680
+## Seconds to wait for the other computer's version (`OnlineMatch.hello`); a game from before the check sends none.
+const AUTH_SEC := 5.0
 ## Title backdrop: generated map TITLE_SEED (`MapGenerator`: our own map, not a shipped level), the squad parked at
 ## TITLE_FOCUS (game x, z) and the camera circling it. Picked by eye for open sand with turrets, water and palms in
 ## view; the focus only fits its own seed's map, so change the two together.
@@ -77,6 +79,8 @@ var _previews := {}
 var _pending_map: Dictionary = {}
 ## Online: the other player's name, from the host's start message.
 var _peer_name := ""
+## Peers turned away in the version check, so the failed-check signal that follows says nothing more.
+var _auth_refused := {}
 ## The map editor, kept while a test drive runs so it comes back as it was.
 var _editor: MapEditor
 var _editor_return := false
@@ -115,6 +119,12 @@ func _ready() -> void:
 	_ui_host = _ui
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	# Both computers check each other's version before anything else (`OnlineMatch`).
+	var sm := multiplayer as SceneMultiplayer
+	sm.auth_callback = _on_auth
+	sm.auth_timeout = AUTH_SEC
+	sm.peer_authenticating.connect(func(id: int) -> void: sm.send_auth(id, OnlineMatch.hello()))
+	sm.peer_authentication_failed.connect(_on_auth_failed)
 	multiplayer.connected_to_server.connect(func() -> void: _set_status("Connected. Waiting for the host to start…", Kit.GREEN_OK))
 	multiplayer.connection_failed.connect(func() -> void: _set_status("Could not connect.", LAMP_RED); _close_peer())
 	multiplayer.server_disconnected.connect(func() -> void: _back_to_menu("The host left the game."))
@@ -182,6 +192,10 @@ func _ready() -> void:
 
 ## The map-list entry for `id`; an unknown id gives the first map, or {} when `strict`.
 func _map_by_id(id: String, strict: bool = false) -> Dictionary:
+	if id.begins_with(CUSTOM_PREFIX):
+		for e in _custom_entries("2player") + _custom_entries("1player"):
+			if e["id"] == id:
+				return e
 	if id.begins_with(RANDOM_PREFIX):
 		var rest := id.trim_prefix(RANDOM_PREFIX)
 		if rest.begins_with(RANDOM_SOLO):
@@ -952,8 +966,8 @@ func _choose_map(mode: int) -> void:
 	var player_mode := "1player" if mode == Game.Mode.SOLO else "2player"
 	var host := mode == Game.Mode.HOST
 	var levels := _levels_of(player_mode)
-	# Online guests only have the shipped maps, so a host can't pick a saved one.
-	var custom: Array = [] if host else _custom_entries(player_mode)
+	# A host can pick a saved map too: it goes to the guest with the match (`OnlineMatch`).
+	var custom: Array = _custom_entries(player_mode)
 	if _level == CUSTOM_LEVEL and custom.is_empty():
 		_level = levels[0]
 	if _level not in [RANDOM_LEVEL, CUSTOM_LEVEL] and (not levels.has(_level) or not Progress.level_unlocked(_maps, player_mode, _level)):
@@ -2029,10 +2043,54 @@ func _join(address: String) -> void:
 	_set_status("Connecting to %s…" % address, Kit.AMBER)
 
 
+## Godot's authentication step: the other computer's `OnlineMatch.hello`. The same version goes on to the match;
+## another is turned away with why, on both computers (each makes the same check).
+func _on_auth(id: int, data: PackedByteArray) -> void:
+	var why := OnlineMatch.check(data)
+	if why == "":
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+		return
+	_auth_refused[id] = true
+	_refuse_peer.call_deferred(id, why)
+
+
+func _refuse_peer(id: int, why: String) -> void:
+	if multiplayer.is_server():
+		multiplayer.multiplayer_peer.disconnect_peer(id)
+		_set_status(why, LAMP_RED)  # the host goes on waiting for a player
+	else:
+		_close_peer()
+		_set_status(why, LAMP_RED)
+
+
+## No version came in time (a game from before the check), or the connection went during the check.
+func _on_auth_failed(id: int) -> void:
+	if _auth_refused.erase(id):
+		return
+	var why := "The other computer runs an older Open Fire. You both need the same version (you have %s)." % Updater.current_version()
+	if multiplayer.is_server():
+		_set_status(why, LAMP_RED)
+	else:
+		_close_peer()
+		_set_status(why, LAMP_RED)
+
+
+## The bytes the host sends for `entry`: the map file as the host plays it (a random map: none, its seed is its id).
+func _map_bytes(entry: Dictionary) -> PackedByteArray:
+	var id := str(entry.get("id", ""))
+	if id.begins_with(RANDOM_PREFIX):
+		return PackedByteArray()
+	if id.begins_with(CUSTOM_PREFIX):
+		return FileAccess.get_file_as_bytes(MapEditor.user_dir().path_join(id.trim_prefix(CUSTOM_PREFIX)))
+	if entry.has("rfm"):
+		return (entry["rfm"] as RfmMap).to_bytes()
+	return FileAccess.get_file_as_bytes(GamePaths.map_file(str(entry.get("path", ""))))
+
+
 func _on_peer_connected(id: int) -> void:
 	if not multiplayer.is_server() or _pending_map.is_empty():
 		return
-	rpc_id(id, "net_begin", _pending_map["id"], Progress.player_name(0), TeamPalette.saved())
+	rpc_id(id, "net_begin", OnlineMatch.payload(_pending_map, _map_bytes(_pending_map)), Progress.player_name(0), TeamPalette.saved())
 	_start(_pending_map, Game.Mode.HOST)
 	_pending_map = {}
 
@@ -2042,15 +2100,20 @@ func _on_peer_disconnected(_id: int) -> void:
 		_back_to_menu("The other player left the game.")
 
 
+## The host's match: its map (`OnlineMatch.payload`), name and team colours.
 @rpc("authority", "call_remote", "reliable")
-func net_begin(map_id: String, host_name: String = "", colors: Array = []) -> void:
+func net_begin(info: Dictionary, host_name: String = "", colors: Array = []) -> void:
 	_peer_name = host_name
 	TeamPalette.use(colors)
-	var entry := _map_by_id(map_id, true)
+	var entry := OnlineMatch.entry_from(info)
+	if not entry.is_empty() and not entry.has("rfm"):
+		entry = _map_by_id(entry["id"], true)  # a random map: generated here from its seed
 	if entry.is_empty():
 		# Never fall back to another map: the two players would be on different fields.
-		_back_to_menu("The host's map (%s) isn't on this computer." % map_id)
+		_back_to_menu("The host's map (%s) didn't come through whole." % info.get("name", info.get("id", "")))
 		return
+	if int(info.get("level", 0)) == CUSTOM_LEVEL and info.has("map"):
+		OnlineMatch.keep(info["map"], str(entry["name"]), host_name, MapEditor.user_dir())
 	if not _start(entry, Game.Mode.CLIENT):
 		return
 	rpc_id(1, "net_client_ready", Progress.player_name(0))

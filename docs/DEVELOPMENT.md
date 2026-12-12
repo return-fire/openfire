@@ -163,7 +163,11 @@ its own flag to a better hiding place when one is in reach. It sees more than a 
 enemy vehicle's health, and which of its own flag houses holds its flag.
 
 Online, one player hosts (UDP port 24680) and the other joins by IP. The host runs the match; the joining player sends
-input and draws the host's snapshots.
+input and draws the host's snapshots. Before that (`OnlineMatch`), both computers send their version in Godot's
+authentication step and go on only with exactly the same one: RPCs are numbered by name across the whole node, so
+any change to them between versions would call the wrong one. The host then sends the map itself in `net_begin`, its
+bytes with their SHA-256 (a random map only its seed), so the guest plays exactly the host's island; a map from the
+editor is kept in the guest's maps as "<name> (from <host>)", once per checksum.
 
 ## Command-line switches
 
@@ -171,7 +175,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 
 | Switch                                        | Does                                                                  |
 | --------------------------------------------- | --------------------------------------------------------------------- |
-| `--mode=solo\|hotseat\|cpu\|host\|join`       | Start that mode directly (needs `--map`, except join)                 |
+| `--mode=solo\|hotseat\|cpu\|host\|join`       | Start that mode directly (needs `--map`, except join; `custom:<file>` for an editor map) |
 | `--map=<id>`                                  | A map id from `data/maps.json`, or `random:<seed>` / `random:solo<seed>` |
 | `--ai=easy\|normal\|hard`                     | Versus computer skill (default: the one picked in its setup)          |
 | `--ceasefire=MIN`                             | Two-player modes: minutes neither side can hurt the other             |
@@ -248,6 +252,7 @@ touches gameplay.
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
+| `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (random by seed); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |

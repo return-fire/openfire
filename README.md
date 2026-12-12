@@ -98,10 +98,14 @@ player 1 has controller 1 and player 2 controller 2.
 
 ## Online
 
-1. **Host:** New game → Online → Host game → pick a map. The lobby lists your LAN addresses.
+1. **Host:** New game → Online → Host game → pick a map, one of your own from the editor too. The lobby lists your
+   LAN addresses.
 2. Make sure UDP port 24680 reaches the host: same LAN, or forward the port on the router for internet play. Allow
    the game through the firewall when asked.
 3. **Join:** New game → Online → Join game → enter one of the host's addresses → Connect.
+
+Both players need the same version of Open Fire. The host's map comes with the match, so the other player doesn't
+need it, and a map from the editor is kept in their ADD-ONS as "<name> (from <host>)".
 
 ## Map editor
 
