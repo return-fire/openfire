@@ -65,8 +65,9 @@ Without the original's `ART.CAR`, the fleet lists fall back to our own vehicle r
 `recomplauncher.json` describes the game to [Recomp Launcher](https://recomplauncher.com/sdk): one input, the player's
 Return Fire disc image or folder (checked for `RFIRE.BIN`), passed as `-- --game=<path>`. The launcher reads that copy
 straight away and starts the game when it's done (at once when that copy is already in). Recomp Launcher's data folder
-(`RECOMPLAUNCHER_DATA`) takes the place of the user folder for saves, settings, editor maps and the imported files;
-Godot's own logs and shader cache still go to the user folder.
+(`RECOMPLAUNCHER_DATA`) takes the place of the user folder for saves, settings, editor maps and the imported files.
+Godot's log goes there too, as `logs/godot.log` (`--log-file`, before the `--`), where the launcher's crash reports
+pick it up. Only Godot's shader cache still goes to the user folder: Godot has no switch to move it.
 
 ## Menus
 

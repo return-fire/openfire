@@ -295,10 +295,10 @@ func _open_zip(path: String) -> bool:
 		_entries[f.to_upper()] = [f, -1]
 	if _has_disc_root():
 		return true  # sizes come with the first read (ZIPReader only hands out whole files)
-	# A disc image inside the zip: unpack it next to the user files and read that.
+	# A disc image inside the zip: unpack it into the data folder (Recomp Launcher's, when it gave one) and read that.
 	for k: String in _entries.keys():
 		if k.get_extension().to_lower() in ["iso", "bin", "img"]:
-			var dest := OS.get_user_data_dir().path_join("disc-from-zip." + k.get_extension().to_lower())
+			var dest := GamePaths.data_dir().path_join("disc-from-zip." + k.get_extension().to_lower())
 			var f := FileAccess.open(dest, FileAccess.WRITE)
 			if f == null:
 				continue
