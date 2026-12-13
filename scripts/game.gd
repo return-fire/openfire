@@ -71,6 +71,9 @@ class Seat:
 	var stuck := 0.0
 	var unstick := 0.0
 	var refill_clock := 0.0
+	## Physics frame from which this seat's vehicle has its engine loop (`ENGINE`): the jeep's idle starts 98 ticks
+	## after its start sound (`sub_41C390`).
+	var engine_frame := 0
 	var fire_held := false
 	var gamepad := -1  # gamepad device for this player, −1 none
 	var drop_held := false
@@ -437,6 +440,7 @@ func deploy(seat: Seat, kind: String) -> void:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
 	_sfx_seat(seat, "JEEPSTAR" if kind == "jeep" else "RAISE")
+	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
 	terrain.open_pad(seat.pad, Vehicle.RISE_TIME)
 	if not is_inside_tree():
 		return
@@ -1291,7 +1295,7 @@ func _update_gates() -> void:
 		if terrain.set_gate_open(cell, open):
 			for seat in seats:
 				if seat.vehicle and seat.local and Vector2(seat.vehicle.x, seat.vehicle.z).distance_to(c) < 30.0:
-					audio.play("GATEMOVE", -6.0)
+					audio.play("GATEMOVE")
 					break
 
 
@@ -1332,11 +1336,35 @@ func _update_views() -> void:
 		for other in seats:
 			if other != seat and other.vehicle and not other.vehicle.is_destroyed():
 				view.minimap.arrow_target = Vector2(other.vehicle.x, other.vehicle.z)
+	# The loops fall silent when the match is decided (`_win`).
 	var heli: Vehicle = null
 	for seat in seats:
-		if seat.local and seat.vehicle and seat.vehicle.kind == "helicopter" and not seat.vehicle.is_destroyed():
+		if result < 0 and seat.local and seat.vehicle and seat.vehicle.kind == "helicopter" and not seat.vehicle.is_destroyed():
 			heli = seat.vehicle
 	audio.loop("HELI" if heli else "", heli.rotor_pitch() if heli else 1.0)
+	for seat in seats:
+		var v := seat.vehicle
+		if result < 0 and seat.local and v and not v.is_destroyed() and ENGINE.has(v.kind) and _frame >= seat.engine_frame:
+			var e: Array = ENGINE[v.kind]
+			audio.engine(seat.slot, e[0], engine_pitch(v))
+		else:
+			audio.engine(seat.slot, "")
+
+
+## Engine loops (the vehicle def's +576 record, `Audio.engine`): [sample, low Hz, high Hz] (def +580 / +584).
+const ENGINE := {
+	"tank": ["TREAD", 1263.0, 4458.0],
+	"asv": ["TREAD", 1263.0, 4458.0],
+	"jeep": ["JEEPIDLE", 7058.0, 14860.0],
+}
+
+
+## `sub_41D8C0`: low + |speed| × (high − low) Hz, speed in px/tick (1 px/tick = 7.5 wu/s), against the samples' own
+## 11025 Hz.
+static func engine_pitch(v: Vehicle) -> float:
+	var e: Array = ENGINE.get(v.kind, ["", 11025.0, 11025.0])
+	var px_per_tick := v.horizontal_speed * MapWorld.PX_PER_WORLD / 60.0
+	return (float(e[1]) + px_per_tick * (float(e[2]) - float(e[1]))) / 11025.0
 
 
 ## Music keys per vehicle (`Audio`, `OriginalImport.MUSIC`): each vehicle's own piece, as in the original.
@@ -1427,7 +1455,7 @@ func _death_presentation(seat: Seat, before: float, now: float) -> void:
 		if seat.view:
 			seat.view.death.laugh()
 		if seat.local:
-			audio.play("LAUGH", 0.0)
+			audio.play("LAUGH")
 
 
 ## Jeep dash beacon (`jeepBeacon.ts`, original `sub_41C3E0`): green while facing the exposed enemy flag (±90°),

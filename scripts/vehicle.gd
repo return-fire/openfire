@@ -644,7 +644,7 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 				if _salvo >= ASV_SALVO_SIZE:
 					_salvo = 0
 					_cooldown += ASV_SALVO_RELOAD
-					sfx.emit("SERVO")
+					sfx.emit("RELOAD")  # the Reload record: Servo.SDT at −8.2 dB
 			if t_edge and ammo2 > 0.0 and _mine_cooldown <= 0.0:
 				_fire({"weapon": "mine"})
 				ammo2 -= 1.0

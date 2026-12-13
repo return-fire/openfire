@@ -28,6 +28,7 @@ static var _warm_thread: Thread
 var _players: Array[AudioStreamPlayer] = []
 var _music := AudioStreamPlayer.new()
 var _loop := AudioStreamPlayer.new()
+var _engines := {}  # local seat → AudioStreamPlayer (`engine`)
 ## The music the game asks for, and where in it to start; a piece playing once (`once`) holds it back until done.
 var _music_key := ""
 var _music_from := 0.0
@@ -47,7 +48,6 @@ func _ready() -> void:
 	_music.volume_db = -10.0
 	add_child(_music)
 	_music.finished.connect(_on_music_finished)
-	_loop.volume_db = -8.0
 	add_child(_loop)
 
 
@@ -179,16 +179,54 @@ static func _read_wav(bytes: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
-## Sound records that reuse another sample at their own volume. On PC the original plays every one-shot at its file's
-## own rate (`sub_42CF00` sets only pan and volume; the record's rate field never reaches DirectSound), so these keep
-## pitch 1: MetalHit1–4 are all MetalHi, SmallBoom is Boom, and the debris landings' SmDirt / SmConcrete are DirtHit /
-## Concrete, each at its record's volume (attenuation vol / 200 − 30 dB: 0xCCC → −13.6 dB).
-const VARIANTS := {
-	"METALHIT": ["METALHI", [1.0], -5.0],
-	"SMALLBOOM": ["BOOM", [1.0], -13.6],
-	"SMDIRT": ["DIRTHIT", [1.0], -13.6],
-	"SMCONCRETE": ["CONCRETE", [1.0], -13.6],
+## The original's sound records (24 bytes each, listed by the table at `0x456AE0`): the name the game plays → [file,
+## volume dB]. Each record names its sample and its own volume, attenuation vol / 200 − 30 dB capped at 0 (0xCCC →
+## −13.6), so one file can play at several volumes: Click is GClick and HeliClick at −8.2, Servo is the ASV's Reload
+## at −8.2 and the Servo at −2.7, Missile is Missle (ASV and turret missiles) at −8.2 and LargeMissle (helicopter and
+## submarine missiles, weapon table `0x453610` +0x30) at −2.7. On PC every one-shot plays at its file's own rate
+## (`sub_42CF00` sets only pan and volume; the record's rate field never reaches DirectSound). A name missing here
+## plays its own file at −4 dB.
+const RECORDS := {
+	"BUTTON": ["BUTTON", -8.2],
+	"BOOM": ["BOOM", 0.0],
+	"SMALLBOOM": ["BOOM", -13.6],
+	"BUBBLES": ["BUBBLES", -2.7],
+	"MISSILE": ["MISSILE", -8.2],
+	"LARGEMISSILE": ["MISSILE", -2.7],
+	"GATEMOVE": ["GATEMOVE", -2.7],
+	"CLICK": ["CLICK", -8.2],
+	"RELOAD": ["SERVO", -8.2],
+	"DING": ["DING", -8.2],
+	"FUELWARN": ["FUELWARN", -8.2],
+	"BUSHCRUS": ["BUSHCRUS", -8.2],
+	"EXPLLAR": ["EXPLLAR", -2.7],
+	"EXPLDEB": ["EXPLDEB", -8.2],
+	"EXPLLOW": ["EXPLLOW", -8.2],
+	"MANCRUSH": ["MANCRUSH", -8.2],
+	"CANNON": ["CANNON", -2.7],
+	"THROW1": ["THROW1", -2.7],
+	"THROW2": ["THROW2", -2.7],
+	"THROW3": ["THROW3", -2.7],
+	"LAUGH": ["LAUGH", 0.0],
+	"RAISE": ["RAISE", -13.6],
+	"PRERAIS": ["PRERAIS", -13.6],
+	"SERVO": ["SERVO", -2.7],
+	"SPLASH": ["SPLASH", -8.2],
+	"METALHIT": ["METALHI", -10.9],
+	"MISSILEU": ["MISSILEU", -5.4],  # Concrete Hit and Dirt Hit, the big hits
+	"CONCRETE": ["CONCRETE", -13.6],  # SmConcrete Hit
+	"SMCONCRETE": ["CONCRETE", -13.6],
+	"DIRTHIT": ["DIRTHIT", -13.6],  # SmDirt Hit
+	"SMDIRT": ["DIRTHIT", -13.6],
+	"JEEPSTAR": ["JEEPSTAR", 0.0],
+	"BEACON": ["BEACON", -16.4],  # DumbDirect
+	"TIREIN": ["TIREIN", -2.7],
+	"TIREOUT": ["TIREOUT", -2.7],
+	"OUTAMMO": ["OUTAMMO", -8.2],
 }
+## Looping records, re-pitched every tick: the helicopter's rotor (Heli, `sub_41D910`) and the engines (`sub_41D8C0`:
+## tread for the tank and the ASV, JeepIdle for the jeep) → their volume dB.
+const LOOP_DB := {"HELI": -8.7, "TREAD": -12.9, "JEEPIDLE": -13.6}
 ## The sounds the original does play at a set rate, and cuts short: the bunker lift's (`sub_40B980`, 11000 Hz × the
 ## lift script's factor through `sub_42D940`): PreRaise at 0.75 (8250 Hz) stopped after 46 ticks, Raise at 0.85
 ## (9350 Hz) after 240. [pitch against the file's own 11025 Hz, seconds].
@@ -203,11 +241,9 @@ func play(sound: String, volume_db: float = -4.0) -> void:
 	if not _audible or not Progress.setting("sound", true):
 		return
 	var pitch := 1.0
-	if VARIANTS.has(sound):
-		var v: Array = VARIANTS[sound]
-		pitch = (v[1] as Array).pick_random()
-		volume_db = v[2]
-		sound = v[0]
+	if RECORDS.has(sound):
+		volume_db = RECORDS[sound][1]
+		sound = RECORDS[sound][0]
 	var cut := 0.0
 	if RATED.has(sound):
 		pitch = RATED[sound][0]
@@ -310,16 +346,37 @@ static func frame_count(s: AudioStreamWAV) -> int:
 ## Plays `sound` looping until another (or "") is asked for. `pitch`: the helicopter's rotor runs its loop at
 ## 2621 + 2621 × rotor speed Hz (`sub_41D910`), which the game passes in every frame.
 func loop(sound: String, pitch: float = 1.0) -> void:
+	_keep_looping(_loop, sound, pitch)
+
+
+## An engine loop for `key` (a local seat), like `loop`: the original starts the vehicle def's +576 record when the
+## vehicle comes up (the tread loop for the tank and the ASV; the jeep's start sound, then 98 ticks later its idle
+## loop, `sub_41C390`) and sets its rate every tick to low + |speed| × (high − low) Hz (`sub_41D8C0`, def +580 / +584,
+## speed in px/tick, no clamp). "" stops it.
+func engine(key: int, sound: String, pitch: float = 1.0) -> void:
+	if not _engines.has(key):
+		if sound == "":
+			return
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_engines[key] = p
+	_keep_looping(_engines[key], sound, pitch)
+
+
+## Keeps `p` looping `sound` at `pitch` and its record's volume, or stops it for "". The looping samples are only ever
+## played this way, so their cached streams are marked to loop.
+func _keep_looping(p: AudioStreamPlayer, sound: String, pitch: float) -> void:
 	if sound == "" or not _audible or not Progress.setting("sound", true):
-		_loop.stop()
+		p.stop()
 		return
-	_loop.pitch_scale = maxf(pitch, 0.01)
+	p.pitch_scale = maxf(pitch, 0.01)
+	p.volume_db = LOOP_DB.get(sound, -8.0)
 	var s := _load("wav/%s.wav" % sound) as AudioStreamWAV
 	if s == null:
 		return
-	if _loop.stream != s:
+	if p.stream != s:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_end = Audio.frame_count(s)
-		_loop.stream = s
-	if not _loop.playing:
-		_loop.play()
+		p.stream = s
+	if not p.playing:
+		p.play()

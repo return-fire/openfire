@@ -331,7 +331,7 @@ func _launch(target: Vehicle) -> void:
 	node.scale = Vector3.ONE * 1.6
 	add_child(node)
 	_sub["missile"] = {"pos": Vector3(p.x, 1.2, p.y), "yaw": yaw, "pitch": SUB_MISSILE_PITCH, "life": 10.0, "node": node, "trail": 0.0}
-	sfx.emit("MISSILEU")
+	sfx.emit("LARGEMISSILE")  # weapon 10 fires with the LargeMissle record (weapon table `0x453610` +0x30)
 	fx.splash(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y))
 
 

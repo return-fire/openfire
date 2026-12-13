@@ -135,7 +135,9 @@ func spawn(spec: Dictionary) -> void:
 	else:
 		shot["carrier"] = spec.get("carrier_vel", Vector2.ZERO)
 		_update_velocity(shot)
-		sfx.emit("MISSILE" if shot["missile"] else "CANNON")
+		# Each weapon's fire record (weapon table `0x453610` +0x30): the helicopter's missiles are LargeMissle, the ASV's
+		# and the turrets' Missle, the guns Cannon (`Audio.RECORDS`).
+		sfx.emit(("LARGEMISSILE" if weapon.begins_with("heliMissile") else "MISSILE") if shot["missile"] else "CANNON")
 		_launch_fx(weapon, origin + _game_offset(shot), dir, true, shot.get("exhaust", []))
 	shot["node"] = _make_visual(shot)
 	_shots.append(shot)
