@@ -329,19 +329,24 @@ static func round_meets_vehicle(from: Vector3, to: Vector3, veh: Vehicle) -> boo
 	var vol := VolumeDb.vehicle(veh.kind)
 	if vol.is_empty():
 		return false
-	var n := to.y * MapWorld.PX_PER_WORLD
-	var dz := n - from.y * MapWorld.PX_PER_WORLD
-	var base := veh.altitude * MapWorld.PX_PER_WORLD
-	if base + float(vol["zhi"]) < minf(n, n + dz) or maxf(n, n + dz) < base + float(vol["zlo"]):
-		return false
 	var px := MapWorld.PX_PER_WORLD
 	var unturned := Rect2(Vector2(veh.x - 12.0 / px, veh.z - 12.0 / px), Vector2(24.0, 24.0) / px)
 	if veh.kind == "helicopter":
 		unturned = Rect2(Vector2(veh.x - 12.0 / px, veh.z - 35.0 / px), Vector2(24.0, 51.0) / px)
 	if not unturned.intersects(Rect2(Vector2(from.x, from.z), Vector2.ZERO).expand(Vector2(to.x, to.z)), true):
 		return false
-	var d := Vector2(to.x - veh.x, to.z - veh.z)
-	var local := Vector2(d.dot(Vector2(cos(veh.heading), -sin(veh.heading))), d.dot(Vector2(sin(veh.heading), cos(veh.heading))))
+	return round_meets_volume(from, to, Vector2(veh.x, veh.z), veh.heading, vol, veh.altitude * px)
+
+
+## The `sub_414BF0` test of a round's move against one object volume (`VolumeDb`): the move's height range reaches
+## the volume's slab above `base` px, and its end lies inside the outline turned to `heading` around `at` (x, z).
+static func round_meets_volume(from: Vector3, to: Vector3, at: Vector2, heading: float, vol: Dictionary, base := 0.0) -> bool:
+	var n := to.y * MapWorld.PX_PER_WORLD
+	var dz := n - from.y * MapWorld.PX_PER_WORLD
+	if base + float(vol["zhi"]) < minf(n, n + dz) or maxf(n, n + dz) < base + float(vol["zlo"]):
+		return false
+	var d := Vector2(to.x - at.x, to.z - at.y)
+	var local := Vector2(d.dot(Vector2(cos(heading), -sin(heading))), d.dot(Vector2(sin(heading), cos(heading))))
 	return Geometry2D.is_point_in_polygon(local, vol["poly"])
 
 

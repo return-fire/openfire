@@ -8,6 +8,7 @@ const PATH := "res://data/volumes.json"
 
 static var _shapes := {}
 static var _vehicles := {}
+static var _objects := {}
 static var _loaded := false
 
 
@@ -26,6 +27,8 @@ static func _load() -> void:
 		_shapes[name] = list
 	for kind in data["vehicles"]:
 		_vehicles[kind] = _volume(data["vehicles"][kind][0])
+	for name in data.get("objects", {}):
+		_objects[name] = _volume(data["objects"][name][0])
 
 
 ## One volume: {poly (wu, x east / z north, around the centre), zlo, zhi (px), cls, mask, role}.
@@ -54,3 +57,9 @@ static func shape(name: String) -> Array:
 static func vehicle(kind: String) -> Dictionary:
 	_load()
 	return _vehicles.get(kind, {})
+
+
+## A map object's volume, like a vehicle's: "man" (a foot soldier) or "flag" (the flag object lying free).
+static func object(name: String) -> Dictionary:
+	_load()
+	return _objects.get(name, {})

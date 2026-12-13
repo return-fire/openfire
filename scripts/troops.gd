@@ -282,6 +282,18 @@ func _on_impact(at: Vector3, team: int, reach: float) -> void:
 			_kill(t)
 
 
+## Whether a round's move meets a living soldier's volume (the original MAN's: 4 × 1.5 px, 0–2 px high), for the
+## turrets' tracer (`Turrets.tracer_blocked`), which any object makes fire.
+func round_meets(from: Vector3, to: Vector3) -> bool:
+	var vol := VolumeDb.object("man")
+	if vol.is_empty():
+		return false
+	for t in _troops:
+		if t["state"] != "dying" and Projectiles.round_meets_volume(from, to, t["pos"], t["heading"], vol):
+			return true
+	return false
+
+
 ## Mine blasts hit everyone in the square, whatever the team.
 func _on_blast(at: Vector2, half: float) -> void:
 	for t in _troops:

@@ -2,7 +2,8 @@
 ## helicopter) past a turret keeps it swinging and most of its missiles miss. Tracer (`sub_433FF0`): a tank parked
 ## behind the turret's own structure gets no missiles once the line meets the structure, only 30-tick retries; a
 ## tank between the turret and that structure lets the missile go, and if it drives on the missile hits the
-## structure (friendly fire).
+## structure (friendly fire). A soldier or a flag lying free just short of the structure lets it go too, but not a
+## soldier the tracer passes high over.
 ##   Godot --headless --path . -s tests/turret_test.gd
 extends SceneTree
 
@@ -39,6 +40,11 @@ func _initialize() -> void:
 	print("tracer with the tank in front: blocked %s; without: blocked %s; missile damaged the structure %s" % by)
 	if by[0] or not by[1] or not by[2]:
 		failures.append("drive-by: blocked with tank %s, without %s, structure damaged %s (want false, true, true)" % by)
+	# Soldiers and a flag lying free are objects too: met by the tracer just short of the structure, they let it fire.
+	var small := _small_objects(rfm)
+	print("tracer low at the structure: blocked %s; soldier there %s; flag there %s; soldier under the high part %s" % small)
+	if small != [true, false, false, true]:
+		failures.append("small objects: blocked %s, soldier %s, flag %s, soldier overflown %s (want true, false, false, true)" % small)
 	for f in failures:
 		printerr(f)
 	print("FAIL" if failures else "OK")
@@ -219,6 +225,69 @@ func _drive_by(rfm: RfmMap, stats: Dictionary) -> Array:
 	var damaged: bool = w.hits[w.idx(wc.x, wc.y)] != hits_before or w.cell_stage(wc.x, wc.y) != MapWorld.Stage.INTACT
 	var out := [with_tank, without, damaged]
 	for n in [fx, proj, turrets, car]:
+		n.free()
+	return out
+
+
+## The tracer pitched down so that the first step meeting the turret's own structure ends 1 px above the ground, so it
+## is held there. Returns whether it is held [with nothing else on the line, with a soldier at the step end before
+## (the move to the structure starts low enough to reach his 0–2 px), with a flag lying there instead, with a soldier
+## at the first step end, which it passes high over].
+func _small_objects(rfm: RfmMap) -> Array:
+	var w := MapWorld.new()
+	w.load_rfm(rfm)
+	var fx := Fx.new()
+	root.add_child(fx)
+	var proj := Projectiles.new()
+	root.add_child(proj)
+	proj.setup(w, fx)
+	var turrets := Turrets.new()
+	root.add_child(turrets)
+	turrets.setup(w, proj)
+	var troops := Troops.new()
+	root.add_child(troops)
+	troops.setup(w, proj)
+	var out := [false, true, true, false]
+	var pick := _pick_cover(w, turrets)
+	if pick.is_empty():
+		push_error("no turret with its own structure in front on this map")
+	else:
+		var t: Turrets.Turret = pick["t"]
+		var wc: Vector2i = pick["cell"]
+		var dir2 := (pick["spot"] - t.pos as Vector2).normalized()
+		var origin := Vector3.ZERO
+		var dir := Vector3.ZERO
+		var short := Vector3.INF
+		# Step end s at 1 px: sin(pitch) · (MUZZLE_REACH + (s + 1) · TRACER_STEP) = 1 px − muzzle height. The first s
+		# whose move is the first to meet the structure.
+		for s in range(2, Turrets.TRACER_STEPS):
+			var sp := (1.0 / MapWorld.PX_PER_WORLD - t.muzzle_y) / (Turrets.MUZZLE_REACH + (s + 1) * Turrets.TRACER_STEP)
+			var pitch := asin(clampf(sp, -1.0, 1.0))
+			var o: Vector2 = t.pos + dir2 * cos(pitch) * Turrets.MUZZLE_REACH
+			origin = Vector3(o.x, t.muzzle_y + sin(pitch) * Turrets.MUZZLE_REACH, o.y)
+			dir = Vector3(dir2.x * cos(pitch), sin(pitch), dir2.y * cos(pitch))
+			var p := origin + dir * Turrets.TRACER_STEP * s
+			var q := origin + dir * Turrets.TRACER_STEP * (s + 1)
+			if w.round_hits_all(p, q, t.cell).any(func(h: Dictionary) -> bool: return h["cell"] == wc):
+				short = p
+				break
+		if short == Vector3.INF:
+			push_error("no pitch puts a step end 1 px up at the structure")
+			short = origin
+		var first := origin + dir * Turrets.TRACER_STEP
+		out[0] = turrets.tracer_blocked(t, origin, dir)
+		turrets.troops_meet = troops.round_meets
+		troops._spawn(Vector2(short.x, short.z), 1 - int(t.owner), 0.0)
+		out[1] = turrets.tracer_blocked(t, origin, dir)
+		troops._troops.clear()
+		var flag_at := Vector2(short.x, short.z)
+		turrets.flag_meets = func(a: Vector3, b: Vector3) -> bool:
+			return Projectiles.round_meets_volume(a, b, flag_at, 0.0, VolumeDb.object("flag"))
+		out[2] = turrets.tracer_blocked(t, origin, dir)
+		turrets.flag_meets = Callable()
+		troops._spawn(Vector2(first.x, first.z), 1 - int(t.owner), 0.0)
+		out[3] = turrets.tracer_blocked(t, origin, dir)
+	for n in [fx, proj, turrets, troops]:
 		n.free()
 	return out
 

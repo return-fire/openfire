@@ -34,6 +34,10 @@ var vehicles: Array = []
 ## Wrecks (they stop the tracer like any object), and whether a drone is at a point (`Hazards.drone_at`).
 var wrecks: Array = []
 var drone_at: Callable
+## Whether a tracer move (from, to) meets a soldier (`Troops.round_meets`) or a flag lying free
+## (`Game.flag_meets_round`): objects too, so they let the gun fire.
+var troops_meet: Callable
+var flag_meets: Callable
 var _turrets: Array[Turret] = []
 
 
@@ -216,8 +220,9 @@ func _think(t: Turret, dt: float) -> void:
 ## the gun's own side (team bits (cell >> 14) & 3, `sub_4341C0`: walls, buildings, depots, damaged or inactive towers)
 ## holds the shot (retry in 30 ticks), even if it met something else in the same move. Anything else met first lets it
 ## fire: an enemy or neutral cell, any object (vehicles of both sides, since the own-vehicle test in `sub_434160` can
-## never match; wrecks, drones, other active guns, whose intact tower cell stands for them). So does reaching the end
-## or going below ground. Its own tower is skipped (`sub_433F60`).
+## never match; wrecks, drones, soldiers, a flag lying free, other active guns, whose intact tower cell stands for
+## them). The tracer's volume (class 4, mask 0x43) meets all of those. So does reaching the end or going below
+## ground. Its own tower is skipped (`sub_433F60`).
 func tracer_blocked(t: Turret, origin: Vector3, dir: Vector3) -> bool:
 	var own_team: int = t.owner
 	var p := origin
@@ -236,6 +241,8 @@ func tracer_blocked(t: Turret, origin: Vector3, dir: Vector3) -> bool:
 			if v and Projectiles.round_meets_vehicle(p, q, v as Vehicle):
 				other = true
 		if drone_at.is_valid() and drone_at.call(q):
+			other = true
+		if (troops_meet.is_valid() and troops_meet.call(p, q)) or (flag_meets.is_valid() and flag_meets.call(p, q)):
 			other = true
 		if own:
 			return true

@@ -1,5 +1,5 @@
 {
- "about": "Collision volumes per shape and per vehicle, from RFire.bin (the web remake's catalog/original-volumes.json, exported by tools/rf-probe/export_volumes.mjs). px (32 px = 1 tile = 4 wu), x east, y south, z up; offset + box/poly = the volume around the cell centre. class/mask: two volumes meet when each one's class shares a bit with the other's mask (vehicles are class 2, mask 39; rounds meet every volume but the gates' class-32 sensor and the bridges' class-64 deck). role: solid blocks, crush can be run over, rock blocks only the jeep, pass is passed by vehicles (crowns, pads, beds, sensors).",
+ "about": "Collision volumes per shape and per vehicle, from RFire.bin (the web remake's catalog/original-volumes.json, exported by tools/rf-probe/export_volumes.mjs). px (32 px = 1 tile = 4 wu), x east, y south, z up; offset + box/poly = the volume around the cell centre. class/mask: two volumes meet when each one's class shares a bit with the other's mask (vehicles are class 2, mask 39; rounds meet every volume but the gates' class-32 sensor and the bridges' class-64 deck). role: solid blocks, crush can be run over, rock blocks only the jeep, pass is passed by vehicles (crowns, pads, beds, sensors). objects: map objects' volumes (an object def's render record +8): man, the foot soldier (def 0x449390), and flag, the flag object lying free (def 0x44DC80); copied by hand from RFire.bin.",
  "shapes": {
   "BNO_BUSH_1S": [
    {
@@ -2219,6 +2219,52 @@
       10.2,
       0
      ]
+    ]
+   }
+  ]
+ },
+ "objects": {
+  "man": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 255,
+    "z": [
+     0,
+     2
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -2,
+     -1.5,
+     2,
+     0.05
+    ]
+   }
+  ],
+  "flag": [
+   {
+    "type": 2,
+    "flags": 0,
+    "class": 1,
+    "mask": 6,
+    "z": [
+     0,
+     8
+    ],
+    "offset": [
+     0,
+     0
+    ],
+    "box": [
+     -3,
+     -4,
+     5,
+     4
     ]
    }
   ]

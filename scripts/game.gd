@@ -175,6 +175,8 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 	add_child(troops)
 	troops.setup(world, projectiles)
 	troops.sfx.connect(_sfx_all)
+	turrets.troops_meet = troops.round_meets
+	turrets.flag_meets = flag_meets_round
 	hazards.name = "Hazards"
 	hazards.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(hazards)
@@ -912,6 +914,18 @@ func flag_locked(team: int) -> bool:
 	var b: Vector2i = flag["building"]
 	return flag["state"] == "ground" and b.x >= 0 and world.cell_stage(b.x, b.y) != MapWorld.Stage.DESTROYED \
 			and (flag["pos"] as Vector2).distance_to(world.cell_center(b.x, b.y)) < 0.01
+
+
+## Whether a round's move meets a flag lying free (the original's flag object, def `0x44DC80`: 8 × 8 px, 0–8 px
+## high), for the turrets' tracer (`Turrets.tracer_blocked`), which any object makes fire.
+func flag_meets_round(from: Vector3, to: Vector3) -> bool:
+	var vol := VolumeDb.object("flag")
+	if vol.is_empty():
+		return false
+	for flag in flags:
+		if flag["state"] == "ground" and Projectiles.round_meets_volume(from, to, flag["pos"], 0.0, vol):
+			return true
+	return false
 
 
 ## Original `sub_419280` (web `rehideFlag`): hide `team`'s flag in a random intact flag house, any of them if none is.
