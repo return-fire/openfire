@@ -5,7 +5,8 @@
 ## than a person would). Once the enemy flag shows, it swaps to a jeep (driving home first if need be), fetches the
 ## flag and brings it onto its own pad. Anyone carrying its flag is hunted by every role, and its jeep picks up its
 ## own dropped flag. It shoots enemy turrets it passes and blasts through walls in its way. When it is badly hurt,
-## low on fuel or out of ammo it drives home and rides the lift down, which costs no life.
+## low on fuel or out of ammo it drives home and rides the lift down, which costs no life. A jeep running from a tank
+## or ASV leads it over deep water from the shallows when there is some on the way (the water trap, `_water_lure`).
 ##
 ## It plays through the same controls a person does: each physics frame `drive` returns the input dictionary
 ## (`throttle`, `steer`, `turret`, `primary`, …) the seat's vehicle runs on, and `pool_pick` chooses a bay. It sees
@@ -54,6 +55,11 @@ const MINE_NEAR := 2.0
 const MINE_FAR := 12.0
 ## (Two mines this far apart leave no gap a vehicle fits through: each goes off 2.95 wu out plus the hull.)
 const MINE_SPACING := 6.0
+## The water trap (`_water_lure`): far shores up to this many tiles away, adding at most this much (wu) to the way
+## home; the nearest few are tried.
+const LURE_REACH := 8
+const LURE_DETOUR := 12.0
+const LURE_TRIES := 6
 ## Motor pool preference (the jeep stays in reserve for flag runs; used only when nothing else is left).
 const POOL_WEIGHTS := {"tank": 4.0, "helicopter": 3.0, "asv": 2.0}
 
@@ -108,6 +114,10 @@ var _stuck_at := Vector2.INF
 var _escape := Vector2i(-1, -1)
 ## This jeep has turned back from an enemy and keeps going home (no dithering).
 var _retreating := false
+## The water trap: the far shore this retreating jeep heads for before home (`_water_lure`), or INF; looked for once
+## per vehicle, when a tank or ASV first comes after it.
+var _lure := Vector2.INF
+var _lure_looked := false
 ## Per cell: how many mines (any team's) can go off under a vehicle there; `_mine_cells`: those mines by position.
 var _mine_danger := PackedByteArray()
 var _mine_cells := {}
@@ -288,6 +298,8 @@ func _new_vehicle(v: Vehicle) -> void:
 	_stuck_count = 0
 	_stuck_at = Vector2.INF
 	_retreating = false
+	_lure = Vector2.INF
+	_lure_looked = false
 	_trail.clear()
 	_back_out = Vector2.INF
 	_vehicle_blocks = 0
@@ -416,6 +428,9 @@ func _decide() -> void:
 		_retreating = true  # a jeep can't fight: back down the lift (no life lost), let a fighter deal with it
 		_goal = Goal.HOME
 		_goal_pos = seat.pad
+		_update_lure(enemy)
+		if _lure != Vector2.INF:
+			_goal_pos = _lure  # the water trap: over deep water first, then home
 	elif _needs_home() and not _winning_fight() and not (near_base and _vehicle.health > _vehicle.max_health * 0.3 and _vehicle.ammo > 0.0):
 		_goal = Goal.HOME
 		_goal_pos = seat.pad
@@ -486,6 +501,62 @@ func _decide() -> void:
 	if _vehicle.kind != "helicopter" and (_repath <= 0.0 or _path_goal == Vector2.INF or _path_goal.distance_to(_goal_pos) > MapWorld.TILE * 1.5):
 		_repath = REPATH_EVERY
 		_plan(_goal_pos)
+
+
+## Keeps the water trap going while it makes sense: a far shore is looked for once, when a tank or ASV comes within
+## 22 wu of this retreating jeep, and dropped once we are across or the chaser has fallen back past 40 wu (or is gone).
+func _update_lure(enemy: Vehicle) -> void:
+	var gap := INF
+	if enemy != null and enemy.kind in ["tank", "asv"] and not enemy.is_destroyed():
+		gap = Vector2(enemy.x, enemy.z).distance_to(_here())
+	if _lure != Vector2.INF and (gap > 40.0 or _here().distance_to(_lure) < WAYPOINT_REACH):
+		_lure = Vector2.INF  # across, or nobody on our tail: home
+	elif gap < 22.0 and not _lure_looked:
+		_lure_looked = true
+		_lure = _water_lure(enemy)
+
+
+## The water trap, a known player trick in the original: a jeep with a tank or ASV on its tail crosses deep water from
+## the shallows, where its floats carry it (`_jeep_floats`) and a ground vehicle driving straight after it drowns (the
+## computer's own never follow: `base_cost`). The far shore to head for is the nearest cell within LURE_REACH tiles
+## beside deep water that the jeep's planned way crosses deep water to reach, nearer to us than to the chaser, and no
+## more than LURE_DETOUR further from home than we are. INF when there is none.
+func _water_lure(enemy: Vehicle) -> Vector2:
+	var here := _here()
+	var from := _clamp_cell(world.cell_at(here.x, here.y))
+	var foe := Vector2(enemy.x, enemy.z)
+	var home_now := here.distance_to(seat.pad)
+	var shores: Array = []
+	for row in range(from.y - LURE_REACH, from.y + LURE_REACH + 1):
+		for col in range(from.x - LURE_REACH, from.x + LURE_REACH + 1):
+			if not world.in_map(col, row) or _centre_level(col, row) == 2:
+				continue
+			var beside_deep := false
+			for d in SIDES:
+				if world.in_map(col + d.x, row + d.y) and _centre_level(col + d.x, row + d.y) == 2:
+					beside_deep = true
+			var p := world.cell_center(col, row)
+			if beside_deep and p.distance_to(here) < p.distance_to(foe) and p.distance_to(seat.pad) <= home_now + LURE_DETOUR:
+				shores.append([here.distance_squared_to(p), Vector2i(col, row)])
+	shores.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var g := _grid("jeep")
+	var was_solid := g.is_point_solid(from)
+	g.set_point_solid(from, false)
+	var found := Vector2.INF
+	var tried := 0
+	for s in shores:
+		var c: Vector2i = s[1]
+		if g.is_point_solid(c):
+			continue
+		tried += 1
+		if tried > LURE_TRIES:
+			break
+		var path := g.get_id_path(from, c)
+		if path.size() <= LURE_REACH * 3 and path.any(func(cell: Vector2i) -> bool: return _centre_level(cell.x, cell.y) == 2):
+			found = world.cell_center(c.x, c.y)
+			break
+	g.set_point_solid(from, was_solid)
+	return found
 
 
 func _enemy_pad() -> Vector2:
