@@ -385,9 +385,9 @@ and code comments that name `.ts` files (`src/game/Game.ts`, `ui/tacticalMap.ts`
 working on the game needs it. It holds tables worked out from the original game: tile classes, shapes and heights,
 collision volumes, structure hit points, water levels and tile colours (`tiles.json`), the destruction effects
 (`destruction.json`), vehicle stats (`vehicle-stats.json`), the list of the original's maps (`maps.json`) and every
-shape's and vehicle's collision volumes with their heights (`volumes.json`, copied from that project's
-`catalog/original-volumes.json`; rounds and the turrets' tracer test against these). `data/editor_tiles.json` is the
-one file there that is written by hand.
+shape's, vehicle's and object's (soldier, flag) collision volumes with their heights (`volumes.json`, from that
+project's `catalog/original-volumes.json`; rounds and the turrets' tracer test against these). `data/editor_tiles.json`
+is the one file there that is written by hand.
 
 Code comments also name functions and addresses in the original's program (`sub_418120`, `0x44F850` and so on). They
 record where a behaviour or a number came from, so the next change can check against the original.

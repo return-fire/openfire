@@ -32,7 +32,9 @@ const COAST_IDS := [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 
 const SAND_IDS := [0, 0, 0, 0, 0, 0, 21]
 const DARK_SAND_IDS := [42, 43, 62, 63]
 const OLIVE_IDS := [46, 47, 66, 67, 84, 85, 88, 104, 105]
-const PALM_IDS := [138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 121, 123]
+## The original's palms (BNO_PALM_1S / _2S). Bytes 138–150 look like palms in the web catalog but have no shape in the
+## original (tile class 0): plain ground there.
+const PALM_IDS := [121, 123]
 const BUSH_IDS := [120, 122, 124, 129, 131, 133]
 const ROCK_IDS := [125, 126]
 const SEA_ROCK_IDS := [127, 128]

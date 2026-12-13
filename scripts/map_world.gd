@@ -810,8 +810,8 @@ func _hp_for(t: Dictionary, damaged: bool) -> int:
 	if v != null:
 		return int(v)
 	match t.get("item"):
-		"rock", "bunker", null, "road":
-			return 0
+		"rock", "bunker", null, "road", "buildingPaint":
+			return 0  # a painted cell is plain ground in the original (tile class 0): nothing to destroy
 		"palm", "bush", "buildingTent", "bed":
 			return 1
 		"fuelDepot", "ammoDepot":

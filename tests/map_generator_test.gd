@@ -10,8 +10,8 @@ extends "res://tests/test_base.gd"
 ## seed, so a change to the generator must not move a map, or two players on different versions play different fields.
 ## A deliberate change to the maps updates these (and `data/title.rfm`, see `title_test`).
 const FINGERPRINTS := {
-	"1/2": "e480eed0ffa3ed1a", "7/2": "75318366c376cfc6", "18/2": "bfa453e485d0ed0b", "33/2": "3b827d6f92f48639",
-	"3/1": "8035d205cad95031", "7/1": "6ce5aca966ee03ac", "21/1": "a6837a231df24386",
+	"1/2": "4cb666f9a5b9c0db", "7/2": "b739fc934094f4f6", "18/2": "877837ed0c9eebc2", "33/2": "594993f2ae22f629",
+	"3/1": "8c2b55b7e9e695d2", "7/1": "c2a001f4e4ed0929", "21/1": "9d330fb80f27459c",
 }
 
 
