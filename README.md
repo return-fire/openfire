@@ -48,8 +48,8 @@ Download a build for Windows, macOS or Linux from the [Releases](https://github.
 and unzip it.
 
 - **Windows:** run `RFire.exe`. Placed in (or next to) an installed Return Fire, it finds the files by itself.
-- **macOS:** `Open Fire.app` (Apple Silicon and Intel). It isn't signed with an Apple developer account, so the first
-  time, right-click it and choose Open.
+- **macOS:** `Open Fire.app` (Apple Silicon and Intel), signed and notarised by Apple. Version 0.1.2 and earlier
+  aren't: the first time, right-click the app and choose Open.
 - **Linux:** run `OpenFire.x86_64` (mark it executable if your unzip tool didn't).
 
 Or install it through [Recomp Launcher](https://recomplauncher.com/game/openfire), which keeps it up to date.

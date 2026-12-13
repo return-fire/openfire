@@ -338,8 +338,34 @@ Godot --headless --path . --export-release "macOS" "export/macos/Open Fire.zip"
 Godot --headless --path . --export-release "Linux" export/linux/OpenFire.x86_64
 ```
 
-The macOS app is ad-hoc signed, not signed with an Apple developer account, so players open it with right-click → Open
-the first time.
+Godot signs the macOS app ad-hoc. The workflow's `sign-macos` job then signs it again with the Developer ID
+certificate, has Apple notarise it and staples the ticket (`tools/sign-macos.sh`, Apple's own `codesign`, `notarytool`
+and `stapler` on a macOS runner), so it opens like any other app. Before notarising, it starts the signed app headless
+to check that it still loads the WebRTC library. It needs these repository secrets:
+
+| Secret | What |
+| --- | --- |
+| `MACOS_CERTIFICATE` | The Developer ID Application certificate with its private key, exported from Keychain Access as a `.p12`, in base64 (`base64 -i cert.p12`) |
+| `MACOS_CERTIFICATE_PASSWORD` | The password the `.p12` was exported with |
+| `NOTARY_KEY` | An App Store Connect API key: the text of its `.p8` file |
+| `NOTARY_KEY_ID` | That key's ID |
+| `NOTARY_ISSUER_ID` | For a team key only: the issuer ID shown above the list of keys. An individual key has none, so leave it unset |
+
+Only the developer account's Account Holder can make a Developer ID Application certificate: Xcode → Settings →
+Accounts → Manage Certificates → + → Developer ID Application, or, if Xcode refuses, a certificate request from Keychain
+Access (Certificate Assistant → Request a Certificate From a Certificate Authority, saved to disk) uploaded at
+developer.apple.com → Certificates → + → Developer ID Application (G2 Sub-CA). It lasts about a year: a new one means
+new `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PASSWORD` secrets, and builds signed with the old one keep opening,
+since their signatures carry Apple's timestamp. The API key comes from App Store Connect: a team key (Users and Access
+→ Integrations → Team Keys, with the Developer role) where the account has them, or else an individual key (your name
+at the top right → Edit Profile → Individual API Key). Either key's `.p8` can be downloaded only once. Without the
+secrets (a fork's pull request, say) the job warns, the macOS build stays ad-hoc signed and the release notes tell
+players to right-click → Open the first time. To sign a build by hand on a Mac with the certificate in its keychain:
+
+```bash
+SIGN_IDENTITY="Developer ID Application: …" NOTARY_KEY_FILE=AuthKey_….p8 NOTARY_KEY_ID=… NOTARY_ISSUER_ID=… \
+  tools/sign-macos.sh OpenFire-v0.2.0-macOS-universal.zip
+```
 
 ### Updates
 

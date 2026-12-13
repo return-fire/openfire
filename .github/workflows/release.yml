@@ -1,7 +1,8 @@
 # Builds Open Fire for Windows, macOS and Linux and, for a v* tag, publishes the builds as a GitHub release. Godot and
 # its export templates come straight from Godot's own release, checked against their SHA-512, as in tests.yml (no
 # third-party Godot actions). Pull requests that change the export set-up build too, without publishing, and so does a
-# manual run (Actions → Release → Run workflow), which keeps the builds as the run's artifact.
+# manual run (Actions → Release → Run workflow), which keeps the builds as the run's artifact. The macOS app is signed
+# with the Developer ID certificate and notarised by Apple on a macOS runner (tools/sign-macos.sh).
 #
 # To release: set config/version in project.godot, merge, then tag that commit `v<version>` and push the tag. An
 # annotated tag's message heads the release notes (and the game's update screen), above GitHub's list of merged PRs.
@@ -16,6 +17,7 @@ on:
       - .github/workflows/release.yml
       - export_presets.cfg
       - recomplauncher.json
+      - tools/sign-macos.sh
   workflow_dispatch:
 
 permissions:
@@ -161,8 +163,73 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  publish:
+  # Signs the macOS app with the Developer ID certificate, has Apple notarise it and staples the ticket, so it opens
+  # like any other app. Apple's own tools, on a macOS runner, then the artifact is uploaded again with the signed zip.
+  # It needs four repository secrets, five with a team API key (docs/DEVELOPMENT.md → Releases). Without them (a
+  # fork's pull request, say) it warns and leaves the build ad-hoc signed, and the release notes say to right-click →
+  # Open.
+  sign-macos:
     needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: OpenFire-v${{ needs.build.outputs.version }}
+          path: dist
+
+      # A keychain of its own for the certificate, with Apple's Developer ID intermediate so codesign can build the
+      # chain. The runner is thrown away after the job, keychain and key with it.
+      - name: Sign and notarise
+        id: sign
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ] || [ -z "$MACOS_CERTIFICATE_PASSWORD" ] || [ -z "$NOTARY_KEY" ] \
+            || [ -z "$NOTARY_KEY_ID" ]; then
+            echo "::warning::The macOS signing secrets aren't all set: the macOS build stays ad-hoc signed"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -base64 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          if [ -z "$identity" ]; then
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application certificate with its private key"
+            exit 1
+          fi
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          SIGN_IDENTITY="$identity" NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8" tools/sign-macos.sh dist/*-macOS-universal.zip
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: OpenFire-v${{ needs.build.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [build, sign-macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -178,8 +245,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+          SIGNED: ${{ needs.sign-macos.outputs.signed }}
         run: |
           tag="$GITHUB_REF_NAME"
+          mac="macOS (\`macOS-universal.zip\`, Apple Silicon and Intel)"
+          [ "$SIGNED" = true ] || mac="macOS (\`macOS-universal.zip\`, Apple Silicon and Intel; right-click → Open the first time)"
           message=""
           ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')
           if [ "${ref%% *}" = tag ]; then
@@ -189,7 +259,7 @@ jobs:
             if [ -n "$message" ]; then printf '%s\n\n' "$message"; fi
             echo "**You need Return Fire (PC, 1996).** Open Fire ships none of the original's files: on the first start, press L and pick your CD, a copy of its files or a disc image. See the [README](https://github.com/$GITHUB_REPOSITORY#you-need-return-fire)."
             echo
-            echo "Download the file for your system: Windows (\`Windows-x64.zip\`), macOS (\`macOS-universal.zip\`, Apple Silicon and Intel; right-click → Open the first time) or Linux (\`Linux-x64.tar.gz\`). It also installs and updates through [Recomp Launcher](https://recomplauncher.com)."
+            echo "Download the file for your system: Windows (\`Windows-x64.zip\`), $mac or Linux (\`Linux-x64.tar.gz\`). It also installs and updates through [Recomp Launcher](https://recomplauncher.com)."
           } > notes.md
           prerelease=false
           case "$VERSION" in *-*) prerelease=true ;; esac
