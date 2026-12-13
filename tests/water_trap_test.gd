@@ -1,7 +1,7 @@
-## The water trap (`AiPlayer._water_lure`): the computer's jeep with an enemy tank on its tail heads over deep water
-## from the shallows on its floats, and a tank driving straight after it drowns. On a shipped map, the jeep is put on
-## land a few tiles from deep water with the tank 12 wu behind it, on the side away from the water; the tank is driven
-## at the jeep every frame.
+## The water trap (`AiPlayer._water_lure`, hard only): the computer's jeep with an enemy tank on its tail heads over
+## deep water from the shallows on its floats, and a tank driving straight after it drowns; on normal it just goes
+## home. On a shipped map, the jeep is put on land a few tiles from deep water with the tank 12 wu behind it, on the
+## side away from the water; the tank follows the jeep's trail.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/water_trap_test.gd
 extends "res://tests/test_base.gd"
 
@@ -20,6 +20,7 @@ func _initialize() -> void:
 		tried = true
 		print("%s: lure %s; jeep crossed deep water %s, drowned %s; tank drowned %s after %.1f s" % [id, r["lure"], r["crossed"],
 			r["jeep_drowned"], r["tank_drowned"], r["time"]])
+		_check(not r["normal_lures"], "%s: on normal the jeep doesn't lay the trap" % id)
 		_check(r["crossed"] and not r["jeep_drowned"], "%s: the jeep crosses deep water on its floats" % id)
 		_check(r["tank_drowned"], "%s: the tank driving straight after it drowns" % id)
 		break
@@ -57,12 +58,19 @@ func _run(entry: Dictionary) -> Dictionary:
 		game.queue_free()
 		await process_frame
 		return {}
+	# The same chase on normal: no trap.
+	ai.ai.difficulty = 1
+	ai.ai._update_lure(tank)
+	var normal_lures: bool = ai.ai._lure != Vector2.INF
+	ai.ai._lure = Vector2.INF
+	ai.ai._lure_looked = false
+	ai.ai.difficulty = 2
 	jeep.x = spot["jeep"].x
 	jeep.z = spot["jeep"].y
 	tank.x = spot["tank"].x
 	tank.z = spot["tank"].y
 	tank.heading = atan2(jeep.x - tank.x, jeep.z - tank.z)
-	var out := {"lure": spot["lure"], "crossed": false, "jeep_drowned": false, "tank_drowned": false, "time": SECONDS}
+	var out := {"lure": spot["lure"], "normal_lures": normal_lures, "crossed": false, "jeep_drowned": false, "tank_drowned": false, "time": SECONDS}
 	# The tank follows the jeep's trail, as a person chasing it does: it steers at where the jeep was, a little under a
 	# second back (never closer than 3 wu ahead of the tank).
 	var trail: Array[Vector2] = []

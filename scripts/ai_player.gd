@@ -6,7 +6,8 @@
 ## flag and brings it onto its own pad. Anyone carrying its flag is hunted by every role, and its jeep picks up its
 ## own dropped flag. It shoots enemy turrets it passes and blasts through walls in its way. When it is badly hurt,
 ## low on fuel or out of ammo it drives home and rides the lift down, which costs no life. A jeep running from a tank
-## or ASV leads it over deep water from the shallows when there is some on the way (the water trap, `_water_lure`).
+## or ASV leads it over deep water from the shallows when there is some on the way (the water trap, `_water_lure`; hard
+## only).
 ##
 ## It plays through the same controls a person does: each physics frame `drive` returns the input dictionary
 ## (`throttle`, `steer`, `turret`, `primary`, …) the seat's vehicle runs on, and `pool_pick` chooses a bay. It sees
@@ -503,16 +504,17 @@ func _decide() -> void:
 		_plan(_goal_pos)
 
 
-## Keeps the water trap going while it makes sense: a far shore is looked for once, when a tank or ASV comes within
-## 22 wu of this retreating jeep, and dropped once we are across or the chaser has fallen back past 40 wu (or is gone).
+## Keeps the water trap going while it makes sense (hard only): a far shore is looked for once, when a tank or ASV
+## comes within 22 wu of this retreating jeep, and dropped once we are across or the chaser has fallen back past 40 wu
+## (or is gone).
 func _update_lure(enemy: Vehicle) -> void:
 	var gap := INF
 	if enemy != null and enemy.kind in ["tank", "asv"] and not enemy.is_destroyed():
 		gap = Vector2(enemy.x, enemy.z).distance_to(_here())
 	if _lure != Vector2.INF and (gap > 40.0 or _here().distance_to(_lure) < WAYPOINT_REACH):
 		_lure = Vector2.INF  # across, or nobody on our tail: home
-	elif gap < 22.0 and not _lure_looked:
-		_lure_looked = true
+	elif gap < 22.0 and not _lure_looked and difficulty == 2:
+		_lure_looked = true  # (hard only: the jeep crawls in the shallows, where a chaser that shoots kills it)
 		_lure = _water_lure(enemy)
 
 
@@ -552,7 +554,8 @@ func _water_lure(enemy: Vehicle) -> Vector2:
 		if tried > LURE_TRIES:
 			break
 		var path := g.get_id_path(from, c)
-		if path.size() <= LURE_REACH * 3 and path.any(func(cell: Vector2i) -> bool: return _centre_level(cell.x, cell.y) == 2):
+		var crosses := path.any(func(cell: Vector2i) -> bool: return _centre_level(cell.x, cell.y) == 2)
+		if crosses and path.size() <= LURE_REACH * 3:
 			found = world.cell_center(c.x, c.y)
 			break
 	g.set_point_solid(from, was_solid)
