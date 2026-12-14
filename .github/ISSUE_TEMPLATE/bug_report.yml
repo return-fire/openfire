@@ -1,0 +1,79 @@
+name: Bug report
+description: Something broken, or something that plays differently from the original
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't attach any of the original's files (maps, sounds, music, films or disc
+        images): they aren't ours to share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: >-
+        And what you expected instead. If it plays differently from the original, say what the original does.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The mode, the map, the vehicle and the steps. Say whether it happens every time.
+      placeholder: |
+        1. Training, level 3
+        2. Take the jeep out of the motor pool
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown at the bottom right of the launcher. From source, the commit instead.
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options:
+        - A download from Releases
+        - Recomp Launcher
+        - From source, in Godot
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where in the game
+      multiple: true
+      options:
+        - The launcher, or importing my copy
+        - Menus
+        - Training
+        - Tournament, two players on one computer
+        - Tournament, against the computer
+        - Online
+        - Map editor
+        - Somewhere else
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        For a crash or an error, drop `godot.log` here, or paste its last lines. It's in the `logs` folder:
+
+        - Windows: `%APPDATA%\Godot\app_userdata\Open Fire\logs`
+        - macOS: `~/Library/Application Support/Godot/app_userdata/Open Fire/logs`
+        - Linux: `~/.local/share/godot/app_userdata/Open Fire/logs`
+        - Recomp Launcher: `logs` in the game's data folder

@@ -124,7 +124,8 @@ island.
 ## Working on Open Fire
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): how the game is put together, where the original's files come from,
-command-line switches, the tests and the art tools. Bug reports and pull requests are welcome.
+command-line switches, the tests and the art tools. Bug reports and pull requests are welcome:
+[CONTRIBUTING](.github/CONTRIBUTING.md) says how.
 
 ## Licence
 
