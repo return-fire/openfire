@@ -39,14 +39,16 @@ const AUTH_SEC := 5.0
 ## The field radio: the godot-rendezvous service that gives a host a join code (`Rendezvous`; `--rendezvous=<url>` for
 ## another, like a local `wrangler dev`).
 const RENDEZVOUS_SERVER := "wss://godot-rendezvous.productionas.workers.dev"
-## Title backdrop: generated map TITLE_SEED (`MapGenerator`: our own map, not a shipped level), the squad parked at
-## TITLE_FOCUS (game x, z) and the camera circling it. Picked by eye for open sand with turrets, water and palms in
-## view; the focus only fits its own seed's map, so change the two together.
-const TITLE_SEED := 18
+## Title backdrop: a map of our own from `MapGenerator` (not a shipped level), saved as TITLE_MAP, with the squad
+## parked at TITLE_FOCUS (game x, z) and the camera circling it. Picked by eye for open sand with turrets, water and
+## palms in view; the focus only fits this map, so change the two together (`title_test` says when it doesn't fit).
 const TITLE_FOCUS := Vector2(-46, -66)
-## That map, saved (generating it took a third of a second at every launch). `title_test` checks it still matches what
-## the generator makes from TITLE_SEED; if the generator changes, save it again from `MapGenerator.generate`.
+## The file is the only copy: it is random map 18 as the generator made it when the backdrop was picked, and the
+## generator has grown new shapes since, so that seed gives another island now. For a new backdrop, save one from
+## `MapGenerator.generate(seed, 2).to_bytes()` and pick its focus.
 const TITLE_MAP := "res://data/title.rfm"
+## Only if the file is missing: the map generated in its place (the squad may then stand anywhere).
+const TITLE_SEED := 18
 ## Versus computer skill levels (`Game.ai_difficulty` is the index).
 const AI_LEVELS := ["easy", "normal", "hard"]
 ## Ceasefire choices in minutes (`Game.ceasefire_sec`): a quiet start to lay mines and move your flag.
@@ -2294,11 +2296,11 @@ func _on_auth_failed(id: int) -> void:
 		_set_status(why, LAMP_RED)
 
 
-## The bytes the host sends for `entry`: the map file as the host plays it (a random map: none, its seed is its id).
+## The bytes the host sends for `entry`: the map file as the host plays it. A random map goes as its tiles too, not as
+## its seed for the guest to generate from: the two computers then play the same field whatever their processors make
+## of the generator's sums.
 func _map_bytes(entry: Dictionary) -> PackedByteArray:
 	var id := str(entry.get("id", ""))
-	if id.begins_with(RANDOM_PREFIX):
-		return PackedByteArray()
 	if id.begins_with(CUSTOM_PREFIX):
 		return FileAccess.get_file_as_bytes(MapEditor.user_dir().path_join(id.trim_prefix(CUSTOM_PREFIX)))
 	if entry.has("rfm"):
@@ -2327,7 +2329,7 @@ func net_begin(info: Dictionary, host_name: String = "", colors: Array = []) -> 
 	TeamPalette.use(colors)
 	var entry := OnlineMatch.entry_from(info)
 	if not entry.is_empty() and not entry.has("rfm"):
-		entry = _map_by_id(entry["id"], true)  # a random map: generated here from its seed
+		entry = _map_by_id(entry["id"], true)  # sent without its tiles: our own copy (a random map: from its seed)
 	if entry.is_empty():
 		# Never fall back to another map: the two players would be on different fields.
 		_back_to_menu("The host's map (%s) didn't come through whole." % info.get("name", info.get("id", "")))

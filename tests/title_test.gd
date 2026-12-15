@@ -1,7 +1,7 @@
-## Title backdrop (`scripts/main.gd`): our generated map TITLE_SEED, not a shipped level, saved as TITLE_MAP; a turret
-## head on every turret, holding fire (`Turrets.truce`); and the squad parked on open sand at TITLE_FOCUS, with turrets
-## in view. A change to the map generator can move things about, so this says when TITLE_FOCUS no longer fits, and when
-## the saved map no longer matches the generator. A match or the editor parks the backdrop; the menus take it back.
+## Title backdrop (`scripts/main.gd`): a map of our own from the generator, not a shipped level, saved as TITLE_MAP;
+## a turret head on every turret, holding fire (`Turrets.truce`); and the squad parked on open sand at TITLE_FOCUS,
+## with turrets in view, so this says when a new TITLE_MAP and its TITLE_FOCUS don't fit each other. A match or the
+## editor parks the backdrop; the menus take it back.
 ##   Godot --headless --path . -s tests/title_test.gd
 extends "res://tests/test_base.gd"
 
@@ -13,14 +13,15 @@ func _init() -> void:
 
 func _initialize() -> void:
 	var main_script: GDScript = load("res://scripts/main.gd")
-	var seed_value: int = main_script.TITLE_SEED
 	var focus: Vector2 = main_script.TITLE_FOCUS
-	var generated := MapGenerator.generate(seed_value, 2)
 	var saved := RfmMap.load_path(main_script.TITLE_MAP)
-	_check(saved != null and saved.to_bytes() == generated.to_bytes(),
-		"%s is the map the generator makes from seed %d (save it again if the generator changed)" % [main_script.TITLE_MAP, seed_value])
+	_check(saved != null and saved.author == "Generator" and saved.multiplayer,
+		"%s is a two-player map from the generator" % main_script.TITLE_MAP)
+	if saved == null:
+		_finish()
+		return
 	var w := MapWorld.new()
-	w.load_rfm(generated)
+	w.load_rfm(saved)
 	var main: Node = main_script.new()
 	root.add_child(main)
 	await process_frame
@@ -72,6 +73,6 @@ func _initialize() -> void:
 	await process_frame
 	for f in failures:
 		printerr(f)
-	print("map %d: %d turrets, %d in view of the squad" % [seed_value, w.turrets.size(), near])
+	print("%s: %d turrets, %d in view of the squad" % [saved.map_name, w.turrets.size(), near])
 	print("OK" if failures.is_empty() else "FAIL")
 	quit(0 if failures.is_empty() else 1)

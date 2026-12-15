@@ -7,8 +7,9 @@
 ##
 ## Map: the host sends the map itself (`payload`: a .rfm is about 36 KB) with its SHA-256, so the guest plays exactly
 ## the host's island, even one the guest doesn't have: a map from the editor, or a shipped map from another release of
-## the CD. A random map sends only its seed; both computers generate the same island. A custom map is kept in the
-## guest's maps folder (`keep`) as "<name> (from <host>)", once per checksum, so it can be played or edited again.
+## the CD. A random map is sent the same way, as its tiles, and not as its seed for the guest to generate from: the
+## generator's sums could come out a tile apart on another kind of processor. A custom map is kept in the guest's
+## maps folder (`keep`) as "<name> (from <host>)", once per checksum, so it can be played or edited again.
 class_name OnlineMatch
 extends RefCounted
 
@@ -44,8 +45,8 @@ static func payload(entry: Dictionary, map_bytes: PackedByteArray) -> Dictionary
 
 
 ## The match entry the guest plays from the host's `payload`: the host's own map when it came with one, {} when its
-## bytes don't match their checksum or don't read as a map. Without map bytes the guest finds the map itself (a
-## random map's seed is in its id).
+## bytes don't match their checksum or don't read as a map. Without map bytes the guest finds the map itself, by
+## its id (a random map's id holds its seed).
 static func entry_from(p: Dictionary) -> Dictionary:
 	var entry := {"id": str(p.get("id", "")), "name": str(p.get("name", "")), "playerMode": str(p.get("playerMode", "2player")),
 		"level": int(p.get("level", 0)), "path": ""}

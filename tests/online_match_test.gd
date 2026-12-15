@@ -1,7 +1,7 @@
 ## What two computers agree on before an online match (`OnlineMatch`): the same version goes on, another version or a
 ## game from before the check is turned away with why; the host's map arrives whole and plays as the host's (a random
-## map by its seed); a map whose bytes don't match their checksum is refused; a custom map the guest was sent is kept
-## once, under "<name> (from <host>)". Runs on a scratch folder.
+## map too, tile for tile); a map whose bytes don't match their checksum is refused; a custom map the guest was sent
+## is kept once, under "<name> (from <host>)". Runs on a scratch folder.
 ##   Godot --headless --path . -s tests/online_match_test.gd
 extends "res://tests/test_base.gd"
 
@@ -34,9 +34,14 @@ func _initialize() -> void:
 	flipped[flipped.size() - 1] ^= 0xFF
 	broken["map"] = flipped
 	_check(OnlineMatch.entry_from(broken).is_empty(), "bytes that don't match their checksum are refused")
-	var random := OnlineMatch.payload({"id": "random:12", "name": "Random map 12", "playerMode": "2player", "level": 0}, PackedByteArray())
-	var r := OnlineMatch.entry_from(random)
-	_check(not random.has("map") and r.get("id") == "random:12" and not r.has("rfm"), "a random map goes by its seed alone")
+	var random_entry := {"id": "random:12", "name": "Random map 12", "playerMode": "2player", "level": 0}
+	var island := MapGenerator.generate(12, 2)
+	var r := OnlineMatch.entry_from(OnlineMatch.payload(random_entry, island.to_bytes()))
+	_check(r.get("id") == "random:12" and r.get("rfm") is RfmMap and (r["rfm"] as RfmMap).tiles == island.tiles,
+		"a random map arrives tile for tile, under its seed's id")
+	var bare := OnlineMatch.payload(random_entry, PackedByteArray())
+	r = OnlineMatch.entry_from(bare)
+	_check(not bare.has("map") and r.get("id") == "random:12" and not r.has("rfm"), "a map sent without its tiles goes by its id alone")
 
 	var maps := _dir.path_join("maps")
 	var kept := OnlineMatch.keep(bytes, "Test Island", "Petter", maps)

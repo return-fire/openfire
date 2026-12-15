@@ -117,7 +117,7 @@ achievement has its own badge (`assets/badges/*.svg`); the crest is a render of 
 (`assets/ui/crest.png`).
 
 The title menu has NEW GAME, HALL OF FAME, MAP EDITOR, CONFIGURE and QUIT (Credits is the small chip top right).
-Behind it the camera circles a squad parked on one of our generated maps (`TITLE_SEED` in `scripts/main.gd`), its
+Behind it the camera circles a squad parked on one of our generated maps (`TITLE_MAP` in `scripts/main.gd`), its
 turrets holding fire. New game offers the original's names: TRAINING (single player), TOURNAMENT (a second player in
 hotseat, split screen and one keyboard, or the computer on the two-player maps, full screen) and ONLINE. Each mode
 opens its Player Selector first (player names, team colours (brown and green unless picked; an online guest plays in
@@ -158,11 +158,23 @@ default on the victory screen) returns to the map list with the next unbeaten ma
 
 ## Random maps, the editor and the computer player
 
-The ★ RANDOM tab offers a random map (`scripts/map_generator.gd`): a mirrored island with a base for each side, a
-fresh one from Another map or after Continue; online, the guest builds the same map from its seed. Random maps and
-editor test drives keep no best times, and test drives earn no achievements. The generator and the map editor share
-placement rules (`scripts/map_rules.gd`): no objects on roads, bridges or water, and every gate gets a turret on each
-side.
+The ★ RANDOM tab offers a random map (`scripts/map_generator.gd`), a fresh one from Another map or after Continue.
+Every map is mirrored, with a base for each side and a road from bunker to bunker, and its seed decides the rest:
+
+- **Shape:** an island, an isthmus (two lobes and a neck), a bend (an S) or an atoll (two arms round a lagoon, so two
+  ways across).
+- **Size:** small, medium or large, with the bunkers 22 to 88 tiles apart. Bigger maps get more flag houses, turrets,
+  outposts and depots out in the field.
+- **Base:** a town, or a fortress laid out as a front wall, a bastion or a citadel (`LAYOUTS`).
+- **Crossing:** open land, a ford, or a strait with two bridges.
+
+`MapGenerator.make(seed)` returns the generator with what it drew (`describe()`: "large atoll, citadel"). The same
+seed gives the same map, which `map_generator_test` holds to with fingerprints. The generator keeps its own sums that
+decide a tile to plain arithmetic (`MapGenerator._length`), because compiled vector maths can differ in the last bit
+between processors; the noise is still the engine's, so an online host sends a random map's tiles and not its seed.
+Random maps and editor test drives keep no best times, and test drives earn no achievements. The generator and the
+map editor share placement rules (`scripts/map_rules.gd`): no objects on roads, bridges or water, and every gate gets
+a turret on each side.
 
 The map editor (`scripts/map_editor.gd`) writes 16,746-byte `.rfm` files, the original's map format, to `maps/` in
 the data folder. Tiles show as the game's own low-poly models (`assets/editor_tiles.png`). Their names, and which tiles
@@ -187,7 +199,7 @@ player sends
 input and draws the host's snapshots. Before that (`OnlineMatch`), both computers send their version in Godot's
 authentication step and go on only with exactly the same one: RPCs are numbered by name across the whole node, so
 any change to them between versions would call the wrong one. The host then sends the map itself in `net_begin`, its
-bytes with their SHA-256 (a random map only its seed), so the guest plays exactly the host's island; a map from the
+bytes with their SHA-256 (a random map too, as its tiles), so the guest plays exactly the host's island; a map from the
 editor is kept in the guest's maps as "<name> (from <host>)", once per checksum.
 
 ## Command-line switches
@@ -268,17 +280,17 @@ touches gameplay.
 | `turret_test.gd`          | turrets hit parked vehicles, mostly miss fast ones, and hit their own cover                                |
 | `collision_test.gd`       | every vehicle fits through every street on every map                                                       |
 | `gate_blast_test.gd`      | a turret knocked down beside a gate destroys that gate, on every map                                       |
-| `map_generator_test.gd`   | random maps: same seed same map, mirrored bases joined by land, gates and walls guarded                    |
+| `map_generator_test.gd`   | random maps: same seed same map, every shape and size, mirrored piece for piece, a road from bunker to bunker, depot pads open |
 | `team_palette_test.gd`    | team colour picks change models, radar and UI together; a clash swaps; bad input defaults                  |
 | `credits_test.gd`         | the Credits screen shows the menu font, the Godot Engine licence and Open Fire's GPL notice                |
-| `title_test.gd`           | the title backdrop is generated map `TITLE_SEED`: turrets on, holding fire, squad in view                  |
+| `title_test.gd`           | the title backdrop is our own saved map (`TITLE_MAP`): turrets on, holding fire, squad in view             |
 | `disc_reader_test.gd`     | a made-up disc reads alike as a folder, .iso, raw .bin via .cue, zip, and zip holding an image             |
 | `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
 | `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
-| `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (random by seed); a custom map kept once |
+| `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |

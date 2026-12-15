@@ -1,18 +1,24 @@
-## Random maps (`MapGenerator`): the same seed gives the same map; both sides get the same base, turned round;
-## the bases are joined by land; every gate has a turret either side and every wall ends in turrets; each base's
-## road runs unbroken from its bunker to its gate; and nothing stands on a bridge or in the water that isn't made
-## for it. One-player maps (`generate(seed, 1)`): the player has the only bunker and no flag house, the enemy has
+## Random maps (`MapGenerator`): the same seed gives the same map; every shape, size and fortress layout turns up;
+## both sides get the same base, turned round, piece for piece; a road joins the bunkers; every gate has a turret
+## either side and every wall ends in turrets; each fortress's road runs unbroken from its bunker to its gate; every
+## depot's pad is open ground; and nothing stands on a bridge or in the water that isn't made for it. One-player maps (`generate(seed, 1)`): the player has the only bunker and no flag house, the enemy has
 ## the flag houses and turrets, the same rules hold, and a jeep can drive from the bunker to every enemy flag house.
 ##   Godot --headless --path . -s tests/map_generator_test.gd
 extends "res://tests/test_base.gd"
 
-## Map fingerprints (first 16 hex digits of the SHA-256 of the map file) for fixed seeds: online play sends only the
-## seed, so a change to the generator must not move a map, or two players on different versions play different fields.
-## A deliberate change to the maps updates these (and `data/title.rfm`, see `title_test`).
+## Map fingerprints (first 16 hex digits of the SHA-256 of the map file) for fixed seeds: a seed is a map's name
+## ("Random map 12" in the list, `--map=random:12`), so a change to the generator must not move a map by accident. A
+## deliberate change to the maps updates these. If they differ between machines (they were taken on Apple silicon,
+## and the tests also run on x86-64), a sum has come out a last bit apart: the generator's own are kept to plain
+## arithmetic for that (`MapGenerator._length`), the noise is the engine's.
+## The seeds between them cover every shape: 1 an island, 5 an atoll, 13 an isthmus, 18 a bend.
 const FINGERPRINTS := {
-	"1/2": "4cb666f9a5b9c0db", "7/2": "b739fc934094f4f6", "18/2": "877837ed0c9eebc2", "33/2": "594993f2ae22f629",
-	"3/1": "8c2b55b7e9e695d2", "7/1": "c2a001f4e4ed0929", "21/1": "9d330fb80f27459c",
+	"1/2": "184621144eb22cd0", "5/2": "7717004f92eaf9e7", "13/2": "111a7b6c20ca74e3", "18/2": "1c6c00c851156b0a",
+	"24/2": "a62580427a5878c9",
+	"3/1": "f0d27cdcac4884d8", "7/1": "ba9c81994f5bc0e1", "21/1": "1a69bb4084c65478",
 }
+## Seeds checked rule by rule: every shape and size, a town and each fortress layout among them.
+const SAMPLE := [1, 2, 3, 5, 6, 7, 11, 12, 13, 17, 18, 22, 24]
 
 
 static func _fingerprint(m: RfmMap) -> String:
@@ -28,21 +34,43 @@ func _initialize() -> void:
 		var m := MapGenerator.generate(int(parts[0]), int(parts[1]))
 		var got := _fingerprint(m) if m != null else "no map"
 		_check(got == FINGERPRINTS[key], "seed %s, %s-player: the same map as before (%s)" % [parts[0], parts[1], got])
-	_check(MapGenerator.generate(7).tiles == MapGenerator.generate(7).tiles, "same seed, same map")
 	_check(MapGenerator.generate(7).tiles != MapGenerator.generate(8).tiles, "another seed, another map")
 	var no_map: Array[int] = []
+	var differs: Array[int] = []
+	var seen := {}
+	var sample_kinds := {}
 	for s in range(1, 41):
-		if MapGenerator.generate(s) == null:
+		var g := MapGenerator.make(s)
+		if g == null:
 			no_map.append(s)
+			continue
+		if MapGenerator.generate(s).tiles != g.map.tiles:
+			differs.append(s)
+		for k in [MapGenerator.SHAPE_NAMES[g.shape], MapGenerator.SIZE_NAMES[g.size], "town" if g.town else MapGenerator.LAYOUT_NAMES[g.layout]]:
+			seen[k] = true
+			if s in SAMPLE:
+				sample_kinds[k] = true
 	_check(no_map.is_empty(), "seeds 1–40 all make a map (no map for %s)" % [no_map])
-	for s in [1, 2, 3, 4, 5, 6, 11, 12, 13, 14]:
-		var m := MapGenerator.generate(s)
-		if m == null:
+	_check(differs.is_empty(), "seeds 1–40: the same seed gives the same map twice (not %s)" % [differs])
+	var kinds: Array = MapGenerator.SHAPE_NAMES + MapGenerator.SIZE_NAMES + MapGenerator.LAYOUT_NAMES + ["town"]
+	_check(kinds.all(func(k: String) -> bool: return seen.has(k)), "seeds 1–40 make every shape, size and base (%s)" % [seen.keys()])
+	_check(kinds.all(func(k: String) -> bool: return sample_kinds.has(k)), "the seeds checked rule by rule cover them all (%s)" % [sample_kinds.keys()])
+	for s in SAMPLE:
+		var g := MapGenerator.make(s)
+		if g == null:
 			_check(false, "seed %d made no map" % s)
 			continue
+		var m := g.map
 		var w := MapWorld.new()
 		w.load_rfm(m)
-		_check(w.bunkers[0].size() == 1 and w.bunkers[1].size() == 1, "seed %d: one bunker each" % s)
+		_check(w.bunkers[0].size() == 1 and w.bunkers[1].size() == 1, "seed %d (%s): one bunker each" % [s, g.describe()])
+		_check(_road_joins(m, w), "seed %d: a road runs from bunker to bunker" % s)
+		var unpaired := _unpaired(m)
+		_check(unpaired.is_empty(), "seed %d: every piece has the other side's at its mirror %s" % [s, unpaired.slice(0, 4)])
+		var blocked := _blocked_pads(m, w)
+		_check(blocked.is_empty(), "seed %d: every depot's pad is open ground %s" % [s, blocked])
+		var longest := Vector2(w.bunkers[0][0]).distance_to(Vector2(w.bunkers[1][0]))
+		_check(longest >= 22.0 and longest <= 90.0, "seed %d: bunkers %.0f tiles apart" % [s, longest])
 		var counts := [{}, {}]
 		var gates := 0
 		var bad: Array[String] = []
@@ -89,6 +117,59 @@ func _initialize() -> void:
 	_finish()
 
 
+## Whether roads, gates and bridges alone lead from one bunker to the other.
+func _road_joins(m: RfmMap, w: MapWorld) -> bool:
+	var start: Vector2i = w.bunkers[0][0]
+	var goal: Vector2i = w.bunkers[1][0]
+	var seen := {start: true}
+	var queue: Array[Vector2i] = [start]
+	var head := 0
+	while head < queue.size():
+		var c: Vector2i = queue[head]
+		head += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if n == goal:
+				return true
+			if n.x < 0 or n.y < 0 or n.x >= 128 or n.y >= 128 or seen.has(n):
+				continue
+			var id := m.tile(n.x, n.y)
+			if MapRules.is_road(id) or MapRules.is_gate(id) or MapRules.is_bridge(id) or w.span[n.y * 128 + n.x] != MapWorld.Span.NONE:
+				seen[n] = true
+				queue.append(n)
+	return false
+
+
+## Pieces without the other side's piece of the same kind at the cell turned 180° about the centre.
+func _unpaired(m: RfmMap) -> Array[String]:
+	var out: Array[String] = []
+	for row in RfmMap.ROWS:
+		for col in RfmMap.COLS:
+			var t := TileDb.get_tile(m.tile(col, row))
+			if t.get("owner") == null or t.get("item") == null:
+				continue
+			var o := TileDb.get_tile(m.tile(127 - col, 127 - row))
+			if o.get("item") != t["item"] or o.get("owner") == null or int(o["owner"]) != 1 - int(t["owner"]):
+				out.append("%s at %d,%d" % [t["item"], col, row])
+	return out
+
+
+## Depots whose pad (the cell `MapWorld.depot_entry` points at; rows run south) has something on it or is water, and
+## fuel depots whose mirror doesn't face the other way.
+func _blocked_pads(m: RfmMap, w: MapWorld) -> Array[String]:
+	var out: Array[String] = []
+	for d in w.depots:
+		var cell: Vector2i = d["cell"]
+		var e := w.depot_entry(cell.x, cell.y)
+		var pad := cell + Vector2i(int(e.x), -int(e.y))
+		var id := m.tile(pad.x, pad.y)
+		if MapRules.is_object(id) or MapRules.is_water(id) or MapRules.is_bridge(id):
+			out.append("%s at %s" % [d["kind"], cell])
+		if d["kind"] == "fuelDepot" and m.multiplayer and w.depot_entry(127 - cell.x, 127 - cell.y) != -e:
+			out.append("fuel at %s: its mirror faces the same way" % cell)
+	return out
+
+
 func _one_player() -> void:
 	_check(MapGenerator.generate(7, 1).tiles == MapGenerator.generate(7, 1).tiles, "1p: same seed, same map")
 	_check(MapGenerator.generate(7, 1).tiles != MapGenerator.generate(7).tiles, "1p: not the two-player map")
@@ -97,13 +178,15 @@ func _one_player() -> void:
 		if MapGenerator.generate(s, 1) == null:
 			no_map.append(s)
 	_check(no_map.is_empty(), "1p: seeds 1–40 all make a map (no map for %s)" % [no_map])
-	for s in [1, 2, 3, 4, 5, 6, 11, 12, 13, 14]:
+	for s in SAMPLE:
 		var m := MapGenerator.generate(s, 1)
 		if m == null:
 			continue
 		_check(not m.multiplayer, "1p seed %d: a one-player header" % s)
 		var w := MapWorld.new()
 		w.load_rfm(m)
+		var blocked := _blocked_pads(m, w)
+		_check(blocked.is_empty(), "1p seed %d: every depot's pad is open ground %s" % [s, blocked])
 		_check(w.bunkers[0].size() == 1 and w.bunkers[1].is_empty(), "1p seed %d: the player's bunker only" % s)
 		var counts := [{}, {}]
 		var bad: Array[String] = []

@@ -17,7 +17,7 @@ and drive it home in a jeep before they get yours.
 - **Tournament:** a second player in hotseat split screen on one keyboard (or two gamepads), or the computer on three
   skill levels.
 - **Online:** two computers over a LAN or the internet.
-- **Random maps:** a fresh mirrored island whenever you want one.
+- **Random maps:** a fresh mirrored map whenever you want one: islands, atolls, bends and isthmuses, small to large.
 - **Map editor:** paint your own maps and test-drive them at once.
 - **Hall of Fame and medals:** best times per map and 27 badges to earn.
 
