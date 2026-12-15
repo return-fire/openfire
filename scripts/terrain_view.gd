@@ -1,4 +1,5 @@
-## Renders a MapWorld: faceted terrain from the tile colours/water masks, the sea, bridge decks and props.
+## Renders a MapWorld: faceted terrain from the tile colours/water masks, the sea, bridge decks and props. The colours
+## are the scenery's (`Scenery`): the tiles' own in Tropical, repainted on their way into the meshes in the others.
 class_name TerrainView
 extends Node3D
 
@@ -40,6 +41,8 @@ var _open := PackedByteArray()
 ## Road sub-cells: every land sub-cell of a road or gate tile (`_compute_subcells`); bridge ends test their colour.
 var _road := PackedByteArray()
 var _n := 0
+## Whether the scenery in use repaints the ground (`_shown`); in Tropical the tiles' own colours go in as they are.
+var _repaint := false
 ## Per map cell, from its tile (`_compute_subcells`): 1 for a bunker pad, a road tile, and anything `_refresh_cell` has
 ## to look at (a shape or item; spans are added from the world), so the build loops never ask the tile again.
 var _bunker_cell := PackedByteArray()
@@ -68,17 +71,21 @@ static func grain() -> ImageTexture:
 	return _grain
 
 
+## The ground's material, shared by every map's chunks, toned as the scenery in use says.
 static func ground_material() -> ShaderMaterial:
 	if _ground_mat == null:
 		_ground_mat = ShaderMaterial.new()
 		_ground_mat.shader = preload("res://shaders/terrain.gdshader")
 		_ground_mat.set_shader_parameter("grain", grain())
+	_ground_mat.set_shader_parameter("gain", Scenery.number("gain"))
+	_ground_mat.set_shader_parameter("speckle", Scenery.number("speckle"))
 	return _ground_mat
 
 
 func build(w: MapWorld) -> void:
 	world = w
 	_n = MapWorld.COLS * SUBS_PER_TILE
+	_repaint = Scenery.repaints_ground()
 	_compute_subcells()
 	_build_chunks()
 	_build_kerbs()
@@ -254,7 +261,7 @@ func _build_chunks() -> void:
 			var i := 0
 			for y in range(cy * CHUNK_SUBS, (cy + 1) * CHUNK_SUBS):
 				for x in range(cx * CHUNK_SUBS, (cx + 1) * CHUNK_SUBS):
-					var col := _colors[y * _n + x]
+					var col := _shown(x, y)
 					var p00 := corners[y * nv + x]
 					# Bunker cells get a hole for the lift shaft (`Models.bunker_shaft`); degenerate triangles keep the
 					# arrays their fixed size.
@@ -308,6 +315,24 @@ func _build_chunks() -> void:
 			add_child(mi)
 
 
+## A sub-cell's colour as it is drawn: the tile's own (`_colors`), repainted by the scenery in use for the kind of
+## ground it is. `_colors` itself is never repainted: its greys and greens are how roads and grass are told apart.
+func _shown(x: int, y: int) -> Color:
+	var c := _colors[y * _n + x]
+	if not _repaint:
+		return c
+	if _heights[y * _n + x] != LAND_Y:
+		return Scenery.ground(c, Scenery.Ground.SEABED)
+	if _is_road(x, y):
+		return Scenery.ground(c, Scenery.Ground.ROAD)
+	return Scenery.ground(c, Scenery.Ground.GRASS if _is_green(c) else Scenery.Ground.SAND)
+
+
+## Whether a tile colour is grass (greener than it is red), which grows tufts where sand has pebbles.
+static func _is_green(c: Color) -> bool:
+	return c.g > c.r * 0.98
+
+
 ## A road sub-cell: on a road tile, greyish (the road's own grey is about 0.15 saturated, sand 0.5, and a corner
 ## tile's sub-cells half sand about 0.3), on dry land.
 func _is_road(x: int, y: int) -> bool:
@@ -327,7 +352,7 @@ func _is_road(x: int, y: int) -> bool:
 func _build_kerbs() -> void:
 	var k := MeshKit.new()
 	var size := MapWorld.TILE / SUBS_PER_TILE
-	var kerb := Color(0.4, 0.39, 0.37)
+	var kerb := Scenery.color("kerb")
 	var count := 0
 	# `_is_road` once per sub-cell (the edge test asks each up to five times).
 	var road := PackedByteArray()
@@ -371,6 +396,7 @@ func _build_sea() -> void:
 	floor_mesh.size = Vector2(3000, 3000)
 	var floor_mat := ShaderMaterial.new()
 	floor_mat.shader = preload("res://shaders/sea_floor.gdshader")
+	floor_mat.set_shader_parameter("albedo", Scenery.color("sea_floor"))
 	floor_mesh.material = floor_mat
 	_hole_mats.append(floor_mat)
 	var floor_mi := MeshInstance3D.new()
@@ -383,6 +409,10 @@ func _build_sea() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
 	mat.set_shader_parameter("grain", grain())
+	var deep := Scenery.color("deep")
+	mat.set_shader_parameter("shallow_color", Scenery.color("shallow"))
+	mat.set_shader_parameter("deep_color", deep)
+	mat.set_shader_parameter("foam_color", Scenery.color("foam"))
 	_hole_mats.append(mat)
 	var water := PlaneMesh.new()
 	water.size = Vector2(MapWorld.HALF * 2 + 80, MapWorld.HALF * 2 + 80)
@@ -396,7 +426,7 @@ func _build_sea() -> void:
 	wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wmi)
 	var outer_mat := StandardMaterial3D.new()
-	outer_mat.albedo_color = Color(0.13, 0.4, 0.46)  # the water shader's deep colour
+	outer_mat.albedo_color = Color(deep.r, deep.g, deep.b)  # the water's deep colour, out to the horizon
 	outer_mat.roughness = 0.2
 	for i in 4:
 		var strip := PlaneMesh.new()
@@ -433,20 +463,20 @@ func _build_clutter() -> void:
 			if _open[i] == 0:
 				continue
 			var hsh := hash(Vector2i(x * 3, y * 7))
-			var c := _colors[i]
-			var green := c.g > c.r * 0.98
+			var green := _is_green(_colors[i])
+			var c := _shown(x, y)
 			var roll := float(hsh % 1000) / 1000.0
 			var pos := Vector3((x + 0.2 + float((hsh >> 10) % 60) / 100.0) * size - MapWorld.HALF, 0.0, (y + 0.2 + float((hsh >> 16) % 60) / 100.0) * size - MapWorld.HALF)
 			var rot := Basis(Vector3.UP, roll * TAU).scaled(Vector3.ONE * (0.7 + roll * 0.7))
 			if green and roll < 0.55:
 				tufts.append(Transform3D(rot, pos))
-				tuft_colors.append(c.darkened(0.25).lerp(Color(0.3, 0.5, 0.2), 0.4))
+				tuft_colors.append(c.darkened(0.25).lerp(Scenery.color("tuft_green"), 0.4))
 			elif not green and roll < 0.06:
 				pebbles.append(Transform3D(rot, pos))
-				pebble_colors.append(c.darkened(0.35).lerp(Color(0.5, 0.48, 0.45), 0.5))
+				pebble_colors.append(c.darkened(0.35).lerp(Scenery.color("pebble"), 0.5))
 			elif not green and roll < 0.1:
 				tufts.append(Transform3D(rot.scaled(Vector3(0.8, 0.6, 0.8)), pos))
-				tuft_colors.append(Color(0.55, 0.5, 0.3))
+				tuft_colors.append(Scenery.color("tuft_dry"))
 	_add_multimesh("GrassTufts", tuft.commit(), tufts, tuft_colors)
 	_add_multimesh("Pebbles", pebble.commit(), pebbles, pebble_colors)
 	_build_shore_and_yard_clutter()

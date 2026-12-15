@@ -145,6 +145,11 @@ default on the victory screen) returns to the map list with the next unbeaten ma
 - **Sharp 3D in any window.** The canvas is 1280×720 (`canvas_items` stretch). The match views, the motor pool and the
   vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
   sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
+- **Scenery.** The colours of the land, the sea and the light come from `Scenery` (`scripts/scenery.gd`), one set at a
+  time: Tropical is the game as it was made. The ground's own colours stay the original's tile colours (`data/`,
+  `TerrainView._colors`), which the code also reads as facts (a grey sub-cell is road, a green one grows tufts); a
+  scenery repaints them only on their way into a mesh (`Scenery.ground`). A scenery changes nothing but the look, so
+  it never has to match between two players.
 - **Measuring.** `--fps` with a direct start (`--mode=solo --map=random:9 --vehicle=tank --fps`) prints the frame
   rate and the slow frames, the GPU and CPU time of each player's view (a match is drawn in those, so the window's own
   viewport says next to nothing), what was drawn and how long the match took to load. Keep the window in front: the
@@ -277,7 +282,7 @@ tests never touch your progress. `collision_test.gd` takes about 13 minutes and 
 
 About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`,
 `guest_prediction`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
-`random_options`, `stm_film`, `team_palette`, `title`, `troop` and `volume`. The rest play the original's maps, sounds
+`random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop` and `volume`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
 
@@ -314,6 +319,7 @@ touches gameplay.
 | `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
 | `random_options_test.gd`  | the ★ Random tab: a pick is saved and makes the same seed's map again of that kind and by those rules; a small map has no isthmus or bend; an id with its options gives that map |
+| `scenery_test.gd`         | every scenery has Tropical's entries; Tropical leaves the tiles' colours alone; every scenery draws the same roads, kerbs, tufts and pebbles in the same places |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |

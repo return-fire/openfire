@@ -587,19 +587,20 @@ func _ensure_backdrop() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.2, 0.48, 0.6)
+	env.environment.background_color = Scenery.color("sky")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.75, 0.78, 0.85)
-	env.environment.ambient_light_energy = 0.55
+	env.environment.ambient_light_color = Scenery.color("ambient")
+	env.environment.ambient_light_energy = Scenery.number("ambient_energy")
 	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment.fog_enabled = true
-	env.environment.fog_light_color = Color(0.55, 0.7, 0.8)
+	env.environment.fog_light_color = Scenery.color("haze")
 	env.environment.fog_density = 0.0012
 	env.environment.fog_sky_affect = 0.0
 	_backdrop.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-40), deg_to_rad(-35), 0)
-	sun.light_energy = 1.25
+	sun.light_energy = Scenery.number("sun_energy")
+	sun.light_color = Scenery.color("title_sun")
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 2.5  # soft, diffused shadow edges like the reference renders
 	sun.shadow_blur = 1.5

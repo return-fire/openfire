@@ -363,10 +363,10 @@ func _build_environment() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.2, 0.48, 0.6)
+	e.background_color = Scenery.color("sky")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.75, 0.78, 0.85)
-	e.ambient_light_energy = 0.55
+	e.ambient_light_color = Scenery.color("ambient")
+	e.ambient_light_energy = Scenery.number("ambient_energy")
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.ssao_enabled = true
 	e.ssao_radius = 1.5
@@ -375,8 +375,8 @@ func _build_environment() -> void:
 	add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55), deg_to_rad(-35), 0)
-	sun.light_energy = 1.25
-	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.light_energy = Scenery.number("sun_energy")
+	sun.light_color = Scenery.color("sun")
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 2.5  # soft, diffused shadow edges like the reference renders
 	sun.shadow_blur = 1.5
