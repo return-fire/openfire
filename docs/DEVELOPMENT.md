@@ -401,8 +401,9 @@ have that project.
    ![Winter on Dawn Crossing](https://raw.githubusercontent.com/return-fire/openfire/v0.2.0/docs/images/winter.jpg)
    ```
 
-   The heading matters: the game's update screen shows the lines above the first heading as text, and versions up
-   to 0.1.2 would show a picture's line there too. `--cleanup=whitespace` matters as well: without it git takes a
+   In the release notes the workflow puts what follows the heading after the how-to-play lines, above GitHub's
+   list of changes. The heading matters: the game's update screen shows the lines above the first heading as
+   text, and versions up to 0.1.2 would show a picture's line there too. `--cleanup=whitespace` matters as well: without it git takes a
    line that starts with `#` for a comment and drops the heading.
 
 The workflow checks the tag against `project.godot`, exports the three presets with Godot 4.8 and its export templates
