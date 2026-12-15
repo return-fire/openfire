@@ -21,6 +21,8 @@ and drive it home in a jeep before they get yours.
   Pick the size, the shape, how heavily it is defended, each side's fleet and whether anyone flies.
 - **Winter:** the same islands under snow, with firs for palms and snow falling. Pick it in Configure → Screen; it is
   only how your own screen looks, so it works on every map and online.
+- **Day and night:** set Time of day to Cycle in Configure → Screen and dusk, a moonlit night and dawn pass over the
+  match, a day in ten minutes. Also only how your own screen looks: nothing is hidden at night.
 - **Map editor:** paint your own maps and test-drive them at once.
 - **Hall of Fame and medals:** best times per map and 27 badges to earn.
 

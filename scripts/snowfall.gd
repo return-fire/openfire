@@ -11,6 +11,8 @@ const HEIGHT := 13.0
 const REACH := Vector2(44.0, 34.0)
 ## The render layer of the first view's snow; each further view's is the next one up.
 const FIRST_LAYER := 11
+var _flake: StandardMaterial3D
+var _shade := Color.WHITE
 
 
 ## The snow in front of `cam`, the camera of view number `index` of `count`. Only that camera draws it: where two
@@ -48,12 +50,17 @@ func _init() -> void:
 	mat.albedo_color = Color(1, 1, 1, 0.9)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	flake.material = mat
+	_flake = mat
 	mesh = flake
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # moved every frame with the camera
 
 
 func _process(_dt: float) -> void:
+	# A flake is drawn without light: at night it takes the hour's shade (`Daylight`), or it would shine.
+	if _shade != Daylight.shade:
+		_shade = Daylight.shade
+		_flake.albedo_color = Color(_shade.r, _shade.g, _shade.b, 0.9)
 	if camera == null or not is_instance_valid(camera):
 		return
 	# Over the point of ground the camera looks at.

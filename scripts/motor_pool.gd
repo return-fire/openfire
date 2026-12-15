@@ -17,6 +17,8 @@ const RETURN_TIME := 1.6
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
 const STEEL := Color(0.3, 0.33, 0.36)
+## The light in the shade above ground, by day.
+const AMBIENT := Color(0.62, 0.66, 0.78)
 ## Rusty blue-grey shaft lining.
 const NAVY := Color(0.2, 0.26, 0.3)
 const CONCRETE := Color(0.62, 0.62, 0.6)
@@ -35,6 +37,8 @@ const BAY_LED_STEP := 0.3
 
 var _bay_lights := {}  # kind -> {spot, cone, leds, label}
 var _clouds: Array[Node3D] = []
+var _environment: Environment
+var _sun: DirectionalLight3D
 var _lives := {}
 var _stats := {}
 var _sel := 0
@@ -73,20 +77,34 @@ func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_nam
 # ── scene ─────────────────────────────────────────────────────────────────────
 
 
+## The light from above: the sky's colour and the hour's shade (`Daylight`; white by day). The sun over the pool
+## dims and takes the shade's colour, less than the land's does: the bays have their own lamps, and what is in
+## them has to be read at any hour.
+func daylight(sky: Color, shade: Color) -> void:
+	if _environment == null:
+		return
+	var dim := lerpf(1.0, (shade.r + shade.g + shade.b) / 3.0, 0.6)
+	var tint := shade.lerp(Color.WHITE, 0.4)
+	_environment.background_color = sky
+	_environment.ambient_light_color = AMBIENT * tint
+	_environment.ambient_light_energy = 0.45 * lerpf(1.0, dim, 0.5)
+	_sun.light_color = tint
+	_sun.light_energy = 1.1 * dim
+
+
 func _build_scene(_stats: Dictionary) -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Scenery.color("pool_sky")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.62, 0.66, 0.78)
-	e.ambient_light_energy = 0.45
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment = e
+	_environment = e
 	_stage.add_child(env)
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation = Vector3(deg_to_rad(-40), deg_to_rad(25), 0)
-	sun.light_energy = 1.1
+	daylight(Scenery.color("pool_sky"), Color.WHITE)
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 2.5  # soft, diffused shadow edges like the reference renders
 	sun.shadow_blur = 1.5

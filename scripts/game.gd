@@ -109,6 +109,10 @@ var map_entry: Dictionary
 var rfm: RfmMap
 var world := MapWorld.new()
 var terrain := TerrainView.new()
+## The day-night cycle, when the player has it on (`set_daylight`): null in plain daylight.
+var daylight: Daylight
+var _sun: DirectionalLight3D
+var _environment: Environment
 var fx := Fx.new()
 var projectiles := Projectiles.new()
 var turrets := Turrets.new()
@@ -286,6 +290,7 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 		flags.append(flag)
 
 	_build_views()
+	set_daylight(Daylight.wanted())
 	if Scenery.number("snowfall") > 0.0:
 		var watching: Array = seats.filter(func(s: Seat) -> bool: return s.view != null)
 		for i in watching.size():
@@ -376,9 +381,11 @@ func _build_environment() -> void:
 	e.ssao_radius = 1.5
 	e.ssao_intensity = 1.2
 	env.environment = e
+	_environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(Scenery.number("sun_pitch")), deg_to_rad(-35), 0)
+	_sun = sun
+	sun.rotation = Vector3(deg_to_rad(Scenery.number("sun_pitch")), deg_to_rad(Daylight.NOON_YAW), 0)
 	sun.light_energy = Scenery.number("sun_energy")
 	sun.light_color = Scenery.color("sun")
 	sun.shadow_enabled = true
@@ -386,6 +393,26 @@ func _build_environment() -> void:
 	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
+
+
+## Turns the day-night cycle (`Daylight`) on or off for this match: on, from the morning; off, back in the
+## scenery's own light at once. The player's own (Configure → Screen), so it can change while the match is paused.
+func set_daylight(on: bool) -> void:
+	if on == (daylight != null):
+		return
+	if not on:
+		daylight.stop()
+		daylight = null
+		return
+	daylight = Daylight.new()
+	daylight.name = "Daylight"
+	daylight.sun = _sun
+	daylight.environment = _environment
+	daylight.terrain = terrain
+	for seat in seats:
+		if seat.view:
+			daylight.pools.append(seat.view.pool)
+	add_child(daylight)
 
 
 # ── motor pool ────────────────────────────────────────────────────────────────

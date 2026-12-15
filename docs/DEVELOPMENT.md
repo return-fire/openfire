@@ -156,6 +156,18 @@ default on the victory screen) returns to the map list with the next unbeaten ma
   has a palm (`Models.tree`), falling snow in front of each camera (`Snowfall`), snow for dust, and a whitewashed mine
   (`Scenery.camouflaged`), so a mine is no easier to spot on snow than on sand. A new entry in `Scenery.PRESETS` needs
   every entry Tropical has (`scenery_test`).
+- **Day and night.** With "Time of day" on Cycle (Configure → Screen), a match has a `Daylight`
+  (`scripts/daylight.gd`) that moves its light through a day in ten minutes: it starts in the morning, has about six
+  minutes of daylight, one of dusk, two of moonlit night and one of dawn. Like a scenery it is only the look and the
+  player's own (the night hides nothing, and nothing goes over the line), so it can be turned on and off in a match
+  under way; with Day there is no `Daylight` and the light is the scenery's. The day is a list of keys in seconds
+  (`Daylight.KEYS`), each a change to the scenery's own light, so it works in every scenery and at noon is exactly
+  that scenery. There is one shadow-casting light: at sunset the sun fades out at the horizon, turns to the moon's
+  place while it is out, and fades in as the moon. It turns half a degree at a time (`Daylight.turn_step`), once or
+  twice a second: turned every frame, its shadows are drawn anew every frame and their edges shimmer. The sea (`TerrainView.shade_sea`), the motor pool's sky
+  (`MotorPool.daylight`) and what is drawn without light (falling snow, track marks: `Daylight.shade`) follow the
+  hour; fire, tracers and lamps stay bright. The clock runs on frame time and stands still while the match is
+  paused. The title backdrop stays in daylight.
 - **Measuring.** `--fps` with a direct start (`--mode=solo --map=random:9 --vehicle=tank --fps`) prints the frame
   rate and the slow frames, the GPU and CPU time of each player's view (a match is drawn in those, so the window's own
   viewport says next to nothing), what was drawn and how long the match took to load. Keep the window in front: the
@@ -253,6 +265,9 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
 | `--level=<n>`                                 | With a map list screen (`maps`, `hotseatmaps`, `cpumaps`): open that tab (0: ★ Random, -1: Add-ons) |
 | `--scenery=<key>`                             | Play this run in that scenery (`tropical`, `winter`), whatever Configure → Screen says |
+| `--cycle`                                     | Play this run with the day-night cycle on, whatever Configure → Screen says |
+| `--time=<seconds>`                            | The cycle on and held at that second of its 600 (0 morning, 120 noon, 375 dusk, 480 night): for screenshots |
+| `--day-length=<seconds>`                      | The cycle on, a whole day in that many seconds instead of 600         |
 | `--fps[=<seconds>]`                           | Measure a match for 5 s (or as given), vertical sync off, then quit: see below |
 | `--unlock-all`                                | Open every level in the map picker                                    |
 | `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
@@ -327,6 +342,7 @@ touches gameplay.
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
 | `random_options_test.gd`  | the ★ Random tab: a pick is saved and makes the same seed's map again of that kind and by those rules; a small map has no isthmus or bend; an id with its options gives that map |
 | `scenery_test.gd`         | every scenery has Tropical's entries; Tropical leaves the tiles' colours alone; every scenery draws the same roads, kerbs, tufts and pebbles in the same places; Winter's snow, firs and whitewashed mine; the setting and the title backdrop |
+| `daylight_test.gd`        | the day-night cycle: noon is the scenery's own light; the day wraps without a jump (the light changes sides of the sky only while it is out); six minutes of daylight, two of night; the night keeps a third of noon's light; in a match Day has no cycle, Cycle shades the sea, the pool's sky, the track marks and the snow, turns the sun in steps, stops with the pause, and turning it off (from the settings over the match too) puts the light back |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |

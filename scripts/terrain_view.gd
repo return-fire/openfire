@@ -52,6 +52,10 @@ var _busy_cell := PackedByteArray()
 
 ## Materials of the sea surface and floor, which get the bunker shaft openings cut out.
 var _hole_mats: Array[ShaderMaterial] = []
+## The sea's three materials (`shade_sea`): the bottom, the water over the map, the water beyond it.
+var _sea_floor_mat: ShaderMaterial
+var _water_mat: ShaderMaterial
+var _outer_sea_mat: StandardMaterial3D
 
 static var _grain: ImageTexture
 static var _ground_mat: ShaderMaterial
@@ -391,14 +395,27 @@ func _depot_pad_faces(x: int, y: int, step: Vector2i) -> bool:
 
 
 
+## Colours the sea: the scenery's own colours through `shade` (white: as they are; `Daylight` darkens them for the
+## night, when the water's blue under a blue moon would glow).
+func shade_sea(shade: Color) -> void:
+	if _water_mat == null:
+		return
+	var deep := Scenery.color("deep") * Color(shade, 1.0)
+	_sea_floor_mat.set_shader_parameter("albedo", Scenery.color("sea_floor") * Color(shade, 1.0))
+	_water_mat.set_shader_parameter("shallow_color", Scenery.color("shallow") * Color(shade, 1.0))
+	_water_mat.set_shader_parameter("deep_color", deep)
+	_water_mat.set_shader_parameter("foam_color", Scenery.color("foam") * Color(shade, 1.0))
+	_outer_sea_mat.albedo_color = Color(deep.r, deep.g, deep.b)
+
+
 func _build_sea() -> void:
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(3000, 3000)
 	var floor_mat := ShaderMaterial.new()
 	floor_mat.shader = preload("res://shaders/sea_floor.gdshader")
-	floor_mat.set_shader_parameter("albedo", Scenery.color("sea_floor"))
 	floor_mesh.material = floor_mat
 	_hole_mats.append(floor_mat)
+	_sea_floor_mat = floor_mat
 	var floor_mi := MeshInstance3D.new()
 	floor_mi.name = "SeaFloor"
 	floor_mi.mesh = floor_mesh
@@ -409,11 +426,8 @@ func _build_sea() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/water.gdshader")
 	mat.set_shader_parameter("grain", grain())
-	var deep := Scenery.color("deep")
-	mat.set_shader_parameter("shallow_color", Scenery.color("shallow"))
-	mat.set_shader_parameter("deep_color", deep)
-	mat.set_shader_parameter("foam_color", Scenery.color("foam"))
 	_hole_mats.append(mat)
+	_water_mat = mat
 	var water := PlaneMesh.new()
 	water.size = Vector2(MapWorld.HALF * 2 + 80, MapWorld.HALF * 2 + 80)
 	water.subdivide_width = 220
@@ -425,9 +439,10 @@ func _build_sea() -> void:
 	wmi.position.y = WATER_Y
 	wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wmi)
-	var outer_mat := StandardMaterial3D.new()
-	outer_mat.albedo_color = Color(deep.r, deep.g, deep.b)  # the water's deep colour, out to the horizon
+	var outer_mat := StandardMaterial3D.new()  # the water's deep colour, out to the horizon
 	outer_mat.roughness = 0.2
+	_outer_sea_mat = outer_mat
+	shade_sea(Color.WHITE)
 	for i in 4:
 		var strip := PlaneMesh.new()
 		var long := MapWorld.HALF * 2 + 80 + 2400

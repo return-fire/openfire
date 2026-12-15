@@ -49,14 +49,22 @@ func stamp(x: float, z: float, yaw: float, half_track: float, width: float, leng
 		_live = mini(_live + 1, CAPACITY)
 
 
+## The colour a mark is drawn in now: the scenery's ink in the hour's shade (`Daylight`). A mark is drawn without
+## light, so at night its own colour would shine.
+func ink() -> Color:
+	var shade := Daylight.shade
+	return Color(_ink.r * shade.r, _ink.g * shade.g, _ink.b * shade.b)
+
+
 func _process(dt: float) -> void:
+	var now := ink()
 	var start := (_next - _live + CAPACITY) % CAPACITY
 	var gone := 0
 	for k in _live:
 		var i := (start + k) % CAPACITY
 		_ages[i] += dt
 		var a := clampf(1.0 - _ages[i] / LIFE, 0.0, 1.0) * 0.32
-		multimesh.set_instance_color(i, Color(_ink.r, _ink.g, _ink.b, a))
+		multimesh.set_instance_color(i, Color(now.r, now.g, now.b, a))
 		if _ages[i] >= LIFE:
 			gone += 1  # faded out (now clear): the oldest, at the start of the run
 	_live -= gone

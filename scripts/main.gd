@@ -19,6 +19,9 @@
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
 ##   --level=<n>       with a map list screen (maps, hotseatmaps, cpumaps): open that tab (0: ★ Random, -1: Add-ons)
 ##   --scenery=<key>   play this run in that scenery (tropical, winter), whatever Configure → Screen says
+##   --cycle           play this run with the day-night cycle on, whatever Configure → Screen says
+##   --time=<seconds>  with the cycle on, and held at that second of its 600 (0 morning, 120 noon, 375 dusk, 480 night)
+##   --day-length=<seconds>  with the cycle on, a whole day in that many seconds instead of 600
 ##   --editor-map=<file.rfm>  with --screen=editor: open that map
 ##   --zoom=<f>        camera distance multiplier (e.g. 0.3 for a close look)
 ##   --autoplay        player 1 drives at the enemy flag building (smoke test)
@@ -169,6 +172,10 @@ func _ready() -> void:
 		_level = int(_args["level"])
 	if _args.has("scenery"):
 		Scenery.forced = _args["scenery"]
+	if _args.has("cycle") or _args.has("time") or _args.has("day-length"):
+		Daylight.forced = Daylight.CYCLE
+		Daylight.held = float(_args["time"]) if _args.has("time") else -1.0
+		Daylight.day_seconds = float(_args.get("day-length", Daylight.DAY_SECONDS))
 	# Saved screen settings (screenshot runs keep the default 1280×720 window).
 	if not _args.has("shot"):
 		Display.apply(get_tree().root)
@@ -1946,7 +1953,14 @@ func _build_display(v: VBoxContainer) -> void:
 			if _game == null:
 				_ensure_backdrop(), 16, "scenery"),
 		"The look of the land, yours alone: the map and the rules are the same in all of them. From the next match.")
-	v.add_child(_gap(12))
+	# The day-night cycle: light only, so a match under way takes it at once.
+	_setting(v, "Time of day", MenuParts.chips(["Day", "Cycle"], 1 if Daylight.wanted() else 0,
+		func(i: int) -> void:
+			Progress.set_setting("time_of_day", Daylight.CYCLE if i == 1 else Daylight.DAY)
+			if _game:
+				_game.set_daylight(Daylight.wanted()), 16, "time_of_day"),
+		"Cycle: dusk, a moonlit night and dawn pass over the match, a day in ten minutes. Yours alone, and nothing is hidden at night.")
+	v.add_child(_gap(2))  # seven rows and the note fit a 720-line window without scrolling
 	v.add_child(Kit.text("F11 or Alt+Enter toggles fullscreen at any time. Menus and the console scale with the window. A 3D resolution below 100% draws the battlefield smaller and stretches it, and Medium or Low shadows have softer edges drawn more simply; both are for slower machines.", 14, Kit.TEXT_DIM))
 
 
