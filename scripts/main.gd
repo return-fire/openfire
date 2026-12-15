@@ -17,6 +17,7 @@
 ##   --unlock-all      open every level in the map picker (debug builds also have an All levels switch there)
 ##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits  open that menu screen
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
+##   --level=<n>       with a map list screen (maps, hotseatmaps, cpumaps): open that tab (0: ★ Random, -1: Add-ons)
 ##   --editor-map=<file.rfm>  with --screen=editor: open that map
 ##   --zoom=<f>        camera distance multiplier (e.g. 0.3 for a close look)
 ##   --autoplay        player 1 drives at the enemy flag building (smoke test)
@@ -161,6 +162,8 @@ func _ready() -> void:
 			_screenshot_later()
 		return
 	_maps = _available_maps()
+	if _args.has("level"):
+		_level = int(_args["level"])
 	# Saved screen settings (screenshot runs keep the default 1280×720 window).
 	if not _args.has("shot"):
 		Display.apply(get_tree().root)
@@ -227,10 +230,10 @@ func _map_by_id(id: String, strict: bool = false) -> Dictionary:
 			if e["id"] == id:
 				return e
 	if id.begins_with(RANDOM_PREFIX):
-		var rest := id.trim_prefix(RANDOM_PREFIX)
-		if rest.begins_with(RANDOM_SOLO):
-			return _random_entry(int(rest.trim_prefix(RANDOM_SOLO)), "1player")
-		return _random_entry(int(rest), "2player")
+		# "random:[solo]<seed>[:<option word>…]"
+		var parts := id.trim_prefix(RANDOM_PREFIX).split(":")
+		var solo := parts[0].begins_with(RANDOM_SOLO)
+		return _random_entry(int(parts[0].trim_prefix(RANDOM_SOLO)), "1player" if solo else "2player", MapGenerator.options_from(parts.slice(1)))
 	for m in _maps:
 		if m["id"] == id:
 			return m
@@ -944,20 +947,39 @@ static func _key_name(key: int) -> String:
 	return n
 
 
-## A generated map as a map-list entry. Its id carries the seed, so an online guest builds the same map; a
-## one-player map ("random:solo<seed>", `MapGenerator.generate(seed, 1)`) has the player's bunker and the enemy's flag.
+## A generated map as a map-list entry. Its id says everything that makes it: the seed, "solo" before it for a
+## one-player map (the player's bunker and the enemy's flag), and after it a word for each option that isn't the usual
+## ("random:12", "random:solo12", "random:12:large:atoll:heavy"; `MapGenerator.option_words`). `kind` is what the
+## generator made of it ("large atoll, citadel").
 const RANDOM_SOLO := "solo"
 
 
-func _random_entry(seed_value: int, player_mode: String) -> Dictionary:
+func _random_entry(seed_value: int, player_mode: String, options: Dictionary = {}) -> Dictionary:
 	var solo := player_mode == "1player"
 	var id := RANDOM_PREFIX + (RANDOM_SOLO if solo else "") + str(seed_value)
+	for word in MapGenerator.option_words(options):
+		id += ":" + word
 	if _random_maps.has(id):
 		return _random_maps[id]
+	var made := MapGenerator.make(seed_value, 1 if solo else 2, options)
 	var e := {"id": id, "name": "Random map %d" % seed_value, "playerMode": player_mode, "level": RANDOM_LEVEL,
-		"path": "", "rfm": MapGenerator.generate(seed_value, 1 if solo else 2)}
+		"path": "", "rfm": made.map if made else null, "kind": made.describe() if made else ""}
 	_random_maps = {id: e}  # keep only the latest
 	return e
+
+
+## The player's picks on the ★ Random tab, kept with the settings: the map (a size and a shape, −1 for any, and how
+## heavily defended) and the match's rules (each side's fleet, and whether it has helicopters). A pair that doesn't
+## fit (a small map has no room for a neck or a bend) lets go of the size.
+static func _random_options() -> Dictionary:
+	var o := {"size": clampi(int(Progress.setting("random_size", -1)), -1, MapGenerator.Size.LARGE),
+		"shape": clampi(int(Progress.setting("random_shape", -1)), -1, MapGenerator.Shape.ATOLL),
+		"defences": clampi(int(Progress.setting("random_defences", MapGenerator.Defences.NORMAL)), 0, MapGenerator.Defences.HEAVY),
+		"fleet": clampi(int(Progress.setting("random_fleet", MapGenerator.Fleet.STANDARD)), 0, MapGenerator.Fleet.LARGE),
+		"helicopters": bool(Progress.setting("random_helicopters", true))}
+	if not MapGenerator.fits(o["size"], o["shape"]):
+		o["size"] = -1
+	return o
 
 
 ## Maps saved from the editor for this player mode, as map-list entries (loaded now, sorted by name).
@@ -1071,7 +1093,7 @@ func _choose_map(mode: int) -> void:
 	if _level == RANDOM_LEVEL:
 		if _random_seed == 0:
 			_random_seed = _new_random_seed()
-		entries = [_random_entry(_random_seed, player_mode)]
+		entries = [_random_entry(_random_seed, player_mode, _random_options())]
 		_selected = entries[0]
 		tab_title = "★ Random map"
 	elif _level == CUSTOM_LEVEL:
@@ -1096,6 +1118,7 @@ func _choose_map(mode: int) -> void:
 	rows.add_theme_constant_override("separation", 2)
 	scroll.add_child(rows)
 	var row_buttons: Array = []
+	var option_chips: Array = []  # the ★ Random tab's option chips, each with its hint: [chip, hint]
 	for m in entries:
 		var t := Progress.best(m["id"])
 		var r := MenuParts.ListRow.new(str(m["name"]), "✓" if t >= 0.0 else "·", Kit.GREEN_OK if t >= 0.0 else Kit.TEXT_DIM,
@@ -1114,10 +1137,61 @@ func _choose_map(mode: int) -> void:
 			_focus_after = "reroll"
 			_choose_map(mode))
 		rows.add_child(reroll)
+		# What kind of map to make, and by what rules to play it: one chip of each set is on, and a pick makes the map
+		# again from the same seed. The sets are captioned like the Player Selector's (PLAYED BY, SKILL).
+		var picks := _random_options()
+		var sizes: Array = ["Any"]
+		sizes.append_array(MapGenerator.SIZE_NAMES)
+		var shapes: Array = ["Any"]
+		shapes.append_array(MapGenerator.SHAPE_NAMES)
+		var option_set := func(key: String, caption: String, names: Array, on: int, pick: Callable, hint: String) -> VBoxContainer:
+			var box := VBoxContainer.new()
+			box.add_theme_constant_override("separation", 3)
+			box.add_child(MenuParts.caption(caption))
+			var chips := MenuParts.chips(names, on, func(i: int) -> void:
+				pick.call(i)
+				_focus_after = "%s:%d" % [key, i]
+				_choose_map(mode), 15, key)
+			for chip in chips.get_children():
+				option_chips.append([chip, hint])
+			box.add_child(chips)
+			return box
+		var size_set: VBoxContainer = option_set.call("size", "Size", sizes, int(picks["size"]) + 1,
+			func(i: int) -> void: Progress.set_setting("random_size", i - 1), "Size · how far apart the bunkers are")
+		var shape_set: VBoxContainer = option_set.call("shape", "Shape", shapes, int(picks["shape"]) + 1,
+			func(i: int) -> void: Progress.set_setting("random_shape", i - 1), "Shape · the lie of the land")
+		var defences_set: VBoxContainer = option_set.call("defences", "Defences", MapGenerator.DEFENCES_NAMES, int(picks["defences"]),
+			func(i: int) -> void: Progress.set_setting("random_defences", i), "Defences · how many turrets guard the map")
+		var fleet_set: VBoxContainer = option_set.call("fleet", "Fleet", MapGenerator.FLEET_NAMES, int(picks["fleet"]),
+			func(i: int) -> void: Progress.set_setting("random_fleet", i), "Fleet · the vehicles each side has")
+		var heli_set: VBoxContainer = option_set.call("helicopters", "Helicopters", ["On", "Off"], 0 if picks["helicopters"] else 1,
+			func(i: int) -> void: Progress.set_setting("random_helicopters", i == 0), "Helicopters · off: nobody flies")
+		# A small map has no room for a neck or a bend: with one picked, the other is out.
+		for pair in [[size_set, "size"], [shape_set, "shape"]]:
+			var chips := (pair[0] as VBoxContainer).get_child(1)
+			for i in chips.get_child_count():
+				var fits := MapGenerator.fits(i - 1, picks["shape"]) if pair[1] == "size" else MapGenerator.fits(picks["size"], i - 1)
+				if not fits:
+					var chip := chips.get_child(i) as Chip
+					chip.disabled = true
+					chip.focus_mode = Control.FOCUS_NONE
+					chip.tooltip_text = "A small map has no room for an isthmus or a bend"
 		rows.add_child(_gap(6))
-		var blurb := "A new island each time, the same for both sides: each half is the other turned round."
+		rows.add_child(size_set)
+		rows.add_child(_gap(4))
+		rows.add_child(shape_set)
+		rows.add_child(_gap(4))
+		var pair_row := HBoxContainer.new()
+		pair_row.add_theme_constant_override("separation", 28)
+		pair_row.add_child(defences_set)
+		pair_row.add_child(heli_set)
+		rows.add_child(pair_row)
+		rows.add_child(_gap(4))
+		rows.add_child(fleet_set)
+		rows.add_child(_gap(8))
+		var blurb := "The same for both sides: each half is the other turned round."
 		if player_mode == "1player":
-			blurb = "A new island each time, held by the enemy: find their flag and bring it home."
+			blurb = "Held by the enemy: find their flag and bring it home."
 		rows.add_child(Kit.text(blurb, 14, Kit.TEXT_DIM))
 
 	# Right: the radar picture and the numbers.
@@ -1175,6 +1249,8 @@ func _choose_map(mode: int) -> void:
 	var note := "Locked levels open as you win the one before."
 	if _level == RANDOM_LEVEL:
 		note = "Random maps keep no best times."
+		if MapGenerator.eased(_random_options()):
+			note += " Light defences or a large fleet: no medals either."
 	elif _level == CUSTOM_LEVEL:
 		note = "Maps you saved from the map editor."
 	info.add_child(Kit.text(note, 14, Kit.TEXT_DIM))
@@ -1190,6 +1266,7 @@ func _choose_map(mode: int) -> void:
 			_start(_selected, mode), "Start · play the map")
 	go.primary = true
 	var verb := "host" if host else "start"
+	var map_hint := [""]  # the hint line of the map picked (an array: the lambdas below write it)
 
 	var select := func(i: int) -> void:
 		_selected = entries[i]
@@ -1203,8 +1280,17 @@ func _choose_map(mode: int) -> void:
 			figures[kind].text = str(p["vehicles"].get(kind, 0))
 		figures["turrets"].text = str(p["turrets"])
 		by.text = ("By %s" % p["author"]) if p["author"] != "" else ""
+		if _level == RANDOM_LEVEL:
+			var kind := str(_selected.get("kind", ""))  # what the generator made of it
+			by.text = kind.left(1).to_upper() + kind.substr(1)
 		by.visible = by.text != ""
-		bar.set_hint("%s · %s · ↑ ↓ map   ← → level   ↵ %s" % [level_name, _selected["name"], verb])
+		map_hint[0] = "%s · %s · ↑ ↓ map   ← → level   ↵ %s" % [level_name, _selected["name"], verb]
+		bar.set_hint(map_hint[0])
+	# An option chip says what it sets while it has the focus; the map's own line comes back after.
+	for pair in option_chips:
+		var chip: Chip = pair[0]
+		chip.focus_entered.connect(func() -> void: bar.set_hint("%s   ← → choose   ↵ pick" % pair[1]))
+		chip.focus_exited.connect(func() -> void: bar.set_hint(map_hint[0]))
 	for i in row_buttons.size():
 		var r: MenuParts.ListRow = row_buttons[i]
 		# Keyboard and pad: moving onto a map picks it, Enter starts it. Mouse: a click picks, a click on the picked

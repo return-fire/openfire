@@ -1597,16 +1597,27 @@ func _sfx_seat(seat: Seat, name_: String) -> void:
 		_to_client("net_sfx", [name_])
 
 
-## Achievements count for a human player at this screen (not autoplay smoke tests, not the other side online).
-## A generated map ("random:") or an editor test drive ("custom:"): no best times, and a self-made map earns no
-## achievements (it could be built to be trivial).
+## Whether a match on the map with this id can earn medals and count towards them: not a self-made map ("custom:":
+## it could be built to be trivial), nor a random one set to be easier than the usual (light defences or a large
+## fleet: `MapGenerator.eased`; its id says so, here and on an online guest's side).
+static func medals_count(id: String) -> bool:
+	if id.begins_with("custom:"):
+		return false
+	if id.begins_with("random:"):
+		return not MapGenerator.eased(MapGenerator.options_from(id.split(":").slice(2)))
+	return true
+
+
+## Achievements count for a human player at this screen (not autoplay smoke tests, not the other side online), on a
+## map where medals count (`medals_count`). A generated map ("random:") or an editor test drive ("custom:") keeps
+## no best times.
 func _unlisted_map() -> bool:
 	var id := str(map_entry.get("id", ""))
 	return id.begins_with("random:") or id.begins_with("custom:")
 
 
 func _counts_for_achievements(team: int) -> bool:
-	if autoplay or str(map_entry.get("id", "")).begins_with("custom:"):
+	if autoplay or not medals_count(str(map_entry.get("id", ""))):
 		return false
 	for seat in seats:
 		if seat.local and seat.team == team:

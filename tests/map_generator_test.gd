@@ -1,7 +1,9 @@
 ## Random maps (`MapGenerator`): the same seed gives the same map; every shape, size and fortress layout turns up;
 ## both sides get the same base, turned round, piece for piece; a road joins the bunkers; every gate has a turret
 ## either side and every wall ends in turrets; each fortress's road runs unbroken from its bunker to its gate; every
-## depot's pad is open ground; and nothing stands on a bridge or in the water that isn't made for it. One-player maps (`generate(seed, 1)`): the player has the only bunker and no flag house, the enemy has
+## depot's pad is open ground; and nothing stands on a bridge or in the water that isn't made for it. The player's
+## options (a size, a shape, the defences, the fleet, no helicopters) give a map of that kind, and none of them the
+## map the seed always gave. One-player maps (`generate(seed, 1)`): the player has the only bunker and no flag house, the enemy has
 ## the flag houses and turrets, the same rules hold, and a jeep can drive from the bunker to every enemy flag house.
 ##   Godot --headless --path . -s tests/map_generator_test.gd
 extends "res://tests/test_base.gd"
@@ -113,8 +115,70 @@ func _initialize() -> void:
 					steps += 1
 				ok = ok or (steps >= 5 and MapRules.is_gate(m.tile(c.x, c.y)))
 			_check(ok, "seed %d: team %d's road runs from the bunker to its gate" % [s, team])
+	_options()
 	_one_player()
 	_finish()
+
+
+## The options a player can set for a random map (`MapGenerator.make`).
+func _options() -> void:
+	var plain := MapGenerator.generate(7)
+	_check(MapGenerator.generate(7, 2, {}).tiles == plain.tiles
+		and MapGenerator.generate(7, 2, {"size": -1, "shape": -1, "defences": MapGenerator.Defences.NORMAL, "fleet": MapGenerator.Fleet.STANDARD, "helicopters": true}).tiles == plain.tiles,
+		"options: none, or all at the usual, is the seed's own map")
+	# A size and a shape asked for are the ones made, whatever the seed drew.
+	var wrong: Array[String] = []
+	for s in range(1, 9):
+		for a_size in MapGenerator.SIZE_NAMES.size():
+			for a_shape in MapGenerator.SHAPE_NAMES.size():
+				if not MapGenerator.fits(a_size, a_shape):
+					continue
+				var g := MapGenerator.make(s, 2, {"size": a_size, "shape": a_shape})
+				if g == null or g.size != a_size or g.shape != a_shape:
+					wrong.append("seed %d, %s %s: %s" % [s, MapGenerator.SIZE_NAMES[a_size], MapGenerator.SHAPE_NAMES[a_shape], g.describe() if g else "no map"])
+	_check(wrong.is_empty(), "options: a size and a shape asked for are the ones made %s" % [wrong.slice(0, 3)])
+	# A neck or a bend needs room: never on a small map, asked for or not.
+	var cramped: Array[String] = []
+	for s in range(1, 21):
+		for o in [{"shape": MapGenerator.Shape.BEND}, {"shape": MapGenerator.Shape.ISTHMUS}, {"size": MapGenerator.Size.SMALL},
+				{"size": MapGenerator.Size.SMALL, "shape": MapGenerator.Shape.BEND}]:
+			var g := MapGenerator.make(s, 2, o)
+			if g == null or not MapGenerator.fits(g.size, g.shape):
+				cramped.append("seed %d %s" % [s, o])
+	_check(cramped.is_empty(), "options: no small isthmus or bend comes out of any of them %s" % [cramped.slice(0, 3)])
+	_check(not MapGenerator.fits(MapGenerator.Size.SMALL, MapGenerator.Shape.BEND) and MapGenerator.fits(-1, MapGenerator.Shape.BEND)
+		and MapGenerator.fits(MapGenerator.Size.SMALL, MapGenerator.Shape.ATOLL), "options: `fits` says which pairs go together")
+	# Defences: fewer turrets, the usual, more; the rules hold at both ends.
+	var turrets := [0, 0, 0]
+	var broken: Array[String] = []
+	for s in range(1, 11):
+		for d in 3:
+			var m := MapGenerator.generate(s, 2, {"defences": d})
+			for id in m.tiles:
+				if MapRules.is_turret(id):
+					turrets[d] += 1
+			broken += MapRules.violations(func(c: Vector2i) -> int: return m.tile(c.x, c.y) if c.x >= 0 and c.y >= 0 and c.x < 128 and c.y < 128 else -1, 128, 128)
+			if not _unpaired(m).is_empty():
+				broken.append("seed %d, defences %d: a piece without its mirror" % [s, d])
+	_check(turrets[0] * 1.25 < turrets[1] and turrets[1] * 1.25 < turrets[2], "options: light, normal and heavy defences have ever more turrets %s" % [turrets])
+	_check(broken.is_empty(), "options: gates and walls keep their turrets, and the sides stay alike, however defended %s" % [broken.slice(0, 3)])
+	# The fleet and the helicopters are the match's rules, in the map's header; the land is the seed's own.
+	var big := MapGenerator.generate(7, 2, {"fleet": MapGenerator.Fleet.LARGE, "helicopters": false})
+	var small := MapGenerator.generate(7, 2, {"fleet": MapGenerator.Fleet.SMALL})
+	_check(big.tiles == plain.tiles and small.tiles == plain.tiles, "options: the fleet changes no tile")
+	_check([plain.jeep_lives, plain.tank_lives, plain.helicopter_lives, plain.asv_lives] == [8, 3, 3, 3], "options: the standard fleet is 8 jeeps and 3 of the rest")
+	_check([big.jeep_lives, big.tank_lives, big.helicopter_lives, big.asv_lives] == [12, 5, 0, 5], "options: a large fleet without helicopters")
+	_check([small.jeep_lives, small.tank_lives, small.helicopter_lives, small.asv_lives] == [4, 2, 2, 2], "options: a small fleet")
+	var back := RfmMap.parse(big.to_bytes())
+	_check(back != null and back.helicopter_lives == 0 and back.jeep_lives == 12, "options: the rules survive the map file (how they reach an online guest)")
+	# The words an id carries.
+	_check(MapGenerator.option_words({}).is_empty() and MapGenerator.option_words({"size": -1, "shape": -1, "defences": 1, "fleet": 1, "helicopters": true}).is_empty(),
+		"options: the usual has no words")
+	var all := {"size": MapGenerator.Size.LARGE, "shape": MapGenerator.Shape.ATOLL, "defences": MapGenerator.Defences.HEAVY, "fleet": MapGenerator.Fleet.SMALL, "helicopters": false}
+	var words := MapGenerator.option_words(all)
+	_check(":".join(words) == "large:atoll:heavy:small-fleet:no-helicopters", "options: as words: %s" % ":".join(words))
+	_check(MapGenerator.options_from(words) == all, "options: and back from the words")
+	_check(MapGenerator.options_from(PackedStringArray(["nonsense", "small"])) == {"size": MapGenerator.Size.SMALL}, "options: words it doesn't know are passed over")
 
 
 ## Whether roads, gates and bridges alone lead from one bunker to the other.

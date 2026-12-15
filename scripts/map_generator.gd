@@ -36,6 +36,16 @@ enum Shape { ISLAND, ISTHMUS, BEND, ATOLL }
 enum Size { SMALL, MEDIUM, LARGE }
 const SHAPE_NAMES: Array[String] = ["island", "isthmus", "bend", "atoll"]
 const SIZE_NAMES: Array[String] = ["small", "medium", "large"]
+## How heavily a map is defended (the "defences" option): its turrets out in the field, along the streets and round
+## the outposts are this many times the usual. Gates and wall ends keep their turrets whatever it says (`MapRules`).
+enum Defences { LIGHT, NORMAL, HEAVY }
+const DEFENCES_NAMES: Array[String] = ["light", "normal", "heavy"]
+const DEFENCES_FACTOR := [0.5, 1.0, 1.8]
+## Each side's vehicles (the "fleet" option), as jeeps, tanks, helicopters and ASVs: the standard one is what most of
+## the original's maps give, and its largest for all but the helicopters.
+enum Fleet { SMALL, STANDARD, LARGE }
+const FLEET_NAMES: Array[String] = ["small", "standard", "large"]
+const FLEETS := [[4, 2, 2, 2], [8, 3, 3, 3], [12, 5, 5, 5]]
 ## Half the distance between the bunkers, in tiles, per size (the hand-made maps of levels 2 to 4 run from under 20
 ## apart to nearly 100).
 const BASE_REACH := [[11.0, 20.0], [20.0, 31.0], [31.0, 44.0]]
@@ -166,6 +176,15 @@ var size := Size.SMALL
 var town := false  # a town round the bunker; otherwise a fortress, laid out as LAYOUTS[layout]
 var layout := 0
 var map: RfmMap
+## What the player asked for (`make`'s options): a size and a shape, −1 for whatever the seed draws, and how heavily
+## defended.
+var want_size := -1
+var want_shape := -1
+var defences := Defences.NORMAL
+## The match's rules, which a map carries in its header: how many vehicles each side has, and whether helicopters
+## are among them (a dozen of the original's maps have none).
+var fleet := Fleet.STANDARD
+var helicopters := true
 var attempts := 0  # how many tries the seed took
 var rejected := ""  # why `_build` gave up on an attempt, for the tools
 var _quarter := 0  # the quarter turn that points team 0's base along the land (`_facing`)
@@ -197,18 +216,28 @@ var _depots_left := 0  # field depots still to place (`_place_field_buildings`)
 var _solo := false  # a one-player map (`_make_solo`)
 
 
-## A random map for `players` (1 or 2); null if no attempt made a playable one.
-static func generate(seed_value: int, players: int = 2) -> RfmMap:
-	var g := make(seed_value, players)
+## A random map for `players` (1 or 2); null if no attempt made a playable one. `options` as for `make`.
+static func generate(seed_value: int, players: int = 2, options: Dictionary = {}) -> RfmMap:
+	var g := make(seed_value, players, options)
 	return g.map if g != null else null
 
 
 ## The generator that made the map for a seed: its `map`, and what it drew for it (`shape`, `size`, `town`, `layout`).
 ## Null if no attempt made a playable map.
-static func make(seed_value: int, players: int = 2) -> MapGenerator:
+##
+## `options` are the player's picks, each left out for the usual: "size" (a Size) and "shape" (a Shape) take the
+## seed's draw out of its hands, "defences" (a Defences) thins the turrets out or thickens them, "fleet" (a Fleet)
+## and "helicopters" (false: none) set the vehicles each side gets. A seed with no options gives the map it always
+## gave: the draws are all still made, and overridden afterwards.
+static func make(seed_value: int, players: int = 2, options: Dictionary = {}) -> MapGenerator:
 	for attempt in (12 if players == 2 else 24):
 		var g := MapGenerator.new()
 		g._solo = players == 1
+		g.want_size = clampi(int(options.get("size", -1)), -1, Size.LARGE)
+		g.want_shape = clampi(int(options.get("shape", -1)), -1, Shape.ATOLL)
+		g.defences = clampi(int(options.get("defences", Defences.NORMAL)), Defences.LIGHT, Defences.HEAVY)
+		g.fleet = clampi(int(options.get("fleet", Fleet.STANDARD)), Fleet.SMALL, Fleet.LARGE)
+		g.helicopters = bool(options.get("helicopters", true))
 		g.map = g._build(seed_value * 31 + attempt)
 		if g.map != null:
 			g.map.map_name = "Random %d" % seed_value
@@ -217,9 +246,58 @@ static func make(seed_value: int, players: int = 2) -> MapGenerator:
 	return null
 
 
-## "large atoll, citadel": what a map is, for the tools and tests.
+## "large atoll, citadel": what a map is, for the map list, the tools and the tests.
 func describe() -> String:
 	return "%s %s, %s" % [SIZE_NAMES[size], SHAPE_NAMES[shape], "town" if town else LAYOUT_NAMES[layout]]
+
+
+## Whether the options make a match easier than the usual: thin defences, or more vehicles to spend. A random map
+## made that way earns no medals (`Game.medals_count`).
+static func eased(options: Dictionary) -> bool:
+	return int(options.get("defences", Defences.NORMAL)) == Defences.LIGHT or int(options.get("fleet", Fleet.STANDARD)) == Fleet.LARGE
+
+
+## Whether a map of that size can have that shape (−1 for either: any): a small one has no room for a neck or a bend.
+static func fits(a_size: int, a_shape: int) -> bool:
+	return not (a_size == Size.SMALL and a_shape in [Shape.ISTHMUS, Shape.BEND])
+
+
+## The options as the words a map's id carries after its seed ("random:12:large:atoll:heavy:no-helicopters"), in a
+## fixed order, and back again; the usual (any size, any shape, normal defences, the standard fleet with its
+## helicopters) has no word.
+static func option_words(options: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	var a_size := int(options.get("size", -1))
+	var a_shape := int(options.get("shape", -1))
+	var a_defences := int(options.get("defences", Defences.NORMAL))
+	if a_size >= 0 and a_size < SIZE_NAMES.size():
+		out.append(SIZE_NAMES[a_size])
+	if a_shape >= 0 and a_shape < SHAPE_NAMES.size():
+		out.append(SHAPE_NAMES[a_shape])
+	if a_defences != Defences.NORMAL and a_defences >= 0 and a_defences < DEFENCES_NAMES.size():
+		out.append(DEFENCES_NAMES[a_defences])
+	var a_fleet := int(options.get("fleet", Fleet.STANDARD))
+	if a_fleet != Fleet.STANDARD and a_fleet >= 0 and a_fleet < FLEET_NAMES.size():
+		out.append(FLEET_NAMES[a_fleet] + "-fleet")
+	if not bool(options.get("helicopters", true)):
+		out.append("no-helicopters")
+	return out
+
+
+static func options_from(words: PackedStringArray) -> Dictionary:
+	var out := {}
+	for w in words:
+		if w in SIZE_NAMES:
+			out["size"] = SIZE_NAMES.find(w)
+		elif w in SHAPE_NAMES:
+			out["shape"] = SHAPE_NAMES.find(w)
+		elif w in DEFENCES_NAMES:
+			out["defences"] = DEFENCES_NAMES.find(w)
+		elif w.ends_with("-fleet") and w.trim_suffix("-fleet") in FLEET_NAMES:
+			out["fleet"] = FLEET_NAMES.find(w.trim_suffix("-fleet"))
+		elif w == "no-helicopters":
+			out["helicopters"] = false
+	return out
 
 
 func _build(s: int) -> RfmMap:
@@ -269,20 +347,24 @@ func _build(s: int) -> RfmMap:
 	m.multiplayer = not _solo
 	m.author = "Generator"
 	m.difficulty = 3
-	m.jeep_lives = 8
-	m.tank_lives = 3
-	m.helicopter_lives = 3
-	m.asv_lives = 3
+	m.jeep_lives = FLEETS[fleet][0]
+	m.tank_lives = FLEETS[fleet][1]
+	m.helicopter_lives = FLEETS[fleet][2] if helicopters else 0
+	m.asv_lives = FLEETS[fleet][3]
 	m.drones = 0
 	m.tiles = _tiles
 	return m
 
 
-## The map's size and shape, and its fortress's layout, drawn from the seed. A small map is an island or an atoll:
-## its bases are too close together for a neck or a bend to show.
+## The map's size and shape, and its fortress's layout, drawn from the seed; a size or shape the player asked for
+## (`want_size`, `want_shape`) takes the draw's place, after it is made, so the rest of the map's draws stay as they
+## were. A small map is an island or an atoll: its bases are too close together for a neck or a bend to show, so
+## asking for one of those makes the map at least medium.
 func _plan() -> void:
 	var roll := _rng.randf()
 	size = Size.SMALL if roll < 0.3 else (Size.MEDIUM if roll < 0.7 else Size.LARGE)
+	if want_size >= 0:
+		size = want_size as Size
 	roll = _rng.randf()
 	if size == Size.SMALL:
 		shape = Shape.ISLAND if roll < 0.65 else Shape.ATOLL
@@ -294,6 +376,10 @@ func _plan() -> void:
 		shape = Shape.BEND
 	else:
 		shape = Shape.ATOLL
+	if want_shape >= 0:
+		shape = want_shape as Shape
+		if not fits(size, shape):
+			size = Size.MEDIUM
 	layout = _rng.randi() % LAYOUTS.size()
 	_depots_left = _rng.randi_range(FIELD_DEPOTS[size][0], FIELD_DEPOTS[size][1])
 
@@ -301,6 +387,16 @@ func _plan() -> void:
 ## A count that grows with the map's land: `n` on an average small map (LAND_UNIT tiles), never fewer.
 func _scaled(n: int) -> int:
 	return maxi(n, roundi(n * _land / LAND_UNIT))
+
+
+## A count of turrets as heavily as the map is to be defended (`defences`), at least `least`.
+func _defended(n: int, least: int = 1) -> int:
+	return maxi(roundi(n * DEFENCES_FACTOR[defences]), least)
+
+
+## A chance of a turret, likewise.
+func _defended_chance(p: float) -> float:
+	return minf(p * DEFENCES_FACTOR[defences], 1.0)
 
 
 # ── shape ─────────────────────────────────────────────────────────────────────
@@ -1085,7 +1181,7 @@ func _fix_road_tiles() -> void:
 ## streets into the field, now and then two rows deep so the town has blocks. Turrets stand at the street ends.
 func _line_streets() -> void:
 	var b := _bases[0]
-	var turret_share := _rng.randf_range(0.15, 0.3)
+	var turret_share := _defended_chance(_rng.randf_range(0.15, 0.3))
 	var near := _rng.randf_range(0.6, 0.85)
 	var cells := _streets.duplicate()
 	for i in cells.size():  # a random order, so what fills up first varies
@@ -1106,7 +1202,7 @@ func _line_streets() -> void:
 					_place_pair(back, _pick_town_piece(turret_share * 0.5))
 	for e in _street_ends:
 		var c: Vector2i = e[0] + e[1]
-		if _rng.randf() < 0.6:
+		if _rng.randf() < _defended_chance(0.6):
 			_place_pair(c, TURRET if _rng.randf() < 0.8 else BIG_TURRET)
 
 
@@ -1146,7 +1242,7 @@ func _place_town_walls() -> void:
 ## Turrets out in the field, mirrored: on land, away from both bunkers' yards, a few tiles apart; more of them the
 ## more land there is.
 func _place_field_turrets() -> void:
-	var want := _scaled(_rng.randi_range(6, 12))
+	var want := _defended(_scaled(_rng.randi_range(6, 12)), 2)
 	var placed: Array[Vector2i] = []
 	for attempt in 400 + want * 20:
 		if placed.size() >= want:
@@ -1223,7 +1319,7 @@ func _place_field_buildings() -> void:
 			continue
 		placed.append(c)
 		var steps := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]
-		if _rng.randf() < 0.6:
+		if _rng.randf() < _defended_chance(0.6):
 			_place_pair(c + steps[_rng.randi() % steps.size()], TURRET)
 		if _rng.randf() < 0.5:
 			_place_pair(c + steps[_rng.randi() % steps.size()], TOWN_BUILDINGS[_rng.randi() % TOWN_BUILDINGS.size()])
@@ -1453,7 +1549,7 @@ func _make_solo() -> bool:
 ## the player's side), on open land off the roads.
 func _reinforce_enemy() -> void:
 	var flags := _cells_with(FLAG_HOUSE[1])
-	var want := _rng.randi_range(2, 4)
+	var want := _defended(_rng.randi_range(2, 4))
 	var placed := 0
 	for attempt in 200:
 		if placed >= want or flags.is_empty():

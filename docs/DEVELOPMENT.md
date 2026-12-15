@@ -168,6 +168,16 @@ Every map is mirrored, with a base for each side and a road from bunker to bunke
 - **Base:** a town, or a fortress laid out as a front wall, a bastion or a citadel (`LAYOUTS`).
 - **Crossing:** open land, a ford, or a strait with two bridges.
 
+The ★ RANDOM tab lets the player take some of that out of the seed's hands, and set the match's rules: a size, a
+shape, the defences (light, normal or heavy: how many turrets), each side's fleet (small, standard or large) and
+whether it has helicopters. These are for random maps only; the original's maps keep the rules they came with. The
+picks are saved with the settings and go to `MapGenerator.make(seed, players, options)`. The rules are in the map's
+header, so they reach an online guest with the map. A map made easier than the usual (light defences or a large
+fleet) earns no medals, as a map from the editor doesn't (`Game.medals_count`). A map's id carries its options after
+the seed
+(`random:12:large:atoll:heavy:no-helicopters`, `MapGenerator.option_words`), and a seed with none gives the map it
+always gave: the generator still makes every draw and overrides it afterwards.
+
 `MapGenerator.make(seed)` returns the generator with what it drew (`describe()`: "large atoll, citadel"). The same
 seed gives the same map, which `map_generator_test` holds to with fingerprints. The generator keeps its own sums that
 decide a tile to plain arithmetic (`MapGenerator._length`), because compiled vector maths can differ in the last bit
@@ -218,7 +228,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | Switch                                        | Does                                                                  |
 | --------------------------------------------- | --------------------------------------------------------------------- |
 | `--mode=solo\|hotseat\|cpu\|host\|join`       | Start that mode directly (needs `--map`, except join; `custom:<file>` for an editor map) |
-| `--map=<id>`                                  | A map id from `data/maps.json`, or `random:<seed>` / `random:solo<seed>` |
+| `--map=<id>`                                  | A map id from `data/maps.json`, or `random:<seed>` / `random:solo<seed>`, with options after it (`random:12:large:atoll:heavy`) |
 | `--ai=easy\|normal\|hard`                     | Versus computer skill (default: the one picked in its setup)          |
 | `--ceasefire=MIN`                             | Two-player modes: minutes neither side can hurt the other             |
 | `--ip=<address>`                              | Join address                                                          |
@@ -230,6 +240,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--gallery[=vehicles\|closeup]`               | Model review sheet                                                    |
 | `--screen=<menu screen>`                      | Open a menu screen (`title`, `newgame`, `maps`, `editor`, `credits`, …) |
 | `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
+| `--level=<n>`                                 | With a map list screen (`maps`, `hotseatmaps`, `cpumaps`): open that tab (0: ★ Random, -1: Add-ons) |
 | `--fps[=<seconds>]`                           | Measure a match for 5 s (or as given), vertical sync off, then quit: see below |
 | `--unlock-all`                                | Open every level in the map picker                                    |
 | `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
@@ -265,9 +276,9 @@ Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The ma
 tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
 
 About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`,
-`guest_prediction`, `jeep_float`,
-`launcher`, `map_generator`, `online_board`, `original_import`, `progress`, `stm_film`, `team_palette`, `title`,
-`troop` and `volume`. The rest play the original's maps, sounds or music: without an imported copy or `media/` they
+`guest_prediction`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
+`random_options`, `stm_film`, `team_palette`, `title`, `troop` and `volume`. The rest play the original's maps, sounds
+or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
 
 GitHub runs every test on each push and pull request (`.github/workflows/tests.yml`, Godot 4.8 on Linux). A fresh
@@ -302,6 +313,7 @@ touches gameplay.
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
 | `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
+| `random_options_test.gd`  | the ★ Random tab: a pick is saved and makes the same seed's map again of that kind and by those rules; a small map has no isthmus or bend; an id with its options gives that map |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
