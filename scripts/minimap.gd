@@ -61,6 +61,11 @@ static func preview_image(w: MapWorld) -> Image:
 			var t := w.tile_info(col, row)
 			var c := TileDb.average_color(w.tile_id(col, row))
 			var item = t.get("item")
+			if Scenery.repaints_ground():
+				# The land as the player's scenery paints it (a tile's average, by what most of it is).
+				var kind := Scenery.Ground.SEABED if t.get("terrain") == "water" else (Scenery.Ground.ROAD if item == "road" else
+					(Scenery.Ground.GRASS if c.g > c.r * 0.98 else Scenery.Ground.SAND))
+				c = Scenery.ground(c, kind)
 			if item in ["palm", "bush", "bed"]:
 				c = Color(0.3, 0.5, 0.22)
 			elif item != null and item != "road" and t.get("terrain") != "water":

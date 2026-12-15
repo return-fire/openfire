@@ -286,6 +286,10 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 		flags.append(flag)
 
 	_build_views()
+	if Scenery.number("snowfall") > 0.0:
+		var watching: Array = seats.filter(func(s: Seat) -> bool: return s.view != null)
+		for i in watching.size():
+			add_child(Snowfall.over(watching[i].view.camera, i, watching.size()))
 	if mode == Mode.VS_CPU:
 		seats[1].ai = AiPlayer.new(self, seats[1], ai_difficulty)
 		seats[1].ai.prepare()
@@ -374,7 +378,7 @@ func _build_environment() -> void:
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-55), deg_to_rad(-35), 0)
+	sun.rotation = Vector3(deg_to_rad(Scenery.number("sun_pitch")), deg_to_rad(-35), 0)
 	sun.light_energy = Scenery.number("sun_energy")
 	sun.light_color = Scenery.color("sun")
 	sun.shadow_enabled = true
@@ -499,7 +503,7 @@ func deploy(seat: Seat, kind: String) -> void:
 	_after(Vehicle.RISE_TIME * 0.7, func() -> void:
 		for i in 6:
 			var a := TAU * i / 6.0
-			fx.puff(MapWorld.to_3d(seat.pad.x + cos(a) * 1.8, seat.pad.y + sin(a) * 1.8, 0.2), 0.6, Color(0.85, 0.75, 0.58, 0.6), 1.0))
+			fx.puff(MapWorld.to_3d(seat.pad.x + cos(a) * 1.8, seat.pad.y + sin(a) * 1.8, 0.2), 0.6, Scenery.dust(Color(0.85, 0.75, 0.58, 0.6)), 1.0))
 	_update_music()
 
 
@@ -1278,7 +1282,7 @@ func _tick_trails(dt: float) -> void:
 			var widths := {"jeep": [0.8, 0.28], "tank": [1.06, 0.56], "asv": [1.08, 0.4]}
 			var wd: Array = widths[v.kind]
 			track_marks.stamp(v.x - sin(v.heading) * v.radius * 0.6, v.z - cos(v.heading) * v.radius * 0.6, v.heading, wd[0], wd[1], maxf(0.5, speed * 0.075))
-			fx.puff(MapWorld.to_3d(p.x, p.y, 0.2), 0.35 + speed * 0.03, Color(0.85, 0.72, 0.52, 0.55), 0.8)
+			fx.puff(MapWorld.to_3d(p.x, p.y, 0.2), 0.35 + speed * 0.03, Scenery.dust(Color(0.85, 0.72, 0.52, 0.55)), 0.8)
 	_wreck_smoke_clock += 1
 	if _wreck_smoke_clock % 3 != 0:
 		return
@@ -1335,7 +1339,7 @@ func _downwash(v: Vehicle) -> void:
 		var a := randf() * TAU
 		var r := randf_range(1.5, 3.2)
 		var y := TerrainView.WATER_Y + 0.1 if wet else 0.15
-		var c := Color(0.9, 0.96, 1.0, 0.55) if wet else Color(0.86, 0.74, 0.55, 0.35)
+		var c := Color(0.9, 0.96, 1.0, 0.55) if wet else Scenery.dust(Color(0.86, 0.74, 0.55, 0.35))
 		fx.puff(MapWorld.to_3d(v.x + cos(a) * r, v.z + sin(a) * r, y), 0.4, c, 0.7)
 
 

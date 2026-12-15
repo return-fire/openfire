@@ -320,7 +320,7 @@ func dust(at: Vector3) -> void:
 	for i in 10:
 		var a := TAU * i / 10.0 + randf() * 0.3
 		var start := at + Vector3(cos(a) * 1.2, 0.4, sin(a) * 1.2)
-		_blob(start, randf_range(0.9, 1.4), Color(0.78, 0.7, 0.58, 0.7), randf_range(1.4, 2.2), 2.4, 0.6)
+		_blob(start, randf_range(0.9, 1.4), Scenery.dust(Color(0.78, 0.7, 0.58, 0.7)), randf_range(1.4, 2.2), 2.4, 0.6)
 		var cloud := get_child(get_child_count() - 1) as Node3D
 		create_tween().tween_property(cloud, "position", start + Vector3(cos(a) * 2.5, 0.8, sin(a) * 2.5), 1.6).set_ease(Tween.EASE_OUT)
 
@@ -926,7 +926,7 @@ func _land(p: Dictionary, flag: int) -> bool:
 	else:
 		if surface == "concrete":
 			name_ = "shellConcrete"
-		_blob(at + Vector3(0, 0.1, 0), 0.3, Color(0.78, 0.7, 0.58, 0.7), 0.5, 2.0, 0.3)
+		_blob(at + Vector3(0, 0.1, 0), 0.3, Scenery.dust(Color(0.78, 0.7, 0.58, 0.7)), 0.5, 2.0, 0.3)
 	var rec: Dictionary = destruction().get("effects", {}).get(name_, {})
 	for s in rec.get("sounds", []):
 		# A landing piece plays the quiet "Sm" records (SmDirt, SmConcrete at −13.6 dB, `Audio.RECORDS`), not a round's.

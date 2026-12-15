@@ -772,6 +772,10 @@ static func prop_mesh(tile: Dictionary, stage: int, col: int, row: int, ends: in
 	if _cache.has(key):
 		return _cache[key]
 	var k := MeshKit.new()
+	# The scenery's snow lies on what stands, not on what has just been blown up, nor on the bunker's pad, whose
+	# hazard stripes say where home is (`Scenery.use` drops these meshes when the scenery changes).
+	k.snow = Scenery.number("snow") if stage != 2 and item != "bunker" else 0.0
+	k.snow_color = Scenery.color("snow_color")
 	_build_prop(k, str(shape) if shape != null else "", str(item) if item != null else "", stage, team, variant, tile, ends)
 	var mesh := k.commit()
 	_cache[key] = mesh
@@ -791,13 +795,15 @@ static func _build_prop(k: MeshKit, shape: String, item: String, stage: int, tea
 		_bunker_pad(k, paint)
 		return
 	if shape.begins_with("BNO_PALM") or (item == "palm" and shape == ""):
-		_palm(k, variant, destroyed, _height(tile, 2.6), shape == "BNO_PALM_2S")
+		tree(k, variant, destroyed, _height(tile, 2.6), shape == "BNO_PALM_2S")
 		return
 	if shape == "BNO_TREE_S":
 		_tree(k, variant, destroyed)
 		return
 	if shape == "BNO_CACTUS":
-		if not destroyed:
+		if Scenery.text("tree") == "pine":
+			_bush(k, variant, destroyed, true)  # no cactus where firs grow: a low bush, which crushes the same
+		elif not destroyed:
 			_cactus(k, variant)
 		return
 	if item == "bush":
@@ -870,6 +876,51 @@ static func palm_fall_yaw(col: int, row: int) -> float:
 
 static func _palm_log_yaw(variant: int) -> float:
 	return variant * 1.6 - 0.35
+
+
+## What stands where the map has a palm, in the scenery in use (`Scenery`): a palm or a pine, `h` tall, two from one
+## foot when `double`; `destroyed`: what is left of it on the ground. The map's tile, what it blocks and how it falls
+## are the palm's in every scenery.
+static func tree(k: MeshKit, variant: int, destroyed: bool, h: float, double: bool = false) -> void:
+	if Scenery.text("tree") == "pine":
+		_pine(k, variant, destroyed, h, double)
+	else:
+		_palm(k, variant, destroyed, h, double)
+
+
+## A fir in the pine's blocky build (`_tree`): a square trunk and four shrinking tiers, each turned a little, as tall
+## as the palm it stands in for; `double` is two smaller ones side by side. Felled: the stump, the trunk lying where
+## the palm's would (`_palm_log_yaw`), its tiers flat along it.
+static func _pine(k: MeshKit, variant: int, destroyed: bool, h: float, double: bool = false) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = variant * 13 + 5
+	var trunk := WOOD.darkened(0.12)
+	var green := Scenery.color("pine")
+	if destroyed:
+		var a := _palm_log_yaw(variant)
+		k.xf = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.8), Vector3.ZERO)  # stays inside its cell
+		_bevel(k, Vector3(0, 0.2, 0), Vector3(0.42, 0.4, 0.42), trunk, 0.03)
+		_splinters(k, Vector3(0, 0.4, 0), 0.42, rng)
+		var from := Vector3(0.35, 0.18, 0.15)
+		var lying := _rot_y(a) * _rot_z(-PI / 2)
+		_log(k, from, a, 2.1, 0.17, 0.08, 5, trunk)
+		_splinters(k, from, 0.36, rng, _rot_y(a) * _rot_z(PI / 2))
+		for i in 4:
+			var w := (1.5 - i * 0.3) * (0.75 if double else 1.0)
+			var at := from + lying * Vector3(0, 0.55 + i * 0.42, 0) + Vector3(0, 0.05, 0)
+			_bevel(k, at, Vector3(w, 0.36, w * 0.5), green.lightened(i * 0.04 + rng.randf_range(-0.04, 0.04)), 0.08, lying * _rot_y(i * 0.3))
+		k.xf = Transform3D.IDENTITY
+		return
+	var count := 2 if double else 1
+	for j in count:
+		var s := (h / 2.9) * (1.0 if not double else 0.78 - j * 0.1)
+		var at := Vector3.ZERO if not double else _rot_y(variant * 1.7 + 0.4 + PI * j) * Vector3(0.5, 0, 0)
+		var turn := variant * 0.4 + j * 0.9
+		_bevel(k, at + Vector3(0, 0.35 * s, 0), Vector3(0.3, 0.7, 0.3) * s, trunk, 0.04)
+		for i in 4:
+			var w := (1.8 - i * 0.4) * s
+			_bevel(k, at + Vector3(0, (0.75 + i * 0.5) * s, 0), Vector3(w, 0.52 * s, w), green.lightened(i * 0.05), 0.12 * s, _rot_y(turn + i * 0.35))
+		_bevel(k, at + Vector3(0, 2.8 * s, 0), Vector3(0.3, 0.34, 0.3) * s, green.lightened(0.2), 0.05)
 
 
 ## A palm: one curved ringed trunk under a crown of drooping fronds, or (`double`, the original's BNO_PALM_2S, which

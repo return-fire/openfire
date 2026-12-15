@@ -14,7 +14,6 @@ const SHAFT_HALF := 2.2
 const SHAFT_BOTTOM := -12.4
 const LAUNCH_TIME := 1.9
 const RETURN_TIME := 1.6
-const SKY := Color(0.36, 0.67, 0.72)
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
 const STEEL := Color(0.3, 0.33, 0.36)
@@ -78,7 +77,7 @@ func _build_scene(_stats: Dictionary) -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = SKY
+	e.background_color = Scenery.color("pool_sky")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.62, 0.66, 0.78)
 	e.ambient_light_energy = 0.45
@@ -284,18 +283,20 @@ func _build_surface() -> void:
 		if absf(x) < SHAFT_HALF + 0.2:
 			continue
 		var h := 0.3 + rng.randf_range(0.0, 0.25)
-		k.box(Vector3(x, h * 0.5, -0.5), Vector3(1.0, h, 1.0), Color(0.78, 0.6, 0.38).lightened(rng.randf_range(-0.05, 0.05)), Basis.IDENTITY, Color(0.42, 0.55, 0.26).lightened(rng.randf_range(-0.05, 0.08)))
-	k.box(Vector3(0, 0.1, -24), Vector3(90, 0.3, 46), Color(0.8, 0.64, 0.42), Basis.IDENTITY, Color(0.8, 0.66, 0.44))  # ground beyond the cut
+		k.box(Vector3(x, h * 0.5, -0.5), Vector3(1.0, h, 1.0), Scenery.ground(Color(0.78, 0.6, 0.38), Scenery.Ground.SAND).lightened(rng.randf_range(-0.05, 0.05)), Basis.IDENTITY, Scenery.ground(Color(0.42, 0.55, 0.26), Scenery.Ground.GRASS).lightened(rng.randf_range(-0.05, 0.08)))
+	k.box(Vector3(0, 0.1, -24), Vector3(90, 0.3, 46), Color(0.8, 0.64, 0.42), Basis.IDENTITY, Scenery.ground(Color(0.8, 0.66, 0.44), Scenery.Ground.SAND))  # ground beyond the cut
 	_stage.add_child(k.instance("Surface"))
 	for i in 9:
 		var x := rng.randf_range(-30, 30)
 		if absf(x) < 6:
 			continue
 		var m := MeshKit.new()
+		m.snow = Scenery.number("snow")
+		m.snow_color = Scenery.color("snow_color")
 		if i % 3 == 0:
 			Models._bush(m, i % 4, false, false)
 		else:
-			Models._palm(m, i % 4, false, 2.6)
+			Models.tree(m, i % 4, false, 2.6)
 		var mi := m.instance("Plant")
 		mi.position = Vector3(x, 0.4, rng.randf_range(-10, -2))
 		_stage.add_child(mi)

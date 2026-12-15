@@ -578,18 +578,21 @@ func place_field_mines(count: int, seed_value: int) -> void:
 
 
 static var _mine_mesh: Mesh
+static var _mine_scenery := ""  # the scenery `_mine_mesh` was built in
 static var _lamp_on: StandardMaterial3D
 static var _lamp_off: StandardMaterial3D
 
 
 ## The mine's body mesh (also used for the motor pool's ammo icons).
 static func mine_mesh() -> Mesh:
-	if _mine_mesh == null:
-		# After the original's sprite: a disc chequered rust-grey and grey, a dark-red ring round the red lamp.
+	if _mine_mesh == null or _mine_scenery != Scenery.in_use():
+		# After the original's sprite: a disc chequered rust-grey and grey, a dark-red ring round the red lamp. On
+		# snow it is whitewashed (`Scenery.camouflaged`): its rust on white would show from across the map.
+		_mine_scenery = Scenery.in_use()
 		var k := MeshKit.new()
-		var rust := Color("6e3f3a")
-		var grey := Color("6a6866")
-		var dark_red := Color("7f1515")
+		var rust := Scenery.camouflaged(Color("6e3f3a"))
+		var grey := Scenery.camouflaged(Color("6a6866"))
+		var dark_red := Scenery.camouflaged(Color("7f1515"))
 		k.cylinder(Vector3.ZERO, 0.5, 0.46, 0.1, 12, rust.darkened(0.25), Basis.IDENTITY, rust)
 		for i in 8:  # the chequer: alternate plates round the top
 			var a := TAU * (i + 0.5) / 8.0

@@ -7,6 +7,11 @@ var _st := SurfaceTool.new()
 var _empty := true
 ## Applied to everything added (set it to build a part in local coordinates, e.g. a wheel or a mirrored side).
 var xf := Transform3D.IDENTITY
+## Snow lying on what is built (`Scenery`): this share of a face that looks up is `snow_color`, the more the flatter
+## it lies. Not on what is at ground level (pads, aprons, stripes: trodden clear). 0: none.
+var snow := 0.0
+var snow_color := Color.WHITE
+const SNOW_CLEAR_BELOW := 0.15
 
 static var _material: StandardMaterial3D
 
@@ -36,6 +41,9 @@ func tri(a: Vector3, b: Vector3, c: Vector3, color: Color, centre: Vector3) -> v
 		var t := b
 		b = c
 		c = t
+		n = -n
+	if snow > 0.0 and (a.y + b.y + c.y) / 3.0 >= SNOW_CLEAR_BELOW and n.y > 0.0:
+		color = color.lerp(snow_color, snow * smoothstep(0.45, 0.8, n.normalized().y))
 	# Godot front faces are clockwise.
 	_st.set_color(color)
 	_st.add_vertex(a)

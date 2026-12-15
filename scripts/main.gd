@@ -18,6 +18,7 @@
 ##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits  open that menu screen
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
 ##   --level=<n>       with a map list screen (maps, hotseatmaps, cpumaps): open that tab (0: ★ Random, -1: Add-ons)
+##   --scenery=<key>   play this run in that scenery (tropical, winter), whatever Configure → Screen says
 ##   --editor-map=<file.rfm>  with --screen=editor: open that map
 ##   --zoom=<f>        camera distance multiplier (e.g. 0.3 for a close look)
 ##   --autoplay        player 1 drives at the enemy flag building (smoke test)
@@ -74,6 +75,8 @@ var _match_load_ms := 0
 var _title_map: RfmMap
 ## The colours the backdrop's teams were built in: a backdrop kept through a match is rebuilt if they changed.
 var _backdrop_palette: Array = []
+## The scenery the title backdrop was built in (`Scenery.in_use`): built again when the player picks another.
+var _backdrop_scenery := ""
 ## The title music (the original's drum roll, then Dies Irae over the menus); stops with the menus.
 var _menu_audio: Audio
 ## The map screen's star tab: generated maps (`MapGenerator`), listed as "random:<seed>" (one-player: "random:solo<seed>").
@@ -164,6 +167,8 @@ func _ready() -> void:
 	_maps = _available_maps()
 	if _args.has("level"):
 		_level = int(_args["level"])
+	if _args.has("scenery"):
+		Scenery.forced = _args["scenery"]
 	# Saved screen settings (screenshot runs keep the default 1280×720 window).
 	if not _args.has("shot"):
 		Display.apply(get_tree().root)
@@ -556,9 +561,10 @@ func _ensure_backdrop() -> void:
 		_menu_audio.music("pool")
 		_menu_audio.once("drums")
 		Audio.warm_up()  # read every sound and track while the menus show, so the match never waits on a file
-	if _backdrop and not _backdrop.is_inside_tree():
-		# Kept through the match or the editor (`_park_backdrop`): back in, unless the team colours changed since.
-		if _backdrop_palette == TeamPalette.chosen():
+	if _backdrop and (not _backdrop.is_inside_tree() or _backdrop_scenery != Scenery.wanted()):
+		# Kept through the match or the editor (`_park_backdrop`): back in, unless the team colours or the scenery
+		# changed since (the scenery can change while it shows, in Configure).
+		if _backdrop_palette == TeamPalette.chosen() and _backdrop_scenery == Scenery.wanted():
 			add_child(_backdrop)
 			_backdrop_cam.current = true
 		else:
@@ -572,6 +578,8 @@ func _ensure_backdrop() -> void:
 	_backdrop.name = "Backdrop"
 	add_child(_backdrop)
 	_backdrop_palette = TeamPalette.chosen()
+	Scenery.use(Scenery.wanted())
+	_backdrop_scenery = Scenery.in_use()
 	if not ShaderWarmup.done and DisplayServer.get_name() != "headless":
 		ShaderWarmup.done = true
 		_backdrop.add_child(ShaderWarmup.new())  # build the match's shaders while the menus show
@@ -598,7 +606,7 @@ func _ensure_backdrop() -> void:
 	env.environment.fog_sky_affect = 0.0
 	_backdrop.add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-40), deg_to_rad(-35), 0)
+	sun.rotation = Vector3(deg_to_rad(Scenery.number("sun_pitch") + 15.0), deg_to_rad(-35), 0)  # lower than a match's
 	sun.light_energy = Scenery.number("sun_energy")
 	sun.light_color = Scenery.color("title_sun")
 	sun.shadow_enabled = true
@@ -610,6 +618,8 @@ func _ensure_backdrop() -> void:
 	_backdrop_cam.fov = 40
 	_backdrop.add_child(_backdrop_cam)
 	_backdrop_cam.current = true
+	if Scenery.number("snowfall") > 0.0:
+		_backdrop.add_child(Snowfall.over(_backdrop_cam))
 	# The turret heads, holding fire as in a ceasefire (`Turrets.truce`): nothing shoots on the title screen.
 	var turrets := Turrets.new()
 	turrets.name = "Turrets"
@@ -1351,9 +1361,9 @@ func _show_map_zoom(tex: Texture2D) -> void:
 
 
 ## A map's radar picture (bases in the team colours), its fleet, turret count and author (only a real one: many maps
-## store "Unknown"). Cached per map and colours.
+## store "Unknown"). Cached per map, team colours and scenery (the picture's land is the scenery's).
 func _preview(entry: Dictionary) -> Dictionary:
-	var key := "%s|%s" % [entry["id"], TeamPalette.chosen()]
+	var key := "%s|%s|%s" % [entry["id"], TeamPalette.chosen(), Scenery.in_use()]
 	if _previews.has(key):
 		return _previews[key]
 	var rfm: RfmMap = entry["rfm"] if entry.has("rfm") else GamePaths.load_map(str(entry["path"]))
@@ -1928,6 +1938,14 @@ func _build_display(v: VBoxContainer) -> void:
 	_setting(v, "Shadows", MenuParts.chips(Display.SHADOWS.map(func(s: String) -> String: return Display.SHADOW_NAMES[s]),
 		Display.SHADOWS.find(Display.shadows()), func(i: int) -> void: Display.set_shadows(Display.SHADOWS[i], root), 16, "shadows"))
 	_setting(v, "Vertical sync", _on_off(Display.vsync(), func(on: bool) -> void: Display.set_vsync(on, root), "vsync"))
+	# The scenery: the title's backdrop takes it at once; a match under way keeps the one it was built in.
+	var sceneries: Array = Scenery.keys()
+	_setting(v, "Scenery", MenuParts.chips(sceneries.map(func(k: String) -> String: return Scenery.title(k)), sceneries.find(Scenery.wanted()),
+		func(i: int) -> void:
+			Progress.set_setting("scenery", sceneries[i])
+			if _game == null:
+				_ensure_backdrop(), 16, "scenery"),
+		"The look of the land, yours alone: the map and the rules are the same in all of them. From the next match.")
 	v.add_child(_gap(12))
 	v.add_child(Kit.text("F11 or Alt+Enter toggles fullscreen at any time. Menus and the console scale with the window. A 3D resolution below 100% draws the battlefield smaller and stretches it, and Medium or Low shadows have softer edges drawn more simply; both are for slower machines.", 14, Kit.TEXT_DIM))
 
@@ -1986,6 +2004,7 @@ func _start(entry: Dictionary, mode: int) -> bool:
 		TeamPalette.use(TeamPalette.training())
 	elif mode != Game.Mode.CLIENT:
 		TeamPalette.use(TeamPalette.saved())
+	Scenery.use(Scenery.wanted())  # the player's scenery, for everything the match builds
 	_game = Game.new()
 	_game.name = "Game"
 	if _args.has("net-lag"):

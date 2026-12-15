@@ -19,6 +19,8 @@ and drive it home in a jeep before they get yours.
 - **Online:** two computers over a LAN or the internet.
 - **Random maps:** a fresh mirrored map whenever you want one: islands, atolls, bends and isthmuses, small to large.
   Pick the size, the shape, how heavily it is defended, each side's fleet and whether anyone flies.
+- **Winter:** the same islands under snow, with firs for palms and snow falling. Pick it in Configure → Screen; it is
+  only how your own screen looks, so it works on every map and online.
 - **Map editor:** paint your own maps and test-drive them at once.
 - **Hall of Fame and medals:** best times per map and 27 badges to earn.
 

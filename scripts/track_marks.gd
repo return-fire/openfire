@@ -11,6 +11,8 @@ var _next := 0
 ## Marks still fading: the last `_live` stamped, ending just before `_next` (they age together and the ring overwrites
 ## the oldest first, so the live ones are always the newest run), so a frame touches only those, not all 1,600.
 var _live := 0
+## What a mark is pressed in: dark in sand, a shadow in snow (`Scenery`).
+var _ink := Scenery.color("track")
 
 
 func _ready() -> void:
@@ -54,7 +56,7 @@ func _process(dt: float) -> void:
 		var i := (start + k) % CAPACITY
 		_ages[i] += dt
 		var a := clampf(1.0 - _ages[i] / LIFE, 0.0, 1.0) * 0.32
-		multimesh.set_instance_color(i, Color(0.33, 0.24, 0.15, a))
+		multimesh.set_instance_color(i, Color(_ink.r, _ink.g, _ink.b, a))
 		if _ages[i] >= LIFE:
 			gone += 1  # faded out (now clear): the oldest, at the start of the run
 	_live -= gone

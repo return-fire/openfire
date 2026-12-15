@@ -146,10 +146,16 @@ default on the victory screen) returns to the map list with the next unbeaten ma
   vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
   sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
 - **Scenery.** The colours of the land, the sea and the light come from `Scenery` (`scripts/scenery.gd`), one set at a
-  time: Tropical is the game as it was made. The ground's own colours stay the original's tile colours (`data/`,
-  `TerrainView._colors`), which the code also reads as facts (a grey sub-cell is road, a green one grows tufts); a
-  scenery repaints them only on their way into a mesh (`Scenery.ground`). A scenery changes nothing but the look, so
-  it never has to match between two players.
+  time: Tropical is the game as it was made, Winter the same islands under snow. The player picks one in Configure →
+  Screen (`--scenery=<key>` for one run); the title backdrop takes it at once, a match from its start. The ground's
+  own colours stay the original's tile colours (`data/`, `TerrainView._colors`), which the code also reads as facts (a
+  grey sub-cell is road, a green one grows tufts); a scenery repaints them only on their way into a mesh
+  (`Scenery.ground`). A scenery changes nothing but the look, so it never has to match between two players, and
+  nothing of it goes over the line. What Winter adds, a new scenery can use too: snow on every upward face of what
+  stands on the land (`MeshKit.snow`: not on wreckage, the bunker's pad or anything that moves), a fir where the map
+  has a palm (`Models.tree`), falling snow in front of each camera (`Snowfall`), snow for dust, and a whitewashed mine
+  (`Scenery.camouflaged`), so a mine is no easier to spot on snow than on sand. A new entry in `Scenery.PRESETS` needs
+  every entry Tropical has (`scenery_test`).
 - **Measuring.** `--fps` with a direct start (`--mode=solo --map=random:9 --vehicle=tank --fps`) prints the frame
   rate and the slow frames, the GPU and CPU time of each player's view (a match is drawn in those, so the window's own
   viewport says next to nothing), what was drawn and how long the match took to load. Keep the window in front: the
@@ -246,6 +252,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--screen=<menu screen>`                      | Open a menu screen (`title`, `newgame`, `maps`, `editor`, `credits`, …) |
 | `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
 | `--level=<n>`                                 | With a map list screen (`maps`, `hotseatmaps`, `cpumaps`): open that tab (0: ★ Random, -1: Add-ons) |
+| `--scenery=<key>`                             | Play this run in that scenery (`tropical`, `winter`), whatever Configure → Screen says |
 | `--fps[=<seconds>]`                           | Measure a match for 5 s (or as given), vertical sync off, then quit: see below |
 | `--unlock-all`                                | Open every level in the map picker                                    |
 | `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
@@ -319,7 +326,7 @@ touches gameplay.
 | `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
 | `webrtc_test.gd`          | the WebRTC extension is there, and two peers in one process link and swap a message each way               |
 | `random_options_test.gd`  | the ★ Random tab: a pick is saved and makes the same seed's map again of that kind and by those rules; a small map has no isthmus or bend; an id with its options gives that map |
-| `scenery_test.gd`         | every scenery has Tropical's entries; Tropical leaves the tiles' colours alone; every scenery draws the same roads, kerbs, tufts and pebbles in the same places |
+| `scenery_test.gd`         | every scenery has Tropical's entries; Tropical leaves the tiles' colours alone; every scenery draws the same roads, kerbs, tufts and pebbles in the same places; Winter's snow, firs and whitewashed mine; the setting and the title backdrop |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |

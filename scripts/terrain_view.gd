@@ -577,7 +577,7 @@ func _collapse(mesh: Mesh, pos: Vector3, phase: float) -> void:
 	if fx:
 		for k in 8:
 			var a := TAU * k / 8.0
-			fx.puff(pos + Vector3(cos(a) * 2.0, 0.4, sin(a) * 2.0), 0.9, Color(0.78, 0.72, 0.62, 0.7), 1.6)
+			fx.puff(pos + Vector3(cos(a) * 2.0, 0.4, sin(a) * 2.0), 0.9, Scenery.dust(Color(0.78, 0.72, 0.62, 0.7)), 1.6)
 
 
 ## Seconds a shot-down tree takes to fall over (`_topple`).
@@ -612,7 +612,7 @@ func _topple(mesh: Mesh, pos: Vector3, yaw: float, swap: bool) -> void:
 		_after(TOPPLE_SEC, func() -> void:
 			var dir := Vector3(sin(yaw), 0, cos(yaw))
 			for k in 4:
-				fx.puff(pos + dir * (0.8 + k * 0.6) + Vector3(0, 0.3, 0), 0.5, Color(0.85, 0.74, 0.55, 0.6), 1.0))
+				fx.puff(pos + dir * (0.8 + k * 0.6) + Vector3(0, 0.3, 0), 0.5, Scenery.dust(Color(0.85, 0.74, 0.55, 0.6)), 1.0))
 
 
 func _refresh_cell(col: int, row: int) -> void:
