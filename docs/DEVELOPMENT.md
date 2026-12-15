@@ -145,6 +145,13 @@ default on the victory screen) returns to the map list with the next unbeaten ma
 - **Sharp 3D in any window.** The canvas is 1280×720 (`canvas_items` stretch). The match views, the motor pool and the
   vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
   sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
+- **Measuring.** `--fps` with a direct start (`--mode=solo --map=random:9 --vehicle=tank --fps`) prints the frame
+  rate and the slow frames, the GPU and CPU time of each player's view (a match is drawn in those, so the window's own
+  viewport says next to nothing), what was drawn and how long the match took to load. Keep the window in front: the
+  system stops drawing one that is covered. At 2560×1440 on an M1 Pro a match view is about 7.9 ms of GPU with High
+  shadows, of which the soft shadows are 3.6 ms (2.0 of that their soft edges), ambient occlusion 1.0 and 2×
+  multisampling 0.9; the scripts take 0.5 to 0.9 ms a tick, the biggest shipped maps included. Fewer shadow splits
+  save nothing (the cost is the filtering), and one split is slower.
 - **No first-time stalls.** Behind the title screen, `ShaderWarmup` draws every effect, round, wreck and material a
   match uses, out of sight, so their shaders are built there and not when the first thing blows up, and
   `Audio.warm_up` reads every sound and track on a thread into a cache shared by all matches.
@@ -202,7 +209,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--gallery[=vehicles\|closeup]`               | Model review sheet                                                    |
 | `--screen=<menu screen>`                      | Open a menu screen (`title`, `newgame`, `maps`, `editor`, `credits`, …) |
 | `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
-| `--fps`                                       | Print frame and render timings, then quit                             |
+| `--fps[=<seconds>]`                           | Measure a match for 5 s (or as given), vertical sync off, then quit: see below |
 | `--unlock-all`                                | Open every level in the map picker                                    |
 | `--shot=<file.png>`, `--shot-delay=<s>`       | Save a screenshot and quit                                            |
 | `--screen=launcher`                           | Show the launcher                                                     |

@@ -12,7 +12,8 @@
 ##   --focus=<f>       look at a flag building at distance multiplier f (scenery check)
 ##   --damage=<f>      start player 1's vehicle at that fraction of its armour
 ##   --poolmap         open the motor pool's map
-##   --fps             print frame rate and render/script timings over seconds 3–8, then quit
+##   --fps[=<s>]       measure for 5 s (or <s>) after 3 s, vertical sync off: frame rate and slow frames, GPU and
+##                     CPU time of each player's view, script time, what was drawn and the load time; then quit
 ##   --unlock-all      open every level in the map picker (debug builds also have an All levels switch there)
 ##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits  open that menu screen
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
@@ -61,6 +62,8 @@ var _screen: Control
 var _backdrop: Node3D
 var _backdrop_cam: Camera3D
 var _orbit := 0.0
+## How long the last match took to load (`Game.start`), for `--fps`.
+var _match_load_ms := 0
 ## The title map, read once from TITLE_MAP (generated from TITLE_SEED if the file is missing).
 var _title_map: RfmMap
 ## The colours the backdrop's teams were built in: a backdrop kept through a match is rebuilt if they changed.
@@ -1912,9 +1915,11 @@ func _start(entry: Dictionary, mode: int) -> bool:
 			_game.names = [Progress.player_name(0), "Computer"]
 		_:
 			_game.names = [Progress.player_name(0), "Player 2"]
+	var load_from := Time.get_ticks_msec()
 	if not _game.start(entry, mode):
 		_back_to_menu("Could not load the map %s." % entry.get("name", entry.get("id", "")))
 		return false
+	_match_load_ms = Time.get_ticks_msec() - load_from
 	RecompAchievements.now_playing(_now_playing(entry, mode))
 	_game.exit_to_menu.connect(func() -> void: _back_to_menu(""))
 	_game.continue_requested.connect(func() -> void: _continue_after(entry, mode))
@@ -2357,29 +2362,65 @@ func _screenshot_later() -> void:
 	get_tree().quit()
 
 
-## `--fps`: after 3 s of warm-up, average 5 s and print frame rate plus where the time goes (vsync caps the rate, so
-## the GPU/CPU render times and script times show the real headroom).
+## `--fps[=<seconds>]`: after 3 s of warm-up, measure for 5 s (or as many as given) with vertical sync off, print
+## what a frame costs and quit:
+## - the frame rate, the mean frame and the slow ones (the slowest 1 %, the slowest, and how many took over 25 ms);
+## - the GPU and CPU time of drawing, per viewport: a match is drawn in each player's own (`PlayerView`), and the
+##   window's viewport only copies those to the screen, so the window's alone says next to nothing;
+## - the scripts: the slowest `_process` and `_physics_process` step of each second (that is what Godot's monitors
+##   hold, not a mean), averaged over the seconds;
+## - what was drawn, and how long the match took to load.
+## The window has to be in front and in view: the system stops drawing one that isn't.
 func _measure_fps() -> void:
-	var vp_rid := get_viewport().get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	var seconds := float(_args["fps"]) if _args["fps"].is_valid_float() else 5.0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var views := {"window": get_viewport().get_viewport_rid()}
+	if _game:
+		for seat in _game.seats:
+			if seat.view:
+				views["player %d" % (seat.slot + 1)] = seat.view.viewport.get_viewport_rid()
+	for rid: RID in views.values():
+		RenderingServer.viewport_set_measure_render_time(rid, true)
 	await get_tree().create_timer(3.0).timeout
-	var frames := Engine.get_frames_drawn()
-	var t0 := Time.get_ticks_usec()
-	var acc := {"gpu": 0.0, "cpu": 0.0, "proc": 0.0, "phys": 0.0}
-	var samples := 0
-	while Time.get_ticks_usec() - t0 < 5_000_000:
+	var frames := PackedFloat32Array()
+	var gpu := {}
+	var cpu := {}
+	var scripts := {"proc": 0.0, "phys": 0.0}
+	var last := Time.get_ticks_usec()
+	var t0 := last
+	while Time.get_ticks_usec() - t0 < seconds * 1_000_000.0:
 		await get_tree().process_frame
-		acc["gpu"] += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
-		acc["cpu"] += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
-		acc["proc"] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-		acc["phys"] += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-		samples += 1
-	var n := Engine.get_frames_drawn() - frames
-	var ms := (Time.get_ticks_usec() - t0) / 1000.0 / maxf(n, 1)
-	var k := 1.0 / maxf(samples, 1)
-	print("fps: %.1f (%.2f ms/frame) · gpu %.2f ms · render cpu %.2f ms · process %.2f ms · physics %.2f ms · draw calls %d · objects %d · primitives %d" % [
-		1000.0 / ms, ms, acc["gpu"] * k, acc["cpu"] * k, acc["proc"] * k, acc["phys"] * k,
+		var now := Time.get_ticks_usec()
+		frames.append((now - last) / 1000.0)
+		last = now
+		for k: String in views:
+			gpu[k] = gpu.get(k, 0.0) + RenderingServer.viewport_get_measured_render_time_gpu(views[k])
+			cpu[k] = cpu.get(k, 0.0) + RenderingServer.viewport_get_measured_render_time_cpu(views[k])
+		scripts["proc"] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		scripts["phys"] += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	var n := maxi(frames.size(), 1)
+	var mean := (last - t0) / 1000.0 / n
+	var sorted := frames.duplicate()
+	sorted.sort()
+	var slow := 0
+	for f in frames:
+		if f > 25.0:
+			slow += 1
+	print("fps: %.1f (%.2f ms a frame; slowest 1 %%: %.2f ms, slowest: %.2f ms, over 25 ms: %d of %d)" % [
+		1000.0 / mean, mean, sorted[mini(int(n * 0.99), sorted.size() - 1)] if not sorted.is_empty() else 0.0,
+		sorted[-1] if not sorted.is_empty() else 0.0, slow, n])
+	var gpu_all := 0.0
+	var cpu_all := 0.0
+	for k: String in views:
+		print("   %-9s gpu %5.2f ms · render cpu %5.2f ms" % [k, gpu[k] / n, cpu[k] / n])
+		gpu_all += gpu[k] / n
+		cpu_all += cpu[k] / n
+	print("   %-9s gpu %5.2f ms · render cpu %5.2f ms" % ["in all", gpu_all, cpu_all])
+	print("   scripts: slowest process step %.2f ms · slowest physics step %.2f ms (per second, averaged)" % [scripts["proc"] / n, scripts["phys"] / n])
+	print("   drawn: %d draw calls · %d objects · %d primitives · window %s%s" % [
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
-		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		DisplayServer.window_get_size(), " · match loaded in %d ms" % _match_load_ms if _match_load_ms > 0 else ""])
 	get_tree().quit()
