@@ -30,6 +30,10 @@ and drive it home in a jeep before they get yours.
 | --- | --- | --- |
 | ![Two players in split screen, a tank and a helicopter](docs/images/hotseat.jpg) | ![The motor pool: four bays and the lift](docs/images/motorpool.jpg) | ![The map editor with a generated island](docs/images/editor.jpg) |
 
+| Winter | Day and night |
+| --- | --- |
+| ![Winter: a base on the map Dawn Crossing under snow, with firs and snow falling](docs/images/winter.jpg) | ![The same base at noon, dusk, night and dawn](docs/images/day-night.jpg) |
+
 ## You need Return Fire
 
 <img src="docs/images/launcher.jpg" alt="The launcher asking for the game files" width="235" align="right">

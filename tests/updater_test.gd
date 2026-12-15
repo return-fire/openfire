@@ -66,6 +66,12 @@ func _notes() -> void:
 	lines = Updater.notes_lines(tagged)
 	_check(lines == PackedStringArray(["Faster maps and a new lift sound.", "· Loading takes half as long"]), "with a tag message, that message: %s" % [lines])
 	_check(Updater.notes_lines("\n".join(range(20).map(func(i: int) -> String: return "line %d" % i))).size() == 6, "at most six lines")
+	# Pictures in a tag message go under a heading of their own: the update screen is text, and shows none of it.
+	var pictured := "Winter, and day and night.\n- Snow, firs and a grey sea\n\n## Pictures\n\n![Winter on Dawn Crossing](https://raw.githubusercontent.com/return-fire/openfire/v9.9.9/docs/images/winter.jpg)\n\n" + generated
+	lines = Updater.notes_lines(pictured)
+	_check(lines == PackedStringArray(["Winter, and day and night.", "· Snow, firs and a grey sea"]), "pictures under their own heading stay off the update screen: %s" % [lines])
+	lines = Updater.notes_lines(pictured.replace("## Pictures\n\n", ""))
+	_check(lines == PackedStringArray(["Winter, and day and night.", "· Snow, firs and a grey sea"]), "and so does a picture without one: %s" % [lines])
 
 
 func _write(path: String, text: String) -> void:

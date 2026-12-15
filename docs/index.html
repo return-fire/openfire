@@ -342,6 +342,10 @@
         padding: 0 24px;
         list-style: none;
       }
+      .shots.pair {
+        grid-template-columns: repeat(2, 1fr);
+        margin-top: 18px;
+      }
       .shots figure {
         margin: 0;
       }
@@ -597,6 +601,7 @@
       }
       @media (max-width: 760px) {
         .shots,
+        .shots.pair,
         .systems {
           grid-template-columns: 1fr;
         }
@@ -752,6 +757,32 @@
             </figure>
           </li>
         </ul>
+        <ul class="shots pair" aria-label="Winter, and day and night">
+          <li>
+            <figure>
+              <img
+                src="images/winter.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="Winter: a base on the map Dawn Crossing under snow, with firs and snow falling"
+              />
+              <figcaption>Winter</figcaption>
+            </figure>
+          </li>
+          <li>
+            <figure>
+              <img
+                src="images/day-night.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="The same base at noon, dusk, night and dawn"
+              />
+              <figcaption>Day and night</figcaption>
+            </figure>
+          </li>
+        </ul>
 
         <div class="duo">
           <section class="bunker" aria-labelledby="game">
@@ -770,6 +801,8 @@
                 </li>
                 <li><b>Online</b><span>Two computers over a LAN or the internet</span></li>
                 <li><b>Random maps</b><span>A fresh mirrored island whenever you want one</span></li>
+                <li><b>Winter</b><span>The same islands under snow, with firs for palms</span></li>
+                <li><b>Day and night</b><span>Dusk, a moonlit night and dawn pass over the match</span></li>
                 <li><b>Map editor</b><span>Paint your own maps and test-drive them at once</span></li>
                 <li><b>Hall of Fame</b><span>Best times per map, and 27 medals to earn</span></li>
               </ul>

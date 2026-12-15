@@ -181,7 +181,9 @@ static func _parse(v: String) -> Array:
 
 
 ## A few plain lines from the release notes for the update screen: the tag's message (what the release workflow puts
-## first), or, without one, the titles of the merged changes under "What's Changed".
+## first), or, without one, the titles of the merged changes under "What's Changed". Pictures are left out (the
+## screen is text); a version before this one shows a picture's line as text, so the notes keep pictures under a
+## heading of their own, which every version skips (docs/DEVELOPMENT.md → Releases).
 static func notes_lines(body: String, most: int = 6) -> PackedStringArray:
 	var head := PackedStringArray()
 	var changes := PackedStringArray()
@@ -193,7 +195,7 @@ static func notes_lines(body: String, most: int = 6) -> PackedStringArray:
 			continue
 		if line.begins_with("**You need"):
 			section = "other"
-		if line == "" or line.begins_with("**Full Changelog**"):
+		if line == "" or line.begins_with("**Full Changelog**") or line.begins_with("!["):
 			continue
 		if section == "head":
 			head.append(_plain(line))

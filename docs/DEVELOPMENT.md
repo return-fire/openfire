@@ -384,6 +384,27 @@ have that project.
    git push origin v0.2.0
    ```
 
+   Pictures can go in the notes too. Commit them to `docs/images/` first (they have to be in the tagged commit),
+   and end the message with a heading and one line per picture, its address pinned to the tag:
+
+   ```bash
+   git tag -a v0.2.0 --cleanup=whitespace -F notes.txt
+   ```
+
+   ```markdown
+   Winter, and day and night.
+
+   - Winter: the same islands under snow
+
+   ## Pictures
+
+   ![Winter on Dawn Crossing](https://raw.githubusercontent.com/return-fire/openfire/v0.2.0/docs/images/winter.jpg)
+   ```
+
+   The heading matters: the game's update screen shows the lines above the first heading as text, and versions up
+   to 0.1.2 would show a picture's line there too. `--cleanup=whitespace` matters as well: without it git takes a
+   line that starts with `#` for a comment and drops the heading.
+
 The workflow checks the tag against `project.godot`, exports the three presets with Godot 4.8 and its export templates
 (both downloaded from Godot's own GitHub release and checked against their SHA-512), and publishes
 `OpenFire-v<version>-Windows-x64.zip`, `-macOS-universal.zip` and `-Linux-x64.tar.gz`, each with `recomplauncher.json`,
