@@ -1,0 +1,295 @@
+## Online, the joining player's own vehicle (`Game._predict_own`): a host and a guest in this one process, on open
+## sand, joined over a line with a 150 ms round trip, 25 ms of jitter and 2 % loss (`Game.net_lag_ms`), each kind of
+## vehicle in turn.
+## - The vehicle moves on the guest's screen within two ticks of the key going down, not a round trip later (which is
+##   what it does with the prediction off: that is checked too, so the test can tell the two apart).
+## - Driving and turning, the host's corrections stay small: the guest's copy and the host's do the same thing.
+## - Once the keys are let go, the guest has the vehicle where the host has it.
+## - The host's own picture of the guest's vehicle follows the same inputs.
+## - The host's vehicle, which the guest only draws from snapshots that come every other tick: it moves every tick on
+##   the guest's screen, not every other one.
+## - The line goes dead for two seconds with the throttle down: neither side drives on alone (the guest's vehicle
+##   stops where the host last had it, the host's copy rolls to a stop), and when the line is back the two agree
+##   again and the guest drives ahead as before.
+##   Godot --headless --path . --fixed-fps 60 -s tests/guest_prediction_test.gd
+extends "res://tests/test_base.gd"
+
+const PORT := 24697
+## One way, in milliseconds: a round trip of 150.
+const LAG := 75.0
+const JITTER := 25.0
+const LOSS := 2.0
+
+var _host: Game
+var _guest: Game
+var _sides: Array[Node] = []
+## What the guest "holds down" this tick.
+var _keys := {}
+
+
+func _initialize() -> void:
+	verbose = false
+	seed(1996)
+	await process_frame  # the root is in the tree from here on: the two sides need their paths
+	for kind in ["tank", "jeep", "asv", "helicopter"]:
+		await _drive(kind, true)
+	await _drive("tank", false)
+	await _watch_host()
+	await _silence()
+	_finish()
+
+
+## Two seconds with nothing getting through either way, the guest's throttle held down all the while.
+func _silence() -> void:
+	Game.net_lag_ms = LAG
+	Game.net_jitter_ms = JITTER
+	Game.net_loss = LOSS
+	if not await _join():
+		_check(false, "the dead line: the two sides link")
+		return
+	var seat_h := _host.seats[1]
+	var seat_g := _guest.seats[1]
+	_keys = {}
+	_host.turrets._turrets.clear()
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	_host.deploy(seat_h, "tank")
+	var waited := 0
+	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0):
+		await physics_frame
+		waited += 1
+	if seat_g.vehicle == null:
+		_check(false, "the dead line: the guest has its tank")
+		await _leave()
+		return
+	var v := seat_g.vehicle
+	var hv := seat_h.vehicle
+	_keys = {"throttle": 1.0, "steer": 0.3, "turret": 0.0, "strafe": 0.0}
+	for i in 60:
+		await physics_frame
+	_check(v.predicting and v.horizontal_speed > 2.0, "the dead line: the guest is driving its tank ahead before it")
+	Game.net_loss = 100.0
+	var at := Vector3.ZERO
+	var host_at := Vector2.ZERO
+	for i in 120:
+		await physics_frame
+		if i == 89:
+			at = v.position
+			host_at = Vector2(hv.x, hv.z)
+	var crept := v.position.distance_to(at)
+	_check(not v.predicting and crept < 0.05, "the dead line: the guest's tank has stopped (moved %.3f wu in its last half second)" % crept)
+	var rolled := Vector2(hv.x, hv.z).distance_to(host_at)
+	_check(rolled < 0.05, "the dead line: the host's copy has rolled to a stop too (%.3f wu)" % rolled)
+	Game.net_loss = LOSS
+	var worst := 0.0
+	var last := v.position
+	for i in 120:
+		await physics_frame
+		worst = maxf(worst, v.position.distance_to(last))
+		last = v.position
+	_check(v.predicting and v.horizontal_speed > 2.0, "the line is back: the guest drives its tank ahead again")
+	_keys = {"throttle": 0.0, "steer": 0.0, "turret": 0.0, "strafe": 0.0}
+	for i in 60 * 3:
+		await physics_frame
+	var apart := Vector2(v.x, v.z).distance_to(Vector2(hv.x, hv.z))
+	_check(apart < 0.02, "the line is back: at rest the two agree (%.3f wu apart)" % apart)
+	print("a line dead for 2 s: the guest's tank stopped, the host's rolled out; back on, its biggest step on screen was %.2f wu" % worst)
+	await _leave()
+
+
+## The host out in a helicopter, flown in a wide turn over the open map, seen from the guest: how evenly does it move
+## there?
+func _watch_host() -> void:
+	Game.net_lag_ms = LAG
+	Game.net_jitter_ms = JITTER
+	Game.net_loss = LOSS
+	if not await _join():
+		_check(false, "watching the host: the two sides link")
+		return
+	_host.turrets._turrets.clear()
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	_host.input_source = func(_seat: Game.Seat) -> Dictionary: return {"throttle": 1.0, "steer": 0.15, "turret": 0.0, "strafe": 0.0}
+	_host.deploy(_host.seats[0], "helicopter")
+	var seat := _guest.seats[0]
+	# Up and at speed for a second: the stretch watched is then a steady flight.
+	var waited := 0
+	var steady := 0
+	while waited < 60 * 30 and steady < 60:
+		await physics_frame
+		waited += 1
+		steady = steady + 1 if seat.vehicle and seat.vehicle.horizontal_speed > 5.0 else 0
+	_check(steady >= 60, "the guest sees the host's helicopter fly off")
+	if seat.vehicle == null:
+		await _leave()
+		return
+	var v := seat.vehicle
+	var last := Vector2(v.x, v.z)
+	var steps := PackedFloat32Array()
+	for i in 180:
+		await physics_frame
+		if seat.vehicle != v:
+			break
+		var now := Vector2(v.x, v.z)
+		if v.horizontal_speed > 5.0:
+			steps.append(now.distance_to(last))
+		last = now
+	var sorted := steps.duplicate()
+	sorted.sort()
+	var middle: float = sorted[sorted.size() / 2] if not sorted.is_empty() else 0.0
+	var still := 0
+	var leaps := 0
+	for d in steps:
+		if d < middle * 0.25:
+			still += 1
+		elif d > middle * 2.5:
+			leaps += 1
+	_check(steps.size() > 60, "the host's helicopter was watched at speed (%d ticks)" % steps.size())
+	_check(still * 10 < steps.size(), "it moves every tick on the guest's screen (stood still on %d of %d)" % [still, steps.size()])
+	_check(leaps * 10 < steps.size(), "and doesn't leap to catch up (%d of %d)" % [leaps, steps.size()])
+	print("the host's helicopter on the guest's screen: %.3f wu a tick; stood still %d and leapt %d of %d ticks" % [middle, still, leaps, steps.size()])
+	await _leave()
+
+
+## A match on a generated map with the guest out in `kind`, the keys worked through a set drive.
+func _drive(kind: String, predict: bool) -> void:
+	Game.predict_guest = predict
+	Game.net_lag_ms = LAG
+	Game.net_jitter_ms = JITTER
+	Game.net_loss = LOSS
+	if not await _join():
+		_check(false, "%s: the two sides link" % kind)
+		return
+	var what := "%s%s" % [kind, "" if predict else ", prediction off"]
+	var seat_h := _host.seats[1]
+	var seat_g := _guest.seats[1]
+	_keys = {}
+	# No turrets, troops or drones: only the driving is looked at.
+	_host.turrets._turrets.clear()
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	_host.deploy(seat_h, kind)
+	# Up the lift (a helicopter: and up to its height), until the guest has the controls.
+	var waited := 0
+	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0
+			and (kind != "helicopter" or seat_g.vehicle.altitude >= Vehicle.HELI_CRUISE_ALTITUDE)):
+		await physics_frame
+		waited += 1
+	_check(seat_g.vehicle != null, "%s: the guest has its vehicle" % what)
+	if seat_g.vehicle == null:
+		await _leave()
+		return
+	for i in 40:  # let the lift's own push die out
+		await physics_frame
+	var v := seat_g.vehicle
+	_check(v.predicting == predict, "%s: the guest %s its own vehicle" % [what, "drives" if predict else "only draws"])
+	# The key goes down: how many ticks until the guest's own vehicle has moved?
+	var from := Vector2(v.x, v.z)
+	var heading_from := v.heading
+	_keys = {"throttle": 1.0, "steer": 0.0, "turret": 0.0, "strafe": 0.0}
+	var answered := -1
+	for i in 40:
+		await physics_frame
+		if answered < 0 and Vector2(v.x, v.z).distance_to(from) > 0.001:
+			answered = i + 1
+	if predict:
+		_check(answered >= 1 and answered <= 2, "%s: moves within two ticks of the key (%d)" % [what, answered])
+	else:
+		_check(answered > 6, "%s: moves only after the round trip (%d ticks)" % [what, answered])
+	# A drive: straight, a turn each way, straight again. The corrections it takes on the way.
+	var worst := 0.0
+	var sum := 0.0
+	var ticks := 0
+	var replayed := 0
+	var plan := [[50, 1.0, 0.0], [45, 1.0, 1.0], [30, 1.0, 0.0], [45, 1.0, -1.0], [40, 1.0, 0.0]]
+	for leg in plan:
+		_keys = {"throttle": leg[1], "steer": leg[2], "turret": 0.0, "strafe": 0.0}
+		for i in int(leg[0]):
+			await physics_frame
+			worst = maxf(worst, _guest.last_correction)
+			sum += _guest.last_correction
+			replayed = maxi(replayed, _guest.last_replayed)
+			ticks += 1
+	var far := Vector2(v.x, v.z).distance_to(from)
+	_check(far > 6.0 and absf(angle_difference(heading_from, v.heading)) < 3.2, "%s: it drove (%.1f wu)" % [what, far])
+	if predict:
+		_check(replayed >= 6 and replayed <= 20, "%s: the unanswered inputs are a round trip's worth (%d at most)" % [what, replayed])
+		_check(worst < 1.0, "%s: no correction on the way is over 1 wu (worst %.2f)" % [what, worst])
+		_check(sum / ticks < 0.03, "%s: the corrections are small (%.3f wu a tick)" % [what, sum / ticks])
+	# Keys up: once it has rolled out and the line has caught up, both sides have it in the same place.
+	_keys = {"throttle": 0.0, "steer": 0.0, "turret": 0.0, "strafe": 0.0}
+	for i in 60 * 4:
+		await physics_frame
+	var hv := seat_h.vehicle
+	if hv != null:
+		var apart := Vector2(v.x, v.z).distance_to(Vector2(hv.x, hv.z))
+		# A hovering helicopter wanders (the host's dice), so its two copies are a snapshot apart, not at rest.
+		var close := 0.6 if kind == "helicopter" else 0.02
+		_check(apart < close and absf(angle_difference(v.heading, hv.heading)) < 0.02,
+			"%s: at rest, the guest has it where the host has it (%.3f wu apart)" % [what, apart])
+		_check(Vector2(hv.x, hv.z).distance_to(from) > 6.0, "%s: the host saw it drive too" % what)
+		_check(v.net_offset.length() < 0.02, "%s: nothing left of the corrections' easing" % what)
+	print("%-28s answered in %2d ticks · corrections: worst %.3f wu, mean %.4f wu a tick · replayed up to %d inputs" % [
+		what, answered, worst, sum / maxi(ticks, 1), replayed])
+	await _leave()
+
+
+## Host and guest games, each under a node with its own multiplayer, linked over this machine.
+func _join() -> bool:
+	# Open sand from edge to edge with a bunker each: nothing to drive into, so what is measured is the line and not
+	# the map, and the test needs none of the original's files (it runs on GitHub too).
+	var arena := RfmMap.blank()
+	arena.multiplayer = true
+	arena.map_name = "Arena"
+	arena.set_tile(20, 64, 57)
+	arena.set_tile(107, 64, 77)
+	var entry := {"id": "custom:arena", "name": "Arena", "playerMode": "2player", "level": 0, "path": "", "rfm": arena}
+	for side in 2:
+		var node := Node.new()
+		node.name = "Host" if side == 0 else "Guest"
+		root.add_child(node)
+		_sides.append(node)
+		var api := SceneMultiplayer.new()
+		set_multiplayer(api, node.get_path())
+		var peer := ENetMultiplayerPeer.new()
+		var err := peer.create_server(PORT, 1) if side == 0 else peer.create_client("127.0.0.1", PORT)
+		if err != OK:
+			return false
+		api.multiplayer_peer = peer
+	var waited := 0
+	while waited < 600 and (_sides[1].multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED
+			or _sides[0].multiplayer.get_peers().is_empty()):
+		await process_frame
+		waited += 1
+	if _sides[0].multiplayer.get_peers().is_empty():
+		return false
+	# The games go in linked and start at once, as `Main._start` does it.
+	var games: Array[Game] = []
+	for side in 2:
+		var game := Game.new()
+		game.name = "Game"
+		game.names = ["Host", "Guest"]
+		_sides[side].add_child(game)
+		game.start(entry, Game.Mode.HOST if side == 0 else Game.Mode.CLIENT)
+		games.append(game)
+	_host = games[0]
+	_guest = games[1]
+	_guest.input_source = func(_seat: Game.Seat) -> Dictionary: return _keys.duplicate()
+	_host.net_ready = true
+	return true
+
+
+func _leave() -> void:
+	# The games first: one still ticking would send to a line already closed.
+	_host.free()
+	_guest.free()
+	for node in _sides:
+		node.multiplayer.multiplayer_peer.close()
+		node.queue_free()
+	_sides.clear()
+	Game.net_lag_ms = 0.0
+	Game.net_jitter_ms = 0.0
+	Game.net_loss = 0.0
+	Game.predict_guest = true
+	for i in 10:
+		await process_frame

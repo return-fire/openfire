@@ -195,8 +195,17 @@ relay. Without the field radio (no internet, `--no-radio`, or a copy without the
 port 24680 and the other joins by address over ENet, as before codes. A host also announces its game on the network
 (`LanBeacon`, UDP broadcast on port 24681: name, map, and its code or port), and the Join screen lists what it hears.
 Once the match starts the room closes and the announcing stops; the link stays. The host runs the match; the joining
-player sends
-input and draws the host's snapshots. Before that (`OnlineMatch`), both computers send their version in Godot's
+player sends its input and draws the host's snapshots (every other tick: the whole state, packed). Its own vehicle
+doesn't wait for them (`Game._predict_own`): every input is numbered, the guest moves its own copy of the vehicle with
+it on the same tick, and the host plays the inputs one a tick in the order sent (`Game._guest_input`) and says in each
+snapshot which one it got to. The guest then puts the vehicle where the host has it, plays the inputs sent since over
+it again, and eases the model across if that lands somewhere else. Only the movement runs ahead: shots, damage, fuel,
+crushing and the lift stay the host's (`Vehicle.predicting`). Vehicles the guest only draws are carried on from each
+snapshot by the host's clock (`Vehicle.apply_state`), so they move every tick. After half a second without word from
+the other side neither goes on alone: the guest shows its vehicle where the host last had it, and the host lets go of
+the guest's controls. `--net-lag=75,10,2` on both computers plays a 150 ms round trip with 10 ms of jitter and 2 %
+loss on one machine, and `--no-predict` shows the difference.
+Before that (`OnlineMatch`), both computers send their version in Godot's
 authentication step and go on only with exactly the same one: RPCs are numbered by name across the whole node, so
 any change to them between versions would call the wrong one. The host then sends the map itself in `net_begin`, its
 bytes with their SHA-256 (a random map too, as its tiles), so the guest plays exactly the host's island; a map from the
@@ -233,6 +242,8 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--no-radio`                                  | With `--mode=host`: no code, the address lobby (LAN without internet) |
 | `--rendezvous=<url>`                          | Another field radio server (a local `wrangler dev`)                   |
 | `--no-dev-media`                              | Ignore `media/`, as an exported game would                            |
+| `--net-lag=<ms>[,<jitter>[,<loss %>]]`        | Online on one machine as over a slow line: what this computer receives comes that late (give it to both for a round trip of twice that) |
+| `--no-predict`                                | Joining: draw only what the host sends, a round trip behind the keys  |
 | `--no-update-check`                           | Don't ask GitHub for a newer release                                  |
 | `--update-check`                              | Ask even when run from source (installing stays off)                  |
 | `--fake-update=<version>`                     | From source: act as if that version is out (the update screen)        |
@@ -253,7 +264,8 @@ Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The ma
 `--fixed-fps 60` runs them faster than real time. Script runs keep their own save (`progress-script-runs.json`), so the
 tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
 
-About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`, `jeep_float`,
+About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`,
+`guest_prediction`, `jeep_float`,
 `launcher`, `map_generator`, `online_board`, `original_import`, `progress`, `stm_film`, `team_palette`, `title`,
 `troop` and `volume`. The rest play the original's maps, sounds or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
@@ -294,6 +306,7 @@ touches gameplay.
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
+| `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
 `troop`, `volume`) each describe what they check at the top of the file.

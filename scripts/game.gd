@@ -4,8 +4,8 @@
 ## it into your own bunker wins. Running out of vehicles loses.
 ##
 ## Modes: SOLO (one seat), HOTSEAT (two seats, split screen, one keyboard), HOST (two seats, seat 1 driven over the
-## network), CLIENT (draws host snapshots for seat 1, simulates nothing) and VS_CPU (two seats, seat 1 driven by
-## `AiPlayer`; full screen for the person).
+## network), CLIENT (draws the host's snapshots, and drives its own vehicle ahead of them: `_predict_own`) and VS_CPU
+## (two seats, seat 1 driven by `AiPlayer`; full screen for the person).
 class_name Game
 extends Node3D
 
@@ -36,6 +36,19 @@ const DEATH_LAUGH := 80.0 / 60.0
 const DEATH_TO_POOL := 280.0 / 60.0
 const GRENADE_ENEMY_RANGE := 7.65
 const SNAPSHOT_EVERY := 2
+## Host: the guest's inputs kept waiting at most (`_guest_input`), and how often what has only been waiting is let go.
+const INPUT_BACKLOG := 8
+const INPUT_SPARE_TICKS := 60
+## Guest: unanswered inputs kept (two seconds' worth; a line that slow has dropped the match already).
+const INPUT_LOG := 120
+## Half a second without word from the other side and neither goes on alone: the guest stops driving its vehicle
+## ahead (`_predictable`) and shows it where the host last had it, and the host lets go of the guest's controls
+## (`_guest_input`), so a vehicle whose player has dropped off the line rolls to a stop.
+const SILENCE_TICKS := 30
+## Guest: a vehicle it only draws is carried on from its snapshot by at most this many ticks (`Vehicle.apply_state`).
+const AHEAD_TICKS := 6.0
+## Guest: a correction further than this is shown at once, not eased in (the vehicle was put somewhere else).
+const SNAP_DISTANCE := MapWorld.TILE * 2.0
 ## Destroyed-vehicle objects go away 720 ticks after they are created (`sub_41B750`), whether or not the player has
 ## redeployed; a drowned vehicle leaves no wreck at all (web `Game.ts`). Until then wrecks block like vehicles.
 const WRECK_LIFE := 720.0 / 60.0
@@ -81,6 +94,14 @@ class Seat:
 	var beacon_locked := false
 	## Computer-driven seat (Versus computer), else null.
 	var ai: AiPlayer
+	## Host, the guest's seat: its inputs waiting their turn, as [number, input] (`net_input`, `_guest_input`), and
+	## the number of the last one its vehicle was driven with, which goes back in the snapshots.
+	var input_queue: Array = []
+	var input_ack := 0
+	var input_silence := 0  # ticks since an input last came
+	## The fewest inputs left waiting after a tick's own was taken, over the last `input_spare_ticks` ticks.
+	var input_spare := 0
+	var input_spare_ticks := 0
 
 
 var mode := Mode.SOLO
@@ -117,6 +138,34 @@ var net_ready := false
 var _ui := CanvasLayer.new()
 var _frame := 0
 var _client_snapshot: Dictionary = {}
+## Guest: how many snapshots have come, and how many of them `_client_frame` has taken up.
+var _snapshots := 0
+var _snapshots_seen := 0
+## Guest: the host's tick count less ours, by the snapshots that arrived quickest (`_client_frame`), and how many
+## ticks ago the last snapshot came.
+var _tick_lead := -INF
+var _snapshot_age := 0
+## Guest: the inputs sent that the host hasn't answered for yet, as [number, input], oldest first; the last number
+## given; and the buttons of the last input the host did answer for.
+var _input_log: Array = []
+var _input_seq := 0
+var _acked_input := {}
+## A guest drives its own vehicle at once and takes the host's corrections (`_predict_own`). Off (`--no-predict`), it
+## only draws what the host sends, a round trip behind the controls.
+static var predict_guest := true
+## A stand-in for the keys of this computer's player (the tests): Callable(seat) -> input.
+var input_source := Callable()
+## What `_predict_own` last did, for the tests: the correction it took this tick (wu) and how many inputs it replayed.
+var last_correction := 0.0
+var last_replayed := 0
+## Online over a slow line, on one machine (`--net-lag=<ms>[,<jitter ms>[,<loss %>]]`): what comes in waits this long
+## one way, give or take the jitter, and this share of the inputs and snapshots never arrives (`_late`).
+static var net_lag_ms := 0.0
+static var net_jitter_ms := 0.0
+static var net_loss := 0.0
+var _late_calls: Array = []  # [the tick it is due, Callable], in the order they came
+var _late_last := 0
+var _releasing := false
 var _trail_clock := 0.0
 var track_marks := TrackMarks.new()
 var _pause: PauseMenu
@@ -436,6 +485,9 @@ func deploy(seat: Seat, kind: String) -> void:
 	seat.vehicle = v
 	seat.pad_armed = false
 	seat.state = State.DRIVING
+	seat.input_queue.clear()
+	seat.input_spare = INPUT_BACKLOG
+	seat.input_spare_ticks = 0
 	if seat.view:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
@@ -542,7 +594,41 @@ func _seat_input(seat: Seat) -> Dictionary:
 	if seat.ai:
 		return seat.ai.drive(get_physics_process_delta_time())
 	if seat.local:
+		if input_source.is_valid():
+			return input_source.call(seat)
 		return Bindings.read_with_pad(seat.bindings, seat.vehicle.kind == "helicopter", seat.gamepad)
+	if mode == Mode.HOST:
+		return _guest_input(seat)
+	return seat.input  # (the tests drive a seat this way)
+
+
+## Host: the guest's input for this tick. Its inputs are taken one a tick, in the order sent, so its vehicle here does
+## what its own copy did there (`_predict_own`); with none waiting, the last one again.
+##
+## Inputs come in bunches: a line that jitters, or a host drawing fewer frames than ticks, which then gets two or
+## three at once and plays them over the ticks of that frame. So some may wait. But inputs that were waiting after
+## every tick of a whole second (INPUT_SPARE_TICKS) are not a bunch being worked off, they are the vehicle running
+## that far behind its player's hands (they came all at once after a stall on the other side): the oldest of those go
+## unplayed.
+func _guest_input(seat: Seat) -> Dictionary:
+	while seat.input_queue.size() > INPUT_BACKLOG:
+		seat.input_queue.pop_front()
+	if not seat.input_queue.is_empty():
+		var next: Array = seat.input_queue.pop_front()
+		seat.input_ack = next[0]
+		seat.input = next[1]
+		seat.input_silence = 0
+	else:
+		seat.input_silence += 1
+		if seat.input_silence > SILENCE_TICKS:
+			seat.input = {}
+	seat.input_spare = mini(seat.input_spare, seat.input_queue.size())
+	seat.input_spare_ticks += 1
+	if seat.input_spare_ticks >= INPUT_SPARE_TICKS:
+		for i in seat.input_spare:
+			seat.input_queue.pop_front()
+		seat.input_spare = INPUT_BACKLOG
+		seat.input_spare_ticks = 0
 	return seat.input
 
 
@@ -582,6 +668,7 @@ func _autopilot(seat: Seat) -> Dictionary:
 
 func _physics_process(dt: float) -> void:
 	_frame += 1
+	_release_late()
 	if result < 0:
 		_match_time += dt
 	if mode == Mode.CLIENT:
@@ -887,6 +974,8 @@ func _flag_look(flag_team: int, at: Vector2) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func net_flag_look(slot: int, at: Vector2) -> void:
+	if _late(net_flag_look.bind(slot, at)):
+		return
 	for seat in seats:
 		if seat.slot == slot and seat.view:
 			seat.view.camera.look_at_for(MapWorld.to_3d(at.x, at.y))
@@ -1649,22 +1738,48 @@ func _snapshot() -> Dictionary:
 		var vstate: Variant = null  # no vehicle → null (an if, not a ternary: Dictionary and null don't mix)
 		if seat.vehicle:
 			vstate = seat.vehicle.get_state()
-		s.append({"st": seat.state, "l": seat.lives, "sel": seat.sel, "msg": seat.pool_msg, "lk": seat.launch_kind, "nm": seat.name, "lo": seat.lost, "sd": seat.structures, "de": seat.dead_elapsed, "dk": seat.dead_kind, "sl": seat.start_lives, "v": vstate})
+		s.append({"st": seat.state, "l": seat.lives, "sel": seat.sel, "msg": seat.pool_msg, "lk": seat.launch_kind, "nm": seat.name, "lo": seat.lost, "sd": seat.structures, "de": seat.dead_elapsed, "dk": seat.dead_kind, "sl": seat.start_lives, "v": vstate, "ack": seat.input_ack})
 	var f: Array = []
 	for flag in flags:
 		f.append({"s": flag["state"], "p": flag["pos"], "c": flag["carrier"]})
-	return {"seats": s, "flags": f, "proj": projectiles.export_state(), "tur": turrets.export_state(), "tr": troops.export_state(), "hz": hazards.export_state(), "res": result, "rr": _win_reason, "cf": ceasefire_left}
+	return {"t": _frame, "seats": s, "flags": f, "proj": projectiles.export_state(), "tur": turrets.export_state(), "tr": troops.export_state(), "hz": hazards.export_state(), "res": result, "rr": _win_reason, "cf": ceasefire_left}
 
 
 func _client_frame(dt: float) -> void:
 	_age_wrecks(dt)
 	var seat := seats[1]
+	var fresh := _snapshots != _snapshots_seen
+	_snapshots_seen = _snapshots
+	_snapshot_age = 0 if fresh else _snapshot_age + 1
+	var input := {}
+	if seat.state != State.DRIVING or _snapshot_age > SILENCE_TICKS:
+		# What the host won't play: it drops what comes while the vehicle isn't out, and after a silence the vehicle
+		# is taken up from where the host has it then, not from the inputs sent into the silence.
+		_input_log.clear()
 	if seat.state == State.DRIVING and seat.vehicle and result < 0:
-		var input := _autopilot(seat) if autoplay else Bindings.read_with_pad(seat.bindings, seat.vehicle.kind == "helicopter", seat.gamepad)
-		rpc_id(1, "net_input", input)
+		if input_source.is_valid():
+			input = input_source.call(seat)
+		elif autoplay:
+			input = _autopilot(seat)
+		else:
+			input = Bindings.read_with_pad(seat.bindings, seat.vehicle.kind == "helicopter", seat.gamepad)
+		input = sanitize_net_input(input)  # as the host will play it
+		_input_seq += 1
+		if _snapshot_age <= SILENCE_TICKS:
+			_input_log.append([_input_seq, input])
+			if _input_log.size() > INPUT_LOG:
+				_input_log.pop_front()
+		rpc_id(1, "net_input", input, _input_seq)
 	var snap := _client_snapshot
 	if snap.is_empty():
 		return
+	# How many ticks on from this snapshot the host is by now, as near as the guest can tell: the snapshots that got
+	# here quickest say how far its tick count runs ahead of ours (`_tick_lead`, let slip slowly so it follows a line
+	# that gets slower), and one that took longer is that much older. The vehicles are drawn that far on.
+	var host_tick := int(snap.get("t", -1))
+	if fresh:
+		_tick_lead = maxf(host_tick - _frame, _tick_lead - 0.01)
+	var ahead := clampf(_frame + _tick_lead - host_tick, 0.0, AHEAD_TICKS) if host_tick >= 0 else 0.0
 	for i in seats.size():
 		var other := seats[i]
 		var data: Dictionary = snap["seats"][i]
@@ -1706,7 +1821,10 @@ func _client_frame(dt: float) -> void:
 				other.deploys = int(vs["id"])
 				other.vehicle = _spawn_vehicle(other, vs["k"])
 				other.vehicle.deploy_id = other.deploys
-			other.vehicle.apply_state(vs, dt)
+			if i == 1 and _predictable(other, vs):
+				_predict_own(other.vehicle, vs, int(data.get("ack", 0)), input, fresh, dt)
+			else:
+				other.vehicle.apply_state(vs, dt, host_tick, ahead)
 			if other.has_pad and (other.vehicle.rising > 0.0 or other.vehicle.lowering > 0.0):
 				terrain.open_pad(other.pad, 0.2)  # keep the doors open while the lift is moving
 		if prev_state != other.state:
@@ -1728,10 +1846,93 @@ func _client_frame(dt: float) -> void:
 	_update_views()
 
 
+## Whether the guest drives this vehicle of its own ahead of the host: out and under its controls, with the host
+## heard from in the last half second. Not on the lift, not a helicopter taking off or landing (those run by
+## themselves: nothing to be ahead with), not a wreck.
+func _predictable(seat: Seat, vs: Dictionary) -> bool:
+	if not predict_guest or seat.state != State.DRIVING or result >= 0 or _snapshot_age > SILENCE_TICKS:
+		return false
+	if float(vs["h"]) <= 0.0 or vs["dr"] or float(vs.get("ri", 0.0)) > 0.0 or float(vs.get("lw", 0.0)) > 0.0:
+		return false
+	return vs["k"] != "helicopter" or (vs["p"] as Vector4).w >= Vehicle.HELI_CRUISE_ALTITUDE
+
+
+## Guest: its own vehicle, driven here on the tick the key goes down and not a round trip later.
+##
+## Every input is numbered and kept until the host answers for it: a snapshot says which input the host last drove
+## this vehicle with (`ack`). The vehicle is then put where the host has it and the inputs sent since are played over
+## it again, which is where the host will have it once they arrive. Between snapshots it just takes this tick's
+## input. When the replay lands somewhere else than the vehicle already was (the host skipped or repeated an input, a
+## shell pushed things about, the two disagree on what was in the way), the vehicle is there at once and its model
+## eases over (`Vehicle.net_offset`). Only the movement is ahead: shots, damage, fuel and the lift stay the host's.
+func _predict_own(v: Vehicle, vs: Dictionary, ack: int, input: Dictionary, fresh: bool, dt: float) -> void:
+	var others: Array = []
+	for seat in seats:
+		if seat.vehicle and seat.vehicle != v and not seat.vehicle.drowned:
+			others.append(seat.vehicle)
+	others.append_array(wrecks)
+	v.others = others
+	last_correction = 0.0
+	last_replayed = 0
+	var joined := not v.predicting  # the first tick ahead: the vehicle is still where the host's last word put it
+	v.predicting = true
+	if not joined:
+		v.tick(dt, input)  # this tick as it goes with no word from the host
+	if fresh or joined:
+		var was := Vector3(v.x, v.z, v.heading)
+		while not _input_log.is_empty() and int(_input_log[0][0]) <= ack:
+			_acked_input = _input_log.pop_front()[1]
+		v.set_state(vs)
+		v.set_buttons(_acked_input)
+		v.replaying = true
+		for entry in _input_log:
+			v.tick(dt, entry[1])
+		v.replaying = false
+		last_replayed = _input_log.size()
+		var off := Vector3(was.x - v.x, was.y - v.z, angle_difference(v.heading, was.z))
+		last_correction = Vector2(off.x, off.y).length()
+		if last_correction > SNAP_DISTANCE:
+			v.net_offset = Vector3.ZERO
+			v.reset_physics_interpolation()
+		else:
+			v.net_offset += off
+	v.ease_net_offset(dt)
+	v.show_state(dt)
+
+
+## A slow line, played on one machine (`net_lag_ms`): true when `call`, what just came in, has been put aside to run
+## later (or lost, if it may be: `lossy`), and the caller should return. The calls run in the order they came, as
+## the real line delivers them. The wait is counted in ticks, not on the clock, so a test run faster than real time
+## (`--fixed-fps`) has the same line.
+func _late(call: Callable, lossy: bool = false) -> bool:
+	if net_lag_ms <= 0.0 or _releasing:
+		return false
+	if lossy and randf() * 100.0 < net_loss:
+		return true
+	# Milliseconds to ticks; the part of a tick left over becomes a whole one that share of the time.
+	var ticks := (net_lag_ms + randf_range(-net_jitter_ms, net_jitter_ms)) * 0.06
+	_late_last = maxi(_frame + maxi(int(floorf(ticks + randf())), 0), _late_last)
+	_late_calls.append([_late_last, call])
+	return true
+
+
+func _release_late() -> void:
+	if _late_calls.is_empty():
+		return
+	_releasing = true
+	while not _late_calls.is_empty() and int(_late_calls[0][0]) <= _frame:
+		(_late_calls.pop_front()[1] as Callable).call()
+	_releasing = false
+
+
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func net_input(d: Dictionary) -> void:
-	if mode == Mode.HOST and seats.size() > 1:
-		seats[1].input = sanitize_net_input(d)
+func net_input(d: Dictionary, number: int = 0) -> void:
+	if _late(net_input.bind(d, number), true):
+		return
+	if mode == Mode.HOST and seats.size() > 1 and seats[1].state == State.DRIVING:
+		var seat := seats[1]
+		if seat.input_queue.is_empty() or number > int(seat.input_queue[-1][0]):
+			seat.input_queue.append([number, sanitize_net_input(d)])
 
 
 ## A guest's frame input as `Vehicle.tick` expects it: only the known keys, axes clamped to ±1, buttons as bools.
@@ -1749,6 +1950,8 @@ static func sanitize_net_input(d: Dictionary) -> Dictionary:
 
 @rpc("any_peer", "call_remote", "reliable")
 func net_pool(action: String, arg: int) -> void:
+	if _late(net_pool.bind(action, arg)):
+		return
 	if action == "pick" and (arg < 0 or arg >= KINDS.size()):
 		return
 	if mode == Mode.HOST and seats.size() > 1:
@@ -1757,18 +1960,25 @@ func net_pool(action: String, arg: int) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func net_snapshot(packed: PackedByteArray, raw_size: int) -> void:
+	if _late(net_snapshot.bind(packed, raw_size), true):
+		return
 	var d = bytes_to_var(packed.decompress(raw_size, FileAccess.COMPRESSION_ZSTD))
 	if d is Dictionary:
 		_client_snapshot = d
+		_snapshots += 1
 
 
 @rpc("authority", "call_remote", "reliable")
 func net_cell(col: int, row: int, stage: int) -> void:
+	if _late(net_cell.bind(col, row, stage)):
+		return
 	world.set_stage(col, row, stage)
 
 
 @rpc("authority", "call_remote", "reliable")
 func net_fx(kind: String, at: Vector3, scale_: float) -> void:
+	if _late(net_fx.bind(kind, at, scale_)):
+		return
 	fx.play(kind, at, scale_)
 	if kind == "big" or scale_ >= 1.5:
 		_shake_near(Vector2(at.x, -at.z), 1.0 if kind == "big" else 0.6)
@@ -1776,6 +1986,8 @@ func net_fx(kind: String, at: Vector3, scale_: float) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func net_sfx(name_: String) -> void:
+	if _late(net_sfx.bind(name_)):
+		return
 	audio.play(name_)
 
 

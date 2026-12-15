@@ -31,6 +31,9 @@
 ##   --no-radio        with --mode=host: no field radio code, the address lobby as before (LAN without the internet)
 ##   --rendezvous=<url>  another field radio server (a local `wrangler dev`: ws://127.0.0.1:8787)
 ##   --no-dev-media    ignore res://media (developer files), as an exported game would
+##   --net-lag=<ms>[,<jitter ms>[,<loss %>]]  online: what this computer receives comes that late (one way; give it to
+##                     both for a round trip of twice that), with that jitter, and that share of inputs and snapshots lost
+##   --no-predict      online, joining: draw only what the host sends, without driving your own vehicle ahead of it
 extends Node
 
 const PORT := 24680
@@ -1898,6 +1901,12 @@ func _start(entry: Dictionary, mode: int) -> bool:
 		TeamPalette.use(TeamPalette.saved())
 	_game = Game.new()
 	_game.name = "Game"
+	if _args.has("net-lag"):
+		var lag: PackedStringArray = _args["net-lag"].split(",")
+		Game.net_lag_ms = float(lag[0])
+		Game.net_jitter_ms = float(lag[1]) if lag.size() > 1 else 0.0
+		Game.net_loss = float(lag[2]) if lag.size() > 2 else 0.0
+	Game.predict_guest = not _args.has("no-predict")
 	_game.autoplay = _args.has("autoplay")
 	_game.ai_difficulty = AI_LEVELS.find(_args["ai"]) if _args.has("ai") and _args["ai"] in AI_LEVELS else clampi(int(Progress.setting("ai_difficulty", 1)), 0, 2)
 	if _args.get("autoplay", "true") != "true":

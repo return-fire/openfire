@@ -141,6 +141,21 @@ var others: Array = []
 ## Online client: state comes from the host, the vehicle only animates.
 var remote := false
 var deploy_id := 0
+## An online guest's own vehicle, driven here ahead of the host's word (`Game._predict_own`): `tick` then moves it and
+## nothing more. No shots, sounds, damage, drowning or crushing: those are the host's to decide, and reach the guest
+## in its snapshots.
+var predicting := false
+## While the guest plays its unanswered inputs over again from a snapshot (`Game._predict_own`): those ticks have been
+## played once already, so what only shows (the jeep's front wheels turning to the stick) isn't done again.
+var replaying := false
+## How far the model is drawn from where the vehicle is (x, z, heading): what the host's corrections have moved it
+## by, easing out (`ease_net_offset`), so a correction glides in and doesn't jump.
+var net_offset := Vector3.ZERO
+## A guest's picture of a vehicle it only draws (`apply_state`): the host's tick of the snapshot last taken (−1: none
+## yet), the heading in it, and how far the host had turned it per tick since the snapshot before.
+var _net_tick := -1
+var _net_heading := 0.0
+var _net_turn := 0.0
 
 var _model: Node3D
 var _turret: Node3D
@@ -287,7 +302,8 @@ func tick(dt: float, input: Dictionary) -> void:
 		_sync_visual()
 		return
 	var prev := Vector2(x, z)
-	hit_age += dt
+	if not predicting:
+		hit_age += dt  # (a guest's own vehicle: `show_state` counts it, once a tick)
 	_cooldown = maxf(0.0, _cooldown - dt)
 	_mine_cooldown = maxf(0.0, _mine_cooldown - dt)
 	if kind == "helicopter":
@@ -307,6 +323,9 @@ func tick(dt: float, input: Dictionary) -> void:
 	horizontal_speed = vel.length()
 	# `sub_41A3F0`: 1 fuel per tile of commanded speed.
 	fuel = maxf(0.0, fuel - absf(drive_speed) * dt / MapWorld.TILE * FUEL_PER_TILE)
+	if predicting:
+		_predict_buttons(input)
+		return  # drawn by `show_state`, once the guest has played its inputs over
 	if fuel <= 0.0:
 		take_damage(9999.0)
 		return
@@ -388,7 +407,8 @@ func _update_ground(dt: float, input: Dictionary) -> void:
 	var coast: bool
 	var surf := world.surface(x, z)
 	if kind == "jeep":
-		_update_steer_angle(steer, dt)
+		if not replaying:
+			_update_steer_angle(steer, dt)
 		tire_inflation += clampf((1.0 if tires_inflated else 0.0) - tire_inflation, -dt, dt)
 		# Steer-only drives forward and turns, like holding throttle + steer.
 		if absf(steer) > 0.05 and absf(throttle) <= 0.05:
@@ -406,7 +426,7 @@ func _update_ground(dt: float, input: Dictionary) -> void:
 	var nz := z + cos(heading) * step
 	# `sub_4028C0` / `sub_402CD0`: forward over 0.5 px/tick crushes what the footprint meets at the new position (the
 	# jeep only tents), inside the move test, so it is flattened even when something else then stops the move.
-	if drive_speed > CRUSH_MIN_SPEED and step != 0.0:
+	if drive_speed > CRUSH_MIN_SPEED and step != 0.0 and not predicting:
 		var fp: Array = FOOTPRINT[kind]
 		world.crush_under(nx, nz, heading, fp[0], fp[1], fp[2], kind)
 	_apply_move(nx, nz, prev_heading)
@@ -430,12 +450,15 @@ func _apply_water(dt: float) -> void:
 	# sink step) read the target (state +132), only the speed (`sub_41ADF0`) waits for full inflation (+128).
 	var floats := kind == "jeep" and tires_inflated
 	if level == 2 and not floats:
-		if _sink_px == 0.0:
-			sfx.emit("SPLASH")
-		_sink_px += SINK_PX_PER_SEC * dt
-		if _sink_px >= DROWN_DEPTH_PX[kind]:
-			drowned = true
-			take_damage(9999.0, true)
+		if predicting:
+			_sink_px = minf(_sink_px + SINK_PX_PER_SEC * dt, DROWN_DEPTH_PX[kind])  # it drowns when the host says so
+		else:
+			if _sink_px == 0.0:
+				sfx.emit("SPLASH")
+			_sink_px += SINK_PX_PER_SEC * dt
+			if _sink_px >= DROWN_DEPTH_PX[kind]:
+				drowned = true
+				take_damage(9999.0, true)
 	elif level == 1 or floats:
 		_sink_px = maxf(0.0, _sink_px - SINK_PX_PER_SEC * dt)
 	else:
@@ -488,6 +511,8 @@ func _update_rotor(dt: float) -> void:
 		_rotor_speed = 0.0 if _heli_takeoff < HELI_UNFOLD_SEC else minf(4.0, _rotor_speed + step)
 	else:
 		_rotor_speed = 4.0
+	if predicting:
+		return  # `show_state` turns the blades, once a tick
 	if _rotor:
 		_rotor.rotate_y(_rotor_speed / 64.0 * TAU * ticks)
 	if _tail_rotor:
@@ -550,7 +575,9 @@ func _update_helicopter(dt: float, input: Dictionary) -> void:
 	var fwd := _step_drive_speed(throttle, absf(throttle), dt, throttle == 0.0)
 	var side := strafe * HELI_STRAFE_SPEED if steer == 0.0 else 0.0
 	var goal_v := f * fwd + r * side
-	if goal_v == Vector2.ZERO:
+	if goal_v == Vector2.ZERO and predicting:
+		goal_v = _heli_drift  # the hover's wander is the host's dice: its snapshots bring it
+	elif goal_v == Vector2.ZERO:
 		var wander := func() -> float: return ((randf() * 655.0 - 327.0) / 65536.0) * PX_PER_TICK * dt * 60.0
 		_heli_drift.x = clampf(_heli_drift.x + wander.call(), -HELI_DRIFT_MAX, HELI_DRIFT_MAX)
 		_heli_drift.y = clampf(_heli_drift.y + wander.call(), -HELI_DRIFT_MAX, HELI_DRIFT_MAX)
@@ -568,6 +595,27 @@ func _update_helicopter(dt: float, input: Dictionary) -> void:
 
 func _edge(input: Dictionary, key: String) -> bool:
 	return input.get(key, false) and not _was[key]
+
+
+## The buttons of a guest's own vehicle (`predicting`): only what changes how it moves, the jeep's floats, by the
+## same rule as `_handle_weapons` and without its sound. Everything else a button does is the host's.
+func _predict_buttons(input: Dictionary) -> void:
+	var floats := kind == "jeep" and _edge(input, "secondary")
+	set_buttons(input)
+	if not floats:
+		return
+	if tires_inflated:
+		if world.water_level(x, z) < 2:
+			tires_inflated = false
+	elif world.surface(x, z) == "water":
+		tires_inflated = true
+		_sink_px = 0.0
+
+
+## Which buttons were down in `input`, for the next tick's presses (`_edge`).
+func set_buttons(input: Dictionary) -> void:
+	for k in _was.keys():
+		_was[k] = input.get(k, false)
 
 
 func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
@@ -817,8 +865,8 @@ func _sync_visual() -> void:
 		y -= ease(1.0 - lowering / RISE_TIME, 2.0) * RISE_DEPTH * 1.2
 	if kind != "helicopter" and world.water_level(x, z) > 0 and _sink_px == 0.0:
 		y = TerrainView.WATER_Y + 0.05  # floating / wading
-	position = MapWorld.to_3d(x, z, y)
-	rotation = Vector3(0, -heading, 0)
+	position = MapWorld.to_3d(x + net_offset.x, z + net_offset.y, y)
+	rotation = Vector3(0, -(heading + net_offset.z), 0)
 	_sync_lift_clip()
 	if kind == "helicopter" and altitude > 0.0:
 		# Bank into turns and pitch with speed, purely cosmetic.
@@ -998,12 +1046,53 @@ func get_state() -> Dictionary:
 		"h": health, "f": fuel, "a": ammo, "a2": ammo2, "sk": _sink_px, "sw": _skim_frame if skimming else -1.0, "rs": _rotor_speed,
 		"fl": carrying_flag, "ti": tires_inflated, "hm": heli_missiles, "dr": drowned, "hy": _heli_yaw_rate, "lw": lowering, "ri": rising,
 		"lp": launcher_pitch, "fo": carrying_own_flag,
+		# What a guest needs besides to carry its own vehicle on from here (`set_state`): the helicopter's eased
+		# velocity and hover drift (`v` is only what it moved last tick), and how far the jeep's floats have filled.
+		"hv": _heli_vel, "hd": _heli_drift, "tn": tire_inflation,
 	}
 
 
-func apply_state(s: Dictionary, dt: float) -> void:
+## The host's word on this vehicle, shown: a guest's picture of a vehicle it doesn't drive itself (the host's, a
+## wreck, its own on the lift). One the guest was driving ahead until now eases back to where the host has it.
+##
+## Snapshots come every other tick, and unevenly on a poor line; a vehicle shown only where each one puts it moves in
+## jerks. So it is drawn where it will have got to `ahead` ticks after the snapshot (taken at the host's tick
+## `host_tick`), going on at the speed and turn it had: the same snapshot shown again a tick later carries it a tick
+## further, and the next one finds it about where it left it. A wreck stays put: the host lets it fall and roll out.
+func apply_state(s: Dictionary, dt: float, host_tick: int = -1, ahead: float = 0.0) -> void:
 	var p: Vector4 = s["p"]
 	var jumped := Vector2(p.x - x, p.y - z).length() > MapWorld.TILE * 2.0
+	var was := Vector3(x, z, heading)
+	if host_tick != _net_tick:
+		var ticks := host_tick - _net_tick
+		_net_turn = angle_difference(_net_heading, p.z) / ticks if _net_tick >= 0 and ticks > 0 and not jumped else 0.0
+		_net_tick = host_tick
+		_net_heading = p.z
+	set_state(s)
+	if ahead > 0.0 and not is_destroyed():
+		if rising > 0.0:
+			rising = maxf(0.0, rising - ahead * dt)
+		elif lowering > 0.0:
+			lowering = maxf(0.0, lowering - ahead * dt)
+		else:
+			x += vel.x * ahead * dt
+			z += vel.y * ahead * dt
+			heading += _net_turn * ahead
+	if predicting and not jumped:
+		net_offset += Vector3(was.x - x, was.y - z, angle_difference(heading, was.z))
+	elif jumped:
+		net_offset = Vector3.ZERO
+	predicting = false
+	ease_net_offset(dt)
+	show_state(dt)
+	if jumped:
+		reset_physics_interpolation()  # a late snapshot: snap, don't slide across the gap
+
+
+## Takes the host's state and draws nothing: `apply_state` shows it as it is, a guest's own vehicle plays its
+## unanswered inputs on top first (`Game._predict_own`).
+func set_state(s: Dictionary) -> void:
+	var p: Vector4 = s["p"]
 	x = p.x
 	z = p.y
 	heading = p.z
@@ -1020,21 +1109,26 @@ func apply_state(s: Dictionary, dt: float) -> void:
 	lowering = s.get("lw", 0.0)
 	rising = s.get("ri", 0.0)
 	launcher_pitch = s.get("lp", 0.0)
-	_heli_vel = vel
+	_heli_vel = s.get("hv", vel)
+	_heli_drift = s.get("hd", Vector2.ZERO)
 	carrying_flag = s["fl"]
 	carrying_own_flag = s.get("fo", false)
 	tires_inflated = s["ti"]
-	tire_inflation = move_toward(tire_inflation, 1.0 if tires_inflated else 0.0, dt)
+	tire_inflation = s.get("tn", 1.0 if tires_inflated else 0.0)
 	heli_missiles = s["hm"]
 	drowned = s["dr"]
 	fuel = s["f"]
 	ammo = s["a"]
 	ammo2 = s["a2"]
-	hit_age += dt
 	if s["h"] < health:
 		hit_age = 0.0
 		hit.emit(health - s["h"])
 	health = s["h"]
+
+
+## Draws the vehicle where its state now puts it, a tick on: rotors, recoil when the host fired, wheels and tracks.
+func show_state(dt: float) -> void:
+	hit_age += dt
 	if _rotor:
 		_rotor.rotate_y(_rotor_speed / 64.0 * TAU * dt * 60.0)
 	if _tail_rotor:
@@ -1044,5 +1138,15 @@ func apply_state(s: Dictionary, dt: float) -> void:
 			_recoil = 1.0  # the host fired: kick the barrel here too
 		_animate_parts(dt)
 	_sync_visual()
-	if jumped:
-		reset_physics_interpolation()  # a late snapshot: snap, don't slide across the gap
+
+
+## Lets a correction's offset die away: most of it gone in a sixth of a second.
+func ease_net_offset(dt: float) -> void:
+	if net_offset == Vector3.ZERO:
+		return
+	net_offset *= exp(-NET_OFFSET_EASE * dt)
+	if absf(net_offset.x) + absf(net_offset.y) < 0.002 and absf(net_offset.z) < 0.001:
+		net_offset = Vector3.ZERO
+
+
+const NET_OFFSET_EASE := 12.0
