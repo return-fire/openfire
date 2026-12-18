@@ -691,7 +691,9 @@ func _autopilot(seat: Seat) -> Dictionary:
 	var flag: Dictionary = flags[1 - seat.team]
 	var to: Vector2 = flag["pos"] - Vector2(seat.vehicle.x, seat.vehicle.z)
 	var err := angle_difference(seat.vehicle.heading, atan2(to.x, to.y))
-	return {"throttle": 1.0, "steer": clampf(err * 2.0, -1.0, 1.0), "turret": 0.0, "strafe": 0.0, "primary": Engine.get_physics_frames() % 40 == 0}
+	# Not on its own pad, where a fire button takes it back down (`_pad_request`).
+	var fire := Engine.get_physics_frames() % 40 == 0 and not _can_go_down(seat)
+	return {"throttle": 1.0, "steer": clampf(err * 2.0, -1.0, 1.0), "turret": 0.0, "strafe": 0.0, "primary": fire}
 
 
 # ── simulation ────────────────────────────────────────────────────────────────
