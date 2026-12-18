@@ -964,7 +964,7 @@ func _on_cell_changed(col: int, row: int) -> void:
 	if mode == Mode.CLIENT:
 		return  # effects and sounds arrive from the host
 	if mode == Mode.HOST and net_ready:
-		_to_client("net_cell", [col, row, world.cell_stage(col, row)])
+		_to_client("net_cell", [col, row, world.cell_stage(col, row), world.crushed(col, row)])
 	_play_destruction(col, row)
 	for team in 2:
 		var flag := flags[team]
@@ -2011,10 +2011,10 @@ func net_snapshot(packed: PackedByteArray, raw_size: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func net_cell(col: int, row: int, stage: int) -> void:
-	if _late(net_cell.bind(col, row, stage)):
+func net_cell(col: int, row: int, stage: int, crushed: bool) -> void:
+	if _late(net_cell.bind(col, row, stage, crushed)):
 		return
-	world.set_stage(col, row, stage)
+	world.set_stage(col, row, stage, crushed)
 
 
 @rpc("authority", "call_remote", "reliable")

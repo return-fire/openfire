@@ -2480,7 +2480,7 @@ func net_client_ready(client_name: String = "") -> void:
 			for col in MapWorld.COLS:
 				var s := _game.world.cell_stage(col, row)
 				if s != MapWorld.Stage.INTACT:
-					_game.rpc_id(multiplayer.get_remote_sender_id(), "net_cell", col, row, s)
+					_game.rpc_id(multiplayer.get_remote_sender_id(), "net_cell", col, row, s, false)
 		_game.net_ready = true
 
 

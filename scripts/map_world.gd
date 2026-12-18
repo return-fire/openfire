@@ -611,6 +611,11 @@ func took_crush(col: int, row: int) -> bool:
 	return _crushed.erase(idx(col, row))
 
 
+## Whether the cell was destroyed by being run over, its destruction not played yet (`took_crush` forgets it).
+func crushed(col: int, row: int) -> bool:
+	return _crushed.has(idx(col, row))
+
+
 func crush_under(x: float, z: float, heading: float, front: float, back: float, side: float, kind: String) -> void:
 	var f := Vector2(sin(heading), cos(heading))
 	var r := Vector2(cos(heading), -sin(heading))
@@ -856,19 +861,32 @@ func damage_cell(col: int, row: int, weapon_class: String) -> bool:
 
 
 func _set_stage(col: int, row: int, s: int) -> void:
+	var record := _plays_wall_record(col, row, s)  # before the signal: the game's handler forgets a crush (`took_crush`)
 	stage[idx(col, row)] = s
 	cell_changed.emit(col, row)
-	var item = tile_info(col, row).get("item")
-	if s == Stage.DESTROYED and item == "wall":
+	if record:
 		_break_neighbour_walls(col, row)
-	if item == "turret" or (s == Stage.DESTROYED and item in ["wall", "gate"]):
 		_blow_neighbour_gates(col, row)
 
 
-## Original explosion record 0x44C628 (walls, gates, planters, gun towers) runs script op 19 (`sub_417E10`) on the
-## four neighbours: a cell west/east standing on ground class 88 (BNO_GATE_H) or north/south on 89 (BNO_GATE_V) takes
-## 0xFF0000 damage, so the gate whose bar the dead piece held is destroyed outright. Turrets reach the record through
-## `sub_418730` on both stages (turret -> wrecked tower -> ruins); a blown gate runs it too, so gate runs chain.
+## Whether this stage change plays explosion record 0x44C628 (building table +44, spawned by `sub_4375D0` when the
+## type the cell held is destroyed): walls, gates and berry and stone planters when they fall, gun towers at both
+## stages (turret -> wrecked tower -> ruins, through `sub_418730`). The bush planter has the vegetation record. A planter
+## run over plays its crush record instead (`sub_4028C0` swaps +40 in), which breaks nothing round it.
+func _plays_wall_record(col: int, row: int, s: int) -> bool:
+	var t := tile_info(col, row)
+	match t.get("item"):
+		"turret":
+			return true
+		"wall", "gate":
+			return s == Stage.DESTROYED
+	return s == Stage.DESTROYED and str(t.get("shape", "")) in ["BNO_PLANTER_BERRY", "BNO_PLANTER_STONE"] \
+		and not _crushed.has(idx(col, row))
+
+
+## Record 0x44C628's op 19 (`sub_417E10`) on the four neighbours: a cell west/east standing on ground class 88
+## (BNO_GATE_H) or north/south on 89 (BNO_GATE_V) takes 0xFF0000 damage, so the gate whose bar the dead piece held is
+## destroyed outright. A blown gate plays the record too, so gate runs chain.
 func _blow_neighbour_gates(col: int, row: int) -> void:
 	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		var c: Vector2i = Vector2i(col, row) + d
@@ -883,25 +901,33 @@ func _blow_neighbour_gates(col: int, row: int) -> void:
 			_set_stage(c.x, c.y, Stage.DESTROYED)
 
 
-## A wall that dies leaves the walls beside it in the same run with a broken end facing the gap and fresh hit
-## points (`wallNeighbourDamage.ts`). _V walls run north–south (neighbours in the column), _H east–west.
+## Record 0x44C628's op 5 lines (`sub_417930`): an east–west wall (BNO_WALL_H) west or east of the cell, or a
+## north–south one (BNO_WALL_V) north or south of it, gets a broken end facing the cell (the original stamps
+## BNO_LDMG / RDMG_WALL, or BDMG for both ends) with fresh hit points. One already broken at that end is left alone.
 func _break_neighbour_walls(col: int, row: int) -> void:
-	var shape = tile_info(col, row).get("shape")
-	var vertical := str(shape).ends_with("_V")
-	for step in [-1, 1]:
-		var c := Vector2i(col, row + step) if vertical else Vector2i(col + step, row)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var c: Vector2i = Vector2i(col, row) + d
 		if not in_map(c.x, c.y) or stage[idx(c.x, c.y)] == Stage.DESTROYED:
 			continue
-		if tile_info(c.x, c.y).get("shape") != shape:
+		if tile_info(c.x, c.y).get("shape") != ("BNO_WALL_H" if d.y == 0 else "BNO_WALL_V"):
 			continue
-		# The neighbour south/east of the gap loses its low (north/west) end, and vice versa.
-		wall_ends[idx(c.x, c.y)] |= 1 if step > 0 else 2
-		hits[idx(c.x, c.y)] = 0
+		# The wall south/east of the cell loses its low (north/west) end, and vice versa.
+		var end := 1 if d.x + d.y > 0 else 2
+		var j := idx(c.x, c.y)
+		if wall_ends[j] & end:
+			continue
+		wall_ends[j] |= end
+		hits[j] = 0
 		cell_changed.emit(c.x, c.y)
 
 
-## Online client: apply a stage change decided by the host.
-func set_stage(col: int, row: int, s: int) -> void:
+## Online client: apply a stage change decided by the host. `crushed`: the host's vehicle ran it over, so it breaks
+## nothing round it (`_plays_wall_record`).
+func set_stage(col: int, row: int, s: int, crushed := false) -> void:
 	if in_map(col, row) and stage[idx(col, row)] != s:
-		hits[idx(col, row)] = 0
+		var i := idx(col, row)
+		hits[i] = 0
+		if crushed:
+			_crushed[i] = true
 		_set_stage(col, row, s)
+		_crushed.erase(i)

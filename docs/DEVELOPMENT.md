@@ -304,7 +304,7 @@ tests never touch your progress. `collision_test.gd` takes about 13 minutes and 
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
 `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
-`random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop` and `volume`. The rest play the original's maps, sounds
+`random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
 
@@ -330,6 +330,7 @@ touches gameplay.
 | `turret_test.gd`          | turrets hit parked vehicles, mostly miss fast ones, and hit their own cover                                |
 | `collision_test.gd`       | every vehicle fits through every street on every map                                                       |
 | `gate_blast_test.gd`      | a turret knocked down beside a gate destroys that gate, on every map                                       |
+| `wall_record_test.gd`     | a fallen wall, gate or berry or stone planter, and a gun tower at each stage, breaks the walls' ends beside it and blows the gate it held; run over, a planter does neither |
 | `hit_points_test.gd`      | each building takes the original's number of hits from each weapon; one pool for houses, hospitals and outposts, a fresh one for the flag house's and gun towers' damaged stage; troops only at 1 point left |
 | `map_generator_test.gd`   | random maps: same seed same map, every shape and size, mirrored piece for piece, a road from bunker to bunker, depot pads open |
 | `team_palette_test.gd`    | team colour picks change models, radar and UI together; a clash swaps; bad input defaults                  |
