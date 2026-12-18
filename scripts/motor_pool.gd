@@ -13,6 +13,8 @@ const BAY_SIZE := Vector2(8.0, 4.4)
 const SHAFT_HALF := 2.2
 const SHAFT_BOTTOM := -12.4
 const LAUNCH_TIME := 1.9
+## Launching: the vehicle rolls onto the lift for this long, then the lift rises (the Raise sound starts there).
+const ROLL_TIME := 0.7
 const RETURN_TIME := 1.6
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
@@ -540,10 +542,10 @@ func _animate(dt: float, sel_kind: String) -> void:
 	var t: float = _anim["t"]
 	if _anim["type"] == "launch":
 		var drive := clampf(t / 0.6, 0.0, 1.0)
-		var rise := clampf((t - 0.7) / (LAUNCH_TIME - 0.7), 0.0, 1.0)
+		var rise := clampf((t - ROLL_TIME) / (LAUNCH_TIME - ROLL_TIME), 0.0, 1.0)
 		var y := lerpf(b.y, 1.2, ease(rise, -2.0))
-		_lift.position = Vector3(0, y if t > 0.7 else lerpf(_lift.position.y, b.y, 0.3), 0)
-		v.position = Vector3(lerpf(b.x, 0.0, ease(drive, -1.8)), _lift.position.y if t > 0.7 else b.y, -3.0)
+		_lift.position = Vector3(0, y if t > ROLL_TIME else lerpf(_lift.position.y, b.y, 0.3), 0)
+		v.position = Vector3(lerpf(b.x, 0.0, ease(drive, -1.8)), _lift.position.y if t > ROLL_TIME else b.y, -3.0)
 		if t > 0.6:
 			v.rotation.y = lerp_angle(v.rotation.y, 0.0, 1.0 - exp(-6.0 * dt))  # turn to face the camera's north
 	else:

@@ -3,7 +3,9 @@
 ## them on the pad (`sub_41D320`) before it spins them up, and after landing stops them along the body, whirrs and
 ## folds them again before the pad takes it down (`sub_41D730`, `sub_41D840`). The camera starts straight down over
 ## the pad from far off, closes in low on the lift as it rises, stays a while, then eases back out to the follow
-## (`sub_437D80`, `sub_437DD0`, `sub_419C30`). A guest sees the host's blades as the host has them.
+## (`sub_437D80`, `sub_437DD0`, `sub_419C30`). A guest sees the host's blades as the host has them. The lift's
+## sounds (`sub_40B980`): PreRaise as the vehicle rolls on, Raise as the lift starts up (not when the vehicle reaches
+## the pad), the jeep's engine start on the pad; going down plays nothing (`sub_438040`).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/bunker_rise_test.gd
 extends "res://tests/test_base.gd"
 
@@ -26,7 +28,45 @@ func _ticks(n: int) -> void:
 		await physics_frame
 
 
+## An `Audio` that only notes what it is asked to play (a headless run plays nothing).
+class HeardAudio extends Audio:
+	var heard: Array[String] = []
+
+	func play(sound: String, volume_db: float = -4.0) -> void:
+		heard.append(sound)
+
+
+## Up the lift and back down, for a tank and a jeep, by what the seat is asked to hear.
+func _lift_sounds() -> void:
+	for kind in ["tank", "jeep"]:
+		var game := Game.new()
+		var ears := HeardAudio.new()
+		game.audio = ears
+		root.add_child(game)
+		game.start(_arena(), Game.Mode.HOTSEAT)
+		game.hazards.set_physics_process(false)
+		await process_frame
+		var seat: Game.Seat = game.seats[0]
+		game.pool_action(seat, "pick", Game.KINDS.find(kind))
+		await _ticks(5)
+		_check(ears.heard.has("PRERAIS") and not ears.heard.has("RAISE"), "%s: PreRaise as it rolls onto the lift (%s)" % [kind, ears.heard])
+		await _ticks(int(MotorPool.ROLL_TIME * 60.0))
+		_check(ears.heard.count("RAISE") == 1 and seat.state == Game.State.LAUNCHING, "%s: Raise as the lift starts up, still in the bunker" % kind)
+		await _ticks(int((MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME) * 60.0) + 5)
+		var on_pad := ears.heard.slice(ears.heard.rfind("RAISE") + 1)
+		_check(seat.state == Game.State.DRIVING and ears.heard.count("RAISE") == 1 and on_pad.has("JEEPSTAR") == (kind == "jeep"),
+			"%s: on the pad no second Raise%s (%s)" % [kind, "; the jeep's engine starts" if kind == "jeep" else "", on_pad])
+		await _ticks(int(Vehicle.RISE_TIME * 60.0) + 10)
+		var before := ears.heard.size()
+		game._return_to_pool(seat)
+		await _ticks(20)
+		_check(not ears.heard.slice(before).has("PRERAIS") and not ears.heard.slice(before).has("RAISE"), "%s: going down plays no lift sound (%s)" % [kind, ears.heard.slice(before)])
+		game.queue_free()
+		await process_frame
+
+
 func _initialize() -> void:
+	await _lift_sounds()
 	var game := Game.new()
 	root.add_child(game)
 	game.start(_arena(), Game.Mode.HOTSEAT)

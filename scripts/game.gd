@@ -529,7 +529,8 @@ func deploy(seat: Seat, kind: String) -> void:
 	if seat.view:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
-	_sfx_seat(seat, "JEEPSTAR" if kind == "jeep" else "RAISE")
+	if kind == "jeep":
+		_sfx_seat(seat, "JEEPSTAR")  # its engine starting; the lift's Raise is already playing (from the bunker)
 	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
 	terrain.open_pad(seat.pad, Vehicle.RISE_TIME)
 	if not is_inside_tree():
@@ -728,6 +729,11 @@ func _physics_process(dt: float) -> void:
 				pool_action(seat, "pick", pick)
 			continue
 		if seat.state == State.LAUNCHING:
+			# The bay's lift script (`sub_40B980`): PreRaise while the vehicle rolls on (`_begin_launch`), then Raise as
+			# the lift starts up, on through the rise to the pad.
+			var rises_at := MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME
+			if seat.launch_timer > rises_at and seat.launch_timer - dt <= rises_at:
+				_sfx_seat(seat, "RAISE")
 			seat.launch_timer -= dt
 			if seat.launch_timer <= 0.0:
 				deploy(seat, seat.launch_kind)
@@ -822,8 +828,8 @@ func _can_go_down(seat: Seat) -> bool:
 	return d < PAD_ENTER_DIST and v.horizontal_speed < 4.0
 
 
+## Down the lift (`sub_438040`): the original starts the Raise record and stops it in the same call, so it is silent.
 func _return_to_pool(seat: Seat) -> void:
-	_sfx_seat(seat, "PRERAIS")
 	var v := seat.vehicle
 	if v.kind == "jeep" and v.carrying_flag:
 		_win(seat.team)
