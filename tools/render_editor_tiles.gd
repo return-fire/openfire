@@ -82,6 +82,8 @@ func _initialize() -> void:
 		var c: Vector2i = centres[id]
 		var p := w.cell_center(c.x, c.y)
 		cam.position = MapWorld.to_3d(p.x, p.y) + Vector3(0, 60, 0)
+		# A bunker pad is wider than its tile (its frame and stripes lie round it): the whole pad, a little smaller.
+		cam.size = Models.PAD_HALF * 2.0 if TileDb.get_tile(id).get("item") == "bunker" else MapWorld.TILE
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		var img := vp.get_texture().get_image()

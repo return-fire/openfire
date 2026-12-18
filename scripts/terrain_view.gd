@@ -696,7 +696,7 @@ func _refresh_cell(col: int, row: int) -> void:
 		for sgn in [-1.0, 1.0]:
 			var d := MeshInstance3D.new()
 			d.mesh = Models.pad_door(team, sgn)
-			d.position = pos + Vector3(sgn * 0.675, 0.2, 0)
+			d.position = pos + Vector3(sgn * Models.SHAFT_HALF * 0.5, 0.2, 0)
 			add_child(d)
 			doors.append(d)
 		_pads[i] = {"doors": doors, "pos": pos, "open": 0.0, "hold": 0.0, "team": team, "lit": false}
@@ -845,7 +845,8 @@ func _process(dt: float) -> void:
 		for d in 2:
 			var sgn := -1.0 if d == 0 else 1.0
 			var door := doors[d] as Node3D
-			door.position = pos + Vector3(sgn * (0.675 + o * 0.6), 0.2 - o * 0.68, 0)
+			var half := Models.SHAFT_HALF * 0.5
+			door.position = pos + Vector3(sgn * (half + o * (half - 0.075)), 0.2 - o * (half + 0.005), 0)
 			door.rotation.z = sgn * o * PI / 2
 	for b in _booms.values():
 		# `GATE_SLIDE_SEC` 0.5 each way; the leaves part by 15/16 of a half tile.

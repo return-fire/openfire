@@ -1204,48 +1204,49 @@ static func _planter_wreck(k: MeshKit, shape: String, rng: RandomNumberGenerator
 # ── military structures ───────────────────────────────────────────────────────
 
 
-## Bunker pad, after the original's hatch (ground cel 90, one tile; 1 px = 1/8 unit): round the edge a 2 px hazard
-## border of chunky stripes, five yellow to a side, then a dark 1 px band and a raised gunmetal frame round the lift
-## opening, its end bars each with a row of six bolts split by the doors' seam; in the middle the lift (two door
-## halves with the lock plate, `pad_door`) over the shaft (`bunker_shaft`; the terrain has a hole there).
+## Bunker pad, after the original's hatch (ground cel 90): round the edge a hazard border of chunky stripes, five
+## yellow to a side, then a dark band and a raised gunmetal frame round the lift opening, its end bars each with a row
+## of six bolts split by the doors' seam; in the middle the lift (two door halves with the lock plate, `pad_door`)
+## over the shaft (`bunker_shaft`; the terrain has a hole there, one tile). The opening fills the tile and the frame
+## and stripes lie on the ground round it (`PAD_HALF`).
 static func _bunker_pad(k: MeshKit, _paint: Color) -> void:
 	var steel := Color(0.36, 0.36, 0.37)
 	var band := Color(0.2, 0.2, 0.21)
 	var base := Color(0.3, 0.3, 0.3)
 	# Base: a ring round the opening (the middle is the open shaft).
 	var o := SHAFT_HALF
-	var ring := 2.01 - o
+	var ring := PAD_HALF + 0.01 - o
 	for side in [-1.0, 1.0]:
-		k.box(Vector3(0, 0.08, side * (o + ring * 0.5)), Vector3(4.02, 0.16, ring), base)
+		k.box(Vector3(0, 0.08, side * (o + ring * 0.5)), Vector3((PAD_HALF + 0.01) * 2.0, 0.16, ring), base)
 		k.box(Vector3(side * (o + ring * 0.5), 0.08, 0), Vector3(ring, 0.16, o * 2.0), base)
-	_hazard_border(k, 1.76, 2.0, 0.25)
+	_hazard_border(k, PAD_BAND, PAD_HALF, 0.25, 0.4 * PAD_SCALE)
 	# The dark band inside the stripes, laid round like a pinwheel (each strip owns a corner).
+	var bw := PAD_BAND - PAD_FRAME
 	for a in 4:
 		var r := _rot_y(a * PI / 2)
-		k.box(r * Vector3(-0.06, 0.135, 1.7), Vector3(3.4, 0.27, 0.12), band, r)
+		k.box(r * Vector3(-bw * 0.5, 0.135, PAD_FRAME + bw * 0.5), Vector3(PAD_FRAME * 2.0 + bw, 0.27, bw), band, r)
 	# Raised frame round the lift opening: bars across the ends (north, south) and down the sides, bevelled, with a
 	# light line where the doors part. The end bars carry the bolts: three a side of the seam, each a light head
 	# casting a dark shadow south.
-	var w := 1.64 - o  # bar width, the opening's edge to the band
+	var w := PAD_FRAME - o  # bar width, the opening's edge to the band
 	for side in [-1.0, 1.0]:
-		_bevel(k, Vector3(0, 0.26, side * (o + w * 0.5)), Vector3(3.28, 0.2, w), steel, 0.04)
+		_bevel(k, Vector3(0, 0.26, side * (o + w * 0.5)), Vector3(PAD_FRAME * 2.0, 0.2, w), steel, 0.04)
 		_bevel(k, Vector3(side * (o + w * 0.5), 0.26, 0), Vector3(w, 0.18, o * 2.0), steel.darkened(0.08), 0.04)
 		k.box(Vector3(0, 0.362, side * (o + w * 0.5)), Vector3(0.05, 0.01, w - 0.08), steel.lightened(0.35))
-		for x in [0.4, 0.88, 1.36]:
+		for f in [0.25, 0.54, 0.83]:
 			for s in [-1.0, 1.0]:
-				var at := Vector3(s * x, 0.38, side * (o + w * 0.5) - 0.03)
-				k.box(at + Vector3(0, -0.015, 0.075), Vector3(0.16, 0.01, 0.06), band)  # shadow
-				k.box(at, Vector3(0.14, 0.04, 0.1), steel.lightened(0.3))
+				var at := Vector3(s * f * PAD_FRAME, 0.38, side * (o + w * 0.5) - 0.03)
+				k.box(at + Vector3(0, -0.015, 0.075 * PAD_SCALE), Vector3(0.16, 0.01, 0.06) * PAD_SCALE, band)  # shadow
+				k.box(at, Vector3(0.14 * PAD_SCALE, 0.04, 0.1 * PAD_SCALE), steel.lightened(0.3))
 	# The lift doors are separate nodes (`pad_door`) so they can open; underneath is the shaft.
 
 
 ## A square hazard border between half-widths `inner` and `outer`, its top at `top`: dark strips laid round like a
 ## pinwheel (each owns one corner, so no two overlap and fight over the same pixels), under yellow stripes at 45° drawn
-## as one pattern over the whole border (lines x + z = c), so they run on unbroken round the corners. As chunky as the
-## original's: 3 px of yellow, 3 px of dark along a side.
-static func _hazard_border(k: MeshKit, inner: float, outer: float, top: float) -> void:
+## as one pattern over the whole border (lines x + z = c), so they run on unbroken round the corners. `stripe` is the
+## yellow's width along a side, and the dark gaps'.
+static func _hazard_border(k: MeshKit, inner: float, outer: float, top: float, stripe: float) -> void:
 	var depth := outer - inner
-	var stripe := 0.4  # yellow width along a side; the dark gaps are the same
 	var y := top + 0.006
 	var strips: Array[Rect2] = []
 	for a in 4:
@@ -1289,8 +1290,16 @@ static func _clip_axis(poly: Array, axis: int, lo: float, hi: float) -> Array:
 	return poly
 
 
-## Half-width of the lift opening (inside the steel frame); vehicles riding the lift are clipped to it.
-const SHAFT_HALF := 1.35
+## Half-width of the lift opening (inside the steel frame); vehicles riding the lift are clipped to it. Our roads fill
+## their tile, so the pad is drawn as much wider than one as the original's is than its road (about 1.3 times, issue
+## #43): the opening all but fills the tile, and the frame and the hazard stripes lie outside it.
+const SHAFT_HALF := 1.9
+## Half-widths of the pad's rings round the opening: the frame's outer edge, the dark band's, the stripes'.
+const PAD_FRAME := 2.2
+const PAD_BAND := 2.3
+const PAD_HALF := 2.58
+## The pad's small parts (stripes, bolts, the lock plate) against the original's hatch, which is one tile across.
+const PAD_SCALE := PAD_HALF / 2.0
 ## Depth of the shaft floor below the pad (deeper than a vehicle sinks on the lift).
 const SHAFT_DEPTH := 3.6
 
@@ -2600,27 +2609,30 @@ static func submarine() -> Node3D:
 static func pad_door(team: int, side: float = -1.0, lit: bool = false) -> Mesh:
 	var key := "pad_door|%d|%d|%s" % [team, int(side), lit]
 	if not _cache.has(key):
-		# One flat plate in the team's colour (half the opening, 1.35 × 2.7; no seams, which read as planks in brown),
-		# inner edge at local +x for the left door, −x for the right, darker along its outer edges where the frame
-		# shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can go down.
+		# One flat plate in the team's colour (half the opening, `SHAFT_HALF` × twice that; no seams, which read as
+		# planks in brown), inner edge at local +x for the left door, −x for the right, darker along its outer edges
+		# where the frame shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can
+		# go down.
 		var k := MeshKit.new()
 		var paint := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
 		var inner := -side
-		k.box(Vector3(0, 0.02, 0), Vector3(1.35, 0.1, 2.7), paint.darkened(0.3))
-		k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(1.23, 0.1, 2.5), paint)
-		# The lock plate (14 × 9 px), each door carrying its pieces (pad coordinates shifted to this door's), bolted
-		# at the corners; the right door carries the dark line of the seam.
+		var h := SHAFT_HALF
+		k.box(Vector3(0, 0.02, 0), Vector3(h, 0.1, h * 2.0), paint.darkened(0.3))
+		k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(h - 0.12, 0.1, h * 2.0 - 0.2), paint)
+		# The lock plate (14 × 9 px, `PAD_SCALE` times), each door carrying its pieces (pad coordinates shifted to
+		# this door's), bolted at the corners; the right door carries the dark line of the seam.
 		var steel := Color(0.38, 0.38, 0.39)
-		var dx := -side * 0.675
+		var sc := PAD_SCALE
+		var dx := -side * h * 0.5
 		for r in (LOCK_PLATE_LEFT if side < 0.0 else LOCK_PLATE_RIGHT):
-			k.box(Vector3((r[0] + r[1]) * 0.5 + dx, 0.1, (r[2] + r[3]) * 0.5), Vector3(r[1] - r[0], 0.06, r[3] - r[2]), steel.darkened(0.3), Basis.IDENTITY, steel)
+			k.box(Vector3((r[0] + r[1]) * 0.5 * sc + dx, 0.1, (r[2] + r[3]) * 0.5 * sc), Vector3((r[1] - r[0]) * sc, 0.06, (r[3] - r[2]) * sc), steel.darkened(0.3), Basis.IDENTITY, steel)
 		for b in [Vector2(-0.6, -0.33), Vector2(-0.6, 0.33), Vector2(0.6, -0.33), Vector2(0.6, 0.33)]:
 			if signf(b.x) == side:
-				k.box(Vector3(b.x + dx, 0.135, b.y + 0.07), Vector3(0.14, 0.01, 0.05), steel.darkened(0.5))  # shadow
-				k.box(Vector3(b.x + dx, 0.15, b.y), Vector3(0.12, 0.04, 0.1), steel.lightened(0.3))
+				k.box(Vector3(b.x * sc + dx, 0.135, (b.y + 0.07) * sc), Vector3(0.14, 0.01, 0.05) * sc, steel.darkened(0.5))  # shadow
+				k.box(Vector3(b.x * sc + dx, 0.15, b.y * sc), Vector3(0.12 * sc, 0.04, 0.1 * sc), steel.lightened(0.3))
 		if side > 0.0:
 			for s in LOCK_PLATE_SEAM:
-				k.box(Vector3((s[0] + s[1]) * 0.5 + dx, 0.132, (s[2] + s[3]) * 0.5), Vector3(s[1] - s[0] + 0.045, 0.006, s[3] - s[2] + 0.045), steel.darkened(0.55))
+				k.box(Vector3((s[0] + s[1]) * 0.5 * sc + dx, 0.132, (s[2] + s[3]) * 0.5 * sc), Vector3((s[1] - s[0]) * sc + 0.045, 0.006, (s[3] - s[2]) * sc + 0.045), steel.darkened(0.55))
 		_cache[key] = k.commit()
 	return _cache[key]
 
