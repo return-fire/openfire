@@ -75,8 +75,9 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	_pool_shown()
 
 
-## The pool covers this whole view at once (no fade), so the match underneath stops rendering while it is up: 4–15 ms of
-## GPU a frame back, per player in hotseat. It renders again on the frame the pool goes.
+## The pool covers this whole view at once (it fades in from black, not over the match), so the match underneath stops
+## rendering while it is up: 4–15 ms of GPU a frame back, per player in hotseat. It renders again on the frame the pool
+## goes.
 func _pool_shown() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if pool.visible else SubViewport.UPDATE_WHEN_PARENT_VISIBLE
 

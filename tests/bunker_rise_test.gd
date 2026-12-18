@@ -84,10 +84,20 @@ func _lift_sounds() -> void:
 		var pool := seat.view.pool
 		var pool_fade := pool.get("_fade") as ColorRect
 		_check(pool_fade.color.a > 0.8, "%s: the pool comes in from black (%.2f)" % [kind, pool_fade.color.a])
+		var map_key := InputEventKey.new()
+		map_key.physical_keycode = (seat.bindings["secondary"] as Array)[0]
+		map_key.pressed = true
+		var overlay := pool.get("_map_overlay") as Control
+		game._unhandled_input(map_key)
+		_check(not overlay.visible, "%s: nor the map before then" % kind)
 		var lit_in := await _refused_until_lit(game, seat, kind)
 		_check(lit_in == 15, "%s: the pool takes no pick until lit, on its 15th tick (%d)" % [kind, lit_in])
 		await process_frame
 		_check(pool_fade.color.a < 0.1, "%s: …by when it shows lit (%.2f)" % [kind, pool_fade.color.a])
+		game._unhandled_input(map_key)
+		var map_shown := overlay.visible
+		game._unhandled_input(map_key)
+		_check(map_shown and not overlay.visible, "%s: then the map comes and goes" % kind)
 		game.pool_action(seat, "pick", Game.KINDS.find(kind))
 		var plan := MotorPool.launch_plan(kind)
 		var at := {}

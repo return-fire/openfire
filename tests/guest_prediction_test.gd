@@ -16,6 +16,8 @@
 ## - The host's follow camera pick (Open Fire's or the original's) goes for the guest's view too, and changes with it.
 ## - A gun tower shot down on the host: 40 ticks later the gate it held falls, then the next gate, then the wall after
 ##   them breaks; the guest, told of each stage change over the line, runs the same records and ends with the same map.
+## - The guest's jeep goes down the lift on the host: the guest's view fades to black from about the 55th tick, as the
+##   host's would (`Game.LOWER_FADE_TICK`), then its motor pool comes in from black and lights (`MotorPool.is_lit`).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/guest_prediction_test.gd
 extends "res://tests/test_base.gd"
 
@@ -43,7 +45,50 @@ func _initialize() -> void:
 	await _silence()
 	await _camera()
 	await _walls()
+	await _going_down()
 	_finish()
+
+
+func _going_down() -> void:
+	if not await _join():
+		_check(false, "host and guest link up (going down)")
+		return
+	var seat_h := _host.seats[1]
+	var seat_g := _guest.seats[1]
+	_keys = {}
+	_host.turrets._turrets.clear()
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	_host.deploy(seat_h, "jeep")
+	var waited := 0
+	while waited < 60 * 10 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0
+			and seat_h.vehicle.rising <= 0.0):
+		await physics_frame
+		waited += 1
+	if seat_g.vehicle == null:
+		_check(false, "going down: the guest has its jeep")
+		await _leave()
+		return
+	_host._return_to_pool(seat_h)
+	var dark_at := -1
+	var pool_at := -1
+	var pool_dark := 0.0
+	var lit_at_once := true
+	var pool := seat_g.view.pool
+	for i in range(1, 160):
+		await physics_frame
+		if dark_at < 0 and seat_g.view.get("_dark"):
+			dark_at = i
+		if pool_at < 0 and pool.visible:
+			pool_at = i
+			pool_dark = (pool.get("_fade") as ColorRect).color.a
+			lit_at_once = pool.is_lit()
+		if pool_at > 0 and i >= pool_at + 20:
+			break
+	_check(dark_at >= Game.LOWER_FADE_TICK and dark_at <= Game.LOWER_FADE_TICK + 6 and pool_at > dark_at,
+		"going down: the guest's view fades out from tick %d (at %d), then its pool shows (at %d)" % [Game.LOWER_FADE_TICK, dark_at, pool_at])
+	_check(pool_dark > 0.8 and not lit_at_once and pool.is_lit(), "going down: the guest's pool comes in from black (%.2f) and lights" % pool_dark)
+	await _leave()
 
 
 ## Two seconds with nothing getting through either way, the guest's throttle held down all the while.

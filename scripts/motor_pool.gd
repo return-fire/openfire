@@ -469,6 +469,12 @@ func toggle_map() -> void:
 	_map_overlay.visible = not _map_overlay.visible
 
 
+## Faded in, so it shows the map (`toggle_map`) as `sub_40BC40` does only once lit. The view's own light, so a guest
+## has it too; the host's pick waits on `Game.Seat.pool_light`, which is in step with it.
+func is_lit() -> bool:
+	return _light >= 1.0
+
+
 ## Markers for the overview map (bunkers, flags), set by the view each frame.
 func set_map_markers(m: Array) -> void:
 	_map.markers = m

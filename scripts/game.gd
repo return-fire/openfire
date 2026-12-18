@@ -600,7 +600,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if seat.local and seat.state == State.POOL and seat.gamepad == jb.device:
 				var action := Bindings.pad_pool_action(jb)
 				if action == "map":
-					if seat.view:
+					if seat.view and seat.view.pool.is_lit():
 						seat.view.pool.toggle_map()
 				elif action != "":
 					pool_action(seat, action)
@@ -637,7 +637,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif Bindings.matches(b, "primary", key):
 			pool_action(seat, "deploy")
 		elif Bindings.matches(b, "secondary", key):
-			if seat.view:
+			if seat.view and seat.view.pool.is_lit():  # only once the pool is lit, as a pick (`pool_action`)
 				seat.view.pool.toggle_map()
 		elif mode != Mode.HOTSEAT and key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_4:
 			pool_action(seat, "pick", key.physical_keycode - KEY_1)
