@@ -805,8 +805,11 @@ static func _step_meets(a: Vector2, b: Vector2, poly: PackedVector2Array) -> boo
 # ── damage ────────────────────────────────────────────────────────────────────
 
 
+## Hit points of the pool a cell at this stage is spending (`data/tiles.json` `hp`, the original building table's
+## byte 17). Only the flag house and the gun towers have a second pool (`hpDamaged`): their damaged stage is a type of
+## its own in the original, stamped with fresh hit points. 0 = nothing to destroy.
 func _hp_for(t: Dictionary, damaged: bool) -> int:
-	var v = t.get("hpDamaged") if damaged else t.get("hp")
+	var v = t.get("hpDamaged") if damaged and t.get("hpDamaged") != null else t.get("hp")
 	if v != null:
 		return int(v)
 	match t.get("item"):
@@ -814,14 +817,16 @@ func _hp_for(t: Dictionary, damaged: bool) -> int:
 			return 0  # a painted cell is plain ground in the original (tile class 0): nothing to destroy
 		"palm", "bush", "buildingTent", "bed":
 			return 1
-		"fuelDepot", "ammoDepot":
-			return 4
 		"gate":
 			return 5
 	return 4
 
 
 ## Applies one weapon hit. Returns true when the cell changed stage.
+## Houses, factories, barracks, the prison, hospitals and outposts spend one pool (`sub_4377F0`): they show their
+## damaged look when a hit leaves them 1 point, the moment the original lets their troops out (`sub_405210`), and fall
+## at 0. A hit that takes one from 2 or more straight to 0 destroys it with no damaged stage, and no troops. The flag
+## house and gun towers start their damaged stage on fresh hit points; damage beyond the stage change is dropped.
 func damage_cell(col: int, row: int, weapon_class: String) -> bool:
 	if not in_map(col, row):
 		return false
@@ -835,11 +840,15 @@ func damage_cell(col: int, row: int, weapon_class: String) -> bool:
 	if need <= 0:
 		return false
 	hits[i] += int(HIT_POINTS.get(weapon_class, 1))
+	var single: bool = deck or t.get("singleStep", false) or t.get("item") in ["palm", "bush", "bed", "buildingTent", "gate"]
+	var one_pool: bool = not single and t.get("hpDamaged") == null
 	if hits[i] < need:
+		if one_pool and stage[i] == Stage.INTACT and need - hits[i] <= 1:
+			_set_stage(col, row, Stage.DAMAGED)
+			return true
 		return false
 	hits[i] = 0
-	var single: bool = deck or t.get("singleStep", false) or t.get("item") in ["palm", "bush", "bed", "buildingTent", "gate"]
-	if stage[i] == Stage.INTACT and not single:
+	if stage[i] == Stage.INTACT and not single and not one_pool:
 		_set_stage(col, row, Stage.DAMAGED)
 	else:
 		_set_stage(col, row, Stage.DESTROYED)

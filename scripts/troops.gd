@@ -1,6 +1,7 @@
-## Foot soldiers (original MAN, `0x449390`): they pour out of a building the moment it is damaged, run from the
-## nearest player vehicle, stop to lob grenades back when cornered or at the end of a run, swim across water, and die
-## to any hit or any vehicle that touches them (MANCRUSH, a flattened little man and a splat).
+## Foot soldiers (original MAN, `0x449390`): they pour out of a building the moment a hit leaves it 1 point (its
+## damaged stage, `sub_4377F0` → `sub_405210`; a hit that takes it from 2 or more straight to 0 lets nobody out), run
+## from the nearest player vehicle, stop to lob grenades back when cornered or at the end of a run, swim across water,
+## and die to any hit or any vehicle that touches them (MANCRUSH, a flattened little man and a splat).
 ##
 ## Think chain (`sub_404BE0` → `off_449320`): every 30–120 ticks a man picks the nearest player vehicle of either
 ## team. Beyond 256 px (32 wu) he stands (`sub_4045D0`); within it he runs AWAY from it (`sub_404610`: heading =
@@ -57,7 +58,7 @@ func setup(p_world: MapWorld, p_projectiles: Projectiles) -> void:
 
 
 func _on_cell_changed(col: int, row: int) -> void:
-	if remote or world.cell_stage(col, row) == MapWorld.Stage.INTACT:
+	if remote or world.cell_stage(col, row) != MapWorld.Stage.DAMAGED:
 		return
 	var i := world.idx(col, row)
 	if _spawned.has(i):
