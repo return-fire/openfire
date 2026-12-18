@@ -303,7 +303,7 @@ Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The ma
 tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
-`guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
+`depot_refill`, `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
 `random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
@@ -318,6 +318,7 @@ touches gameplay.
 | `map_editor_test.gd`      | painting, box fill, undo/redo, picking, save → reload, test drive from an unsaved map                     |
 | `achievements_test.gd`    | counters unlock at their goals, wins unlock the right ones                                                 |
 | `depot_test.gd`           | every depot pad is reachable on every map                                                                  |
+| `depot_refill_test.gd`    | a depot fills a vehicle stopped on its pad side only; destroyed under one filling there, it goes on until it drives off |
 | `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag                              |
 | `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
 | `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |

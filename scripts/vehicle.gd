@@ -143,6 +143,8 @@ var _fuel_warn := 0.0
 var drowned := false
 ## Other vehicles (and wrecks) this one cannot drive through; filled by the game each frame.
 var others: Array = []
+## The depot this vehicle fills up at (`world.depots` entry, {} none), kept by the game (`Game._check_depots`).
+var depot := {}
 ## Online client: state comes from the host, the vehicle only animates.
 var remote := false
 var deploy_id := 0

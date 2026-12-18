@@ -833,22 +833,29 @@ func _finish_lowering(seat: Seat) -> void:
 		seat.view.pool.play_return(kind)
 
 
+## Original `sub_41AFA0`: a depot's pad hook (`sub_402970`) records the depot on a vehicle that comes onto the pad, of
+## either side; only an intact depot has the pad and the hook. Stopped (≤ 0.05 wu/s) and on the ground on the recorded
+## depot's pad, the vehicle fills up, whatever has become of the depot since: one destroyed while a vehicle stands
+## there filling goes on filling it until it drives off. Stopped anywhere else, the record is dropped.
 func _check_depots(seat: Seat, dt: float) -> void:
 	var v := seat.vehicle
-	# Original: stopped (≤ 0.05 wu/s) and on the ground, at any intact depot, either side's.
-	if v.horizontal_speed > 0.05 or v.is_airborne():
-		return
 	for d in world.depots:
 		var cell: Vector2i = d["cell"]
-		if world.cell_stage(cell.x, cell.y) == MapWorld.Stage.DESTROYED:
-			continue
-		if _on_depot_pad(v, cell):
-			if v.refill(DEPOT_RATE if d["kind"] == "fuelDepot" else 0.0, DEPOT_RATE if d["kind"] == "ammoDepot" else 0.0, dt):
-				# DING every 40 ticks while something is actually flowing in.
-				seat.refill_clock -= dt
-				if seat.refill_clock <= 0.0:
-					seat.refill_clock = 40.0 / 60.0
-					_sfx_seat(seat, "DING")
+		if world.cell_stage(cell.x, cell.y) != MapWorld.Stage.DESTROYED and _on_depot_pad(v, cell):
+			v.depot = d
+			break
+	if v.horizontal_speed > 0.05 or v.is_airborne() or v.depot.is_empty():
+		return
+	if not _on_depot_pad(v, v.depot["cell"]):
+		v.depot = {}
+		return
+	var kind: String = v.depot["kind"]
+	if v.refill(DEPOT_RATE if kind == "fuelDepot" else 0.0, DEPOT_RATE if kind == "ammoDepot" else 0.0, dt):
+		# DING every 40 ticks while something is actually flowing in.
+		seat.refill_clock -= dt
+		if seat.refill_clock <= 0.0:
+			seat.refill_clock = 40.0 / 60.0
+			_sfx_seat(seat, "DING")
 
 
 ## Whether a vehicle has pulled onto a depot's pad: its centre within the pad's width, from the pad's inner edge
