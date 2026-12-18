@@ -162,7 +162,7 @@ func _match() -> void:
 	_check(cam.is_rising() and cam.rotation.x < deg_to_rad(-85.0), "the lift starts straight down (%.0f°)" % rad_to_deg(-cam.rotation.x))
 	var start_reach := cam.position.distance_to(v.position)
 	_check(start_reach > 60.0, "from (300 + 250) px out (%.1f units)" % start_reach)
-	await _ticks(int(Vehicle.RISE_TIME * 60.0))
+	await _ticks(Vehicle.RISE_TICKS)
 	_check(cam.position.distance_to(v.position) < start_reach * 0.6 and cam.rotation.x > deg_to_rad(-75.0), "by the top it has closed in and dropped (%.1f, %.0f°)" % [cam.position.distance_to(v.position), rad_to_deg(-cam.rotation.x)])
 	await _ticks(90)
 	_check(not cam.is_rising(), "after the tank's 60 ticks on it, the follow")

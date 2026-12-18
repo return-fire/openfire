@@ -1238,7 +1238,7 @@ static func _bunker_pad(k: MeshKit, _paint: Color) -> void:
 				var at := Vector3(s * f * PAD_FRAME, 0.38, side * (o + w * 0.5) - 0.03)
 				k.box(at + Vector3(0, -0.015, 0.075 * PAD_SCALE), Vector3(0.16, 0.01, 0.06) * PAD_SCALE, band)  # shadow
 				k.box(at, Vector3(0.14 * PAD_SCALE, 0.04, 0.1 * PAD_SCALE), steel.lightened(0.3))
-	# The lift doors are separate nodes (`pad_door`) so they can open; underneath is the shaft.
+	# The hatch's halves are separate nodes (`pad_door`) so they can slide apart; underneath is the shaft.
 
 
 ## A square hazard border between half-widths `inner` and `outer`, its top at `top`: dark strips laid round like a
@@ -1300,8 +1300,8 @@ const PAD_BAND := 2.3
 const PAD_HALF := 2.58
 ## The pad's small parts (stripes, bolts, the lock plate) against the original's hatch, which is one tile across.
 const PAD_SCALE := PAD_HALF / 2.0
-## Depth of the shaft floor below the pad (deeper than a vehicle sinks on the lift).
-const SHAFT_DEPTH := 3.6
+## Depth of the shaft floor below the pad: deeper than the lift's deck starts from (`Vehicle.RISE_DEPTH`, 4.0).
+const SHAFT_DEPTH := 4.4
 
 
 ## The lift shaft under a bunker pad, after the original's pit: walls lit grey at the lip and shading darker with
@@ -2605,36 +2605,55 @@ static func submarine() -> Node3D:
 	return root
 
 
-## One bunker lift door leaf (half the opening, along local x from its hinge side), with its half of the lock plate.
+## One half of the bunker pad's hatch (half the opening, its seam side at local +x for the left half, −x for the
+## right), with its half of the lock plate. The halves slide apart under the frame for the lift (`TerrainView`).
 static func pad_door(team: int, side: float = -1.0, lit: bool = false) -> Mesh:
 	var key := "pad_door|%d|%d|%s" % [team, int(side), lit]
 	if not _cache.has(key):
-		# One flat plate in the team's colour (half the opening, `SHAFT_HALF` × twice that; no seams, which read as
-		# planks in brown), inner edge at local +x for the left door, −x for the right, darker along its outer edges
-		# where the frame shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can
-		# go down.
 		var k := MeshKit.new()
-		var paint := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
-		var inner := -side
-		var h := SHAFT_HALF
-		k.box(Vector3(0, 0.02, 0), Vector3(h, 0.1, h * 2.0), paint.darkened(0.3))
-		k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(h - 0.12, 0.1, h * 2.0 - 0.2), paint)
-		# The lock plate (14 × 9 px, `PAD_SCALE` times), each door carrying its pieces (pad coordinates shifted to
-		# this door's), bolted at the corners; the right door carries the dark line of the seam.
-		var steel := Color(0.38, 0.38, 0.39)
-		var sc := PAD_SCALE
-		var dx := -side * h * 0.5
-		for r in (LOCK_PLATE_LEFT if side < 0.0 else LOCK_PLATE_RIGHT):
-			k.box(Vector3((r[0] + r[1]) * 0.5 * sc + dx, 0.1, (r[2] + r[3]) * 0.5 * sc), Vector3((r[1] - r[0]) * sc, 0.06, (r[3] - r[2]) * sc), steel.darkened(0.3), Basis.IDENTITY, steel)
-		for b in [Vector2(-0.6, -0.33), Vector2(-0.6, 0.33), Vector2(0.6, -0.33), Vector2(0.6, 0.33)]:
-			if signf(b.x) == side:
-				k.box(Vector3(b.x * sc + dx, 0.135, (b.y + 0.07) * sc), Vector3(0.14, 0.01, 0.05) * sc, steel.darkened(0.5))  # shadow
-				k.box(Vector3(b.x * sc + dx, 0.15, b.y * sc), Vector3(0.12 * sc, 0.04, 0.1 * sc), steel.lightened(0.3))
-		if side > 0.0:
-			for s in LOCK_PLATE_SEAM:
-				k.box(Vector3((s[0] + s[1]) * 0.5 * sc + dx, 0.132, (s[2] + s[3]) * 0.5 * sc), Vector3((s[1] - s[0]) * sc + 0.045, 0.006, (s[3] - s[2]) * sc + 0.045), steel.darkened(0.55))
+		_hatch_half(k, team, side, lit)
 		_cache[key] = k.commit()
 	return _cache[key]
+
+
+## The lift's deck, which carries a vehicle up and down the shaft: the hatch over again, in one piece (the original's
+## deck cels 829 and 830 are the hatch's picture, the one face of the record `0x455680` that `sub_437A10` draws at
+## the lift's height with the vehicle on it). Up, it lies where the shut hatch does and is it.
+static func pad_deck(team: int, lit: bool = false) -> Mesh:
+	var key := "pad_deck|%d|%s" % [team, lit]
+	if not _cache.has(key):
+		var k := MeshKit.new()
+		for side: float in [-1.0, 1.0]:
+			k.xf = Transform3D(Basis.IDENTITY, Vector3(side * SHAFT_HALF * 0.5, 0, 0))
+			_hatch_half(k, team, side, lit)
+		_cache[key] = k.commit()
+	return _cache[key]
+
+
+static func _hatch_half(k: MeshKit, team: int, side: float, lit: bool) -> void:
+	# One flat plate in the team's colour (half the opening, `SHAFT_HALF` × twice that; no seams, which read as
+	# planks in brown), inner edge at local +x for the left half, −x for the right, darker along its outer edges
+	# where the frame shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can
+	# go down.
+	var paint := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
+	var inner := -side
+	var h := SHAFT_HALF
+	k.box(Vector3(0, 0.02, 0), Vector3(h, 0.1, h * 2.0), paint.darkened(0.3))
+	k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(h - 0.12, 0.1, h * 2.0 - 0.2), paint)
+	# The lock plate (14 × 9 px, `PAD_SCALE` times), each half carrying its pieces (pad coordinates shifted to
+	# this half's), bolted at the corners; the right half carries the dark line of the seam.
+	var steel := Color(0.38, 0.38, 0.39)
+	var sc := PAD_SCALE
+	var dx := -side * h * 0.5
+	for r in (LOCK_PLATE_LEFT if side < 0.0 else LOCK_PLATE_RIGHT):
+		k.box(Vector3((r[0] + r[1]) * 0.5 * sc + dx, 0.1, (r[2] + r[3]) * 0.5 * sc), Vector3((r[1] - r[0]) * sc, 0.06, (r[3] - r[2]) * sc), steel.darkened(0.3), Basis.IDENTITY, steel)
+	for b in [Vector2(-0.6, -0.33), Vector2(-0.6, 0.33), Vector2(0.6, -0.33), Vector2(0.6, 0.33)]:
+		if signf(b.x) == side:
+			k.box(Vector3(b.x * sc + dx, 0.135, (b.y + 0.07) * sc), Vector3(0.14, 0.01, 0.05) * sc, steel.darkened(0.5))  # shadow
+			k.box(Vector3(b.x * sc + dx, 0.15, b.y * sc), Vector3(0.12 * sc, 0.04, 0.1 * sc), steel.lightened(0.3))
+	if side > 0.0:
+		for s in LOCK_PLATE_SEAM:
+			k.box(Vector3((s[0] + s[1]) * 0.5 * sc + dx, 0.132, (s[2] + s[3]) * 0.5 * sc), Vector3((s[1] - s[0]) * sc + 0.045, 0.006, (s[3] - s[2]) * sc + 0.045), steel.darkened(0.55))
 
 
 ## The lock plate across the closed lift doors, as rectangles [x0, x1, z0, z1] in the pad's coordinates (x east, z
