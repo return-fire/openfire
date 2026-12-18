@@ -302,7 +302,7 @@ Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The ma
 `--fixed-fps 60` runs them faster than real time. Script runs keep their own save (`progress-script-runs.json`), so the
 tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
 
-About half the tests run without the original's files: `aa`, `achievements`, `credits`, `disc_reader`,
+About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
 `guest_prediction`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
 `random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop` and `volume`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
@@ -347,7 +347,8 @@ touches gameplay.
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
-| `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick |
+| `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded |
+| `bunker_rise_test.gd`     | out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
 `troop`, `volume`) each describe what they check at the top of the file.

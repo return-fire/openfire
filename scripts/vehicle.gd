@@ -116,6 +116,11 @@ var _heli_takeoff := 0.0
 var _heli_climb_dir := 1.0
 var _heli_shot_side := false
 var _rotor_speed := 0.0
+## The main rotor's turn (radians, anticlockwise seen from above; 0 has the blades along the body) and how far its
+## blades are spread (0 folded over the nose, 1 out: `Models.set_rotor_unfold`). A helicopter comes up folded.
+var _rotor_angle := 0.0
+var rotor_unfold := 1.0
+var _shown_unfold := 1.0  # what the model's blades show (`_sync_visual` moves them only when it changes)
 ## Skimming (`sub_41BBA0`): moving fast enough on water, with a wake behind it. `_skim_frame` is the wake's frame
 ## (state +72): it starts at 4 and runs +0.2 a tick, looping 8–13 while the vehicle keeps going on shallow water;
 ## otherwise it runs out to 13, wraps, and the state ends once it passes 3.
@@ -270,6 +275,9 @@ const RISE_DEPTH := 2.6
 func launch_from_bunker() -> void:
 	rising = RISE_TIME
 	_pending_launch = kind == "jeep"
+	if kind == "helicopter":
+		rotor_unfold = 0.0  # it comes up with its blades folded; they spread on the pad (`_update_rotor`)
+		_sync_visual()
 
 
 var _pending_launch := false
@@ -502,19 +510,40 @@ func wake_strength() -> float:
 	return 1.0 if _skim_frame >= 4.0 else 0.35 + _skim_frame * 0.1
 
 
+## The helicopter's rotor: folded on the lift, unfolded on the pad (`sub_41D320`, 65536 / (9 × 131) ticks), spun up
+## (`sub_41D390`), 4 in flight. After landing it spins down to 0.5, turns on at that until the blades lie along the
+## body again (`sub_41D730`), stops there with the servo's whirr and folds (`sub_41D840`, as long as the unfold took);
+## then the helicopter has `landed` and goes down.
 func _update_rotor(dt: float) -> void:
 	var ticks := dt * 60.0
 	var step := (1638.0 / 65536.0) * ticks
 	if not _landing.is_empty() and altitude <= 0.0:
-		_rotor_speed = 0.0 if landed else maxf(0.5, _rotor_speed - step)
+		if _landing.get("stopped", false):
+			_rotor_speed = 0.0
+			rotor_unfold = maxf(0.0, rotor_unfold - dt / HELI_UNFOLD_SEC)
+			landed = rotor_unfold == 0.0
+		else:
+			_rotor_speed = maxf(0.5, _rotor_speed - step)
+			var turned := _rotor_angle + _rotor_speed / 64.0 * TAU * ticks
+			if _rotor_speed <= 0.5 and turned >= TAU:
+				_landing["stopped"] = true
+				_rotor_speed = 0.0
+				_rotor_angle = 0.0
+				sfx.emit("SERVO")
 	elif altitude < HELI_CRUISE_ALTITUDE and _landing.is_empty():
+		rotor_unfold = clampf(_heli_takeoff / HELI_UNFOLD_SEC, 0.0, 1.0)
 		_rotor_speed = 0.0 if _heli_takeoff < HELI_UNFOLD_SEC else minf(4.0, _rotor_speed + step)
 	else:
+		rotor_unfold = 1.0
 		_rotor_speed = 4.0
 	if predicting:
 		return  # `show_state` turns the blades, once a tick
-	if _rotor:
-		_rotor.rotate_y(_rotor_speed / 64.0 * TAU * ticks)
+	_turn_rotors(ticks)
+
+
+## Turns the main and tail rotors on by `ticks` at the rotor's speed (64ths of a turn a tick, the tail's 40ths).
+func _turn_rotors(ticks: float) -> void:
+	_rotor_angle = fposmod(_rotor_angle + _rotor_speed / 64.0 * TAU * ticks, TAU)
 	if _tail_rotor:
 		_tail_rotor.rotate_x(_rotor_speed / 40.0 * TAU * ticks)
 
@@ -522,7 +551,7 @@ func _update_rotor(dt: float) -> void:
 func begin_landing(pad: Vector2) -> void:
 	if kind != "helicopter" or not _landing.is_empty() or altitude < HELI_CRUISE_ALTITUDE:
 		return
-	_landing = {"pad": pad, "from": Vector2(x, z), "from_heading": heading, "spin": 0.0}
+	_landing = {"pad": pad, "from": Vector2(x, z), "from_heading": heading}
 	drive_speed = 0.0
 	_heli_vel = Vector2.ZERO
 
@@ -542,12 +571,7 @@ func _update_helicopter(dt: float, input: Dictionary) -> void:
 			x = p.x
 			z = p.y
 			heading = HELI_PAD_HEADING + angle_difference(HELI_PAD_HEADING, _landing["from_heading"]) * t
-		else:
-			_landing["spin"] += dt
-			if _landing["spin"] >= 1.5 and not landed:
-				landed = true
-				sfx.emit("SERVO")
-		return
+		return  # on the pad `_update_rotor` stops and folds the blades, then sets `landed`
 	if altitude < HELI_CRUISE_ALTITUDE:
 		# Rotor unfold and spin-up on the pad, then an uncontrolled climb with a slow turn and eastward drift.
 		_heli_takeoff += dt
@@ -877,6 +901,11 @@ func _sync_visual() -> void:
 		rotation.x = -clampf(drive_speed * 0.004, -0.04, 0.04)
 	if _turret and not _wrecked_visual:
 		_turret.rotation.y = -turret_yaw
+	if _rotor and not _wrecked_visual:
+		_rotor.rotation.y = _rotor_angle
+		if rotor_unfold != _shown_unfold:
+			_shown_unfold = rotor_unfold
+			Models.set_rotor_unfold(_rotor, rotor_unfold)
 	if _rotor and _blur_mat:
 		var alpha := clampf((_rotor_speed - 1.5) / 2.5, 0.0, 0.32)
 		if _blur_mat.albedo_color.a != alpha:  # the material may be shared: writing the same value would change nothing
@@ -1049,6 +1078,8 @@ func get_state() -> Dictionary:
 		# What a guest needs besides to carry its own vehicle on from here (`set_state`): the helicopter's eased
 		# velocity and hover drift (`v` is only what it moved last tick), and how far the jeep's floats have filled.
 		"hv": _heli_vel, "hd": _heli_drift, "tn": tire_inflation,
+		# The rotor's turn and fold, so a guest sees the blades unfold, and stop along the body before they fold.
+		"ra": _rotor_angle, "uf": rotor_unfold,
 	}
 
 
@@ -1069,6 +1100,9 @@ func apply_state(s: Dictionary, dt: float, host_tick: int = -1, ahead: float = 0
 		_net_tick = host_tick
 		_net_heading = p.z
 	set_state(s)
+	# The blades where the host has them, carried on like the rest (not in `set_state`: a guest flying its own
+	# helicopter keeps turning its own, which a round trip's jump back would only make flicker).
+	_rotor_angle = fposmod(float(s.get("ra", _rotor_angle)) + _rotor_speed / 64.0 * TAU * ahead, TAU)
 	if ahead > 0.0 and not is_destroyed():
 		if rising > 0.0:
 			rising = maxf(0.0, rising - ahead * dt)
@@ -1105,6 +1139,7 @@ func set_state(s: Dictionary) -> void:
 	skimming = float(s.get("sw", -1.0)) >= 0.0
 	_skim_frame = maxf(float(s.get("sw", -1.0)), 0.0)
 	_rotor_speed = s["rs"]
+	rotor_unfold = s.get("uf", 1.0)
 	_heli_yaw_rate = s["hy"]
 	lowering = s.get("lw", 0.0)
 	rising = s.get("ri", 0.0)
@@ -1129,10 +1164,7 @@ func set_state(s: Dictionary) -> void:
 ## Draws the vehicle where its state now puts it, a tick on: rotors, recoil when the host fired, wheels and tracks.
 func show_state(dt: float) -> void:
 	hit_age += dt
-	if _rotor:
-		_rotor.rotate_y(_rotor_speed / 64.0 * TAU * dt * 60.0)
-	if _tail_rotor:
-		_tail_rotor.rotate_x(_rotor_speed / 40.0 * TAU * dt * 60.0)
+	_turn_rotors(dt * 60.0)
 	if not is_destroyed():
 		if ammo < _anim_ammo and kind in ["tank", "asv"]:
 			_recoil = 1.0  # the host fired: kick the barrel here too

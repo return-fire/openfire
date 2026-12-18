@@ -1,6 +1,8 @@
 ## Online, the joining player's own vehicle (`Game._predict_own`): a host and a guest in this one process, on open
 ## sand, joined over a line with a 150 ms round trip, 25 ms of jitter and 2 % loss (`Game.net_lag_ms`), each kind of
 ## vehicle in turn.
+## - Coming up out of the bunker, the guest's camera frames the lift, and a helicopter's blades come up folded and
+##   spread, as on the host's screen (`bunker_rise_test`).
 ## - The vehicle moves on the guest's screen within two ticks of the key going down, not a round trip later (which is
 ##   what it does with the prediction off: that is checked too, so the test can tell the two apart).
 ## - Driving and turning, the host's corrections stay small: the guest's copy and the host's do the same thing.
@@ -169,16 +171,27 @@ func _drive(kind: String, predict: bool) -> void:
 	_host.troops.set_physics_process(false)
 	_host.hazards.set_physics_process(false)
 	_host.deploy(seat_h, kind)
-	# Up the lift (a helicopter: and up to its height), until the guest has the controls.
+	# Up the lift (a helicopter: and up to its height), until the guest has the controls. On the way the guest's camera
+	# frames the lift as the host's does, and a helicopter's blades come up folded and spread (`bunker_rise_test`).
 	var waited := 0
+	var framed := false
+	var folded := false
 	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0
 			and (kind != "helicopter" or seat_g.vehicle.altitude >= Vehicle.HELI_CRUISE_ALTITUDE)):
 		await physics_frame
 		waited += 1
+		if seat_g.vehicle and seat_g.vehicle.rising > 0.0:
+			framed = framed or seat_g.view.camera.is_rising()
+			folded = folded or seat_g.vehicle.rotor_unfold == 0.0
 	_check(seat_g.vehicle != null, "%s: the guest has its vehicle" % what)
 	if seat_g.vehicle == null:
 		await _leave()
 		return
+	_check(framed, "%s: the guest's camera frames its vehicle coming up" % what)
+	if kind == "helicopter":
+		var blade := seat_g.vehicle._rotor.get_node("Blade1") as Node3D
+		_check(folded and seat_g.vehicle.rotor_unfold == 1.0 and is_equal_approx(absf(blade.rotation.y), PI),
+			"%s: the guest sees its blades come up folded and spread (blade %.2f)" % [what, blade.rotation.y])
 	for i in 40:  # let the lift's own push die out
 		await physics_frame
 	var v := seat_g.vehicle

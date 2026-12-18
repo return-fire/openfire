@@ -285,6 +285,9 @@ func _build_bay(kind: String) -> void:
 		leds.append(led)
 	var v := Models.vehicle(kind, team)
 	Models.park(v)
+	var rotor := v.get_node_or_null("Rotor") as Node3D
+	if rotor:
+		Models.set_rotor_unfold(rotor, 0.0)  # stowed with its blades folded, as it comes up on the pad
 	v.position = Vector3(cx, floor_y, -3.0)
 	v.rotation.y = -PI / 2 if cx < 0 else PI / 2
 	_stage.add_child(v)
@@ -521,9 +524,6 @@ func _process(dt: float) -> void:
 			for i in leds.size():
 				var lit: bool = on and i % 3 == phase
 				((leds[i] as MeshInstance3D).mesh.material as StandardMaterial3D).albedo_color = Color(1.0, 0.15, 0.1) if lit else Color(0.3, 0.05, 0.05)
-		var rotor := (_vehicles[kind] as Node3D).get_node_or_null("Rotor")
-		if rotor and on:
-			rotor.rotate_y(dt * 1.5)
 	_animate(dt, sel_kind)
 
 

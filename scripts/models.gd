@@ -613,20 +613,28 @@ static func _asv(root: Node3D, paint: Color, _team: int) -> void:
 	root.set_meta("deck", 1.25)
 
 
-## The main rotor at `height` (before the skid lift) and `z` along the body (forward is −z): a hub and `reach`-long
-## blades with red tips, and the motion-blur disc the vehicle fades in with rotor speed.
+## The main rotor at `height` (before the skid lift) and `z` along the body (forward is −z): a hub, `reach`-long
+## blades with red tips ("Blade0", "Blade1", …, each its own node so it can swing round the hub: `set_rotor_unfold`),
+## and the motion-blur disc the vehicle fades in with rotor speed. Built unfolded. Each blade sits a blade's
+## thickness above the one before, so folded they lie stacked rather than in each other.
 static func _heli_rotor(root: Node3D, height: float, reach: float, blades: int = 2, z: float = 0.0) -> void:
 	var rotor := Node3D.new()
 	rotor.name = "Rotor"
 	rotor.position = Vector3(0, height, z)
-	var r := MeshKit.new()
-	r.cylinder(Vector3(0, -0.04, 0), 0.16, 0.12, 0.1, 8, Color("4b4b4b"))
+	var hub := MeshKit.new()
+	hub.cylinder(Vector3(0, -0.04, 0), 0.16, 0.12, 0.1, 8, Color("4b4b4b"))
+	rotor.add_child(hub.instance("Hub"))
+	var r := MeshKit.new()  # one blade, forward from the hub
+	r.box(Vector3(0, 0, -reach * 0.5), Vector3(0.22, 0.05, reach), Color("5a5a5a"), Basis.IDENTITY, Color("707070"))
+	r.box(Vector3(0, 0, -(reach - 0.2)), Vector3(0.23, 0.06, 0.4), RED)
+	var blade := r.commit()
 	for i in blades:
-		r.xf = Transform3D(_rot_y(PI / 2 + TAU * i / blades), Vector3.ZERO)
-		r.box(Vector3(reach * 0.5, 0, 0), Vector3(reach, 0.05, 0.22), Color("5a5a5a"), Basis.IDENTITY, Color("707070"))
-		r.box(Vector3(reach - 0.2, 0, 0), Vector3(0.4, 0.06, 0.23), RED)
-	r.xf = Transform3D.IDENTITY
-	rotor.add_child(r.instance("Blades"))
+		var b := MeshInstance3D.new()
+		b.name = "Blade%d" % i
+		b.mesh = blade
+		b.position.y = i * 0.055
+		b.rotation.y = _blade_angle(i, blades, 1.0)
+		rotor.add_child(b)
 	var disc := MeshInstance3D.new()
 	disc.name = "Blur"
 	var dm := CylinderMesh.new()
@@ -643,6 +651,24 @@ static func _heli_rotor(root: Node3D, height: float, reach: float, blades: int =
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rotor.add_child(disc)
 	root.add_child(rotor)
+
+
+## Folds or unfolds a helicopter's main rotor (`rotor`, the model's "Rotor" node), 0 folded to 1 spread. Folded, the
+## blades lie stacked forward over the nose; unfolding, the first stays put and the others swing round the hub,
+## clockwise seen from above, to their places. The original folds the same way: while it unfolds (`sub_41D320`, state
+## +88 from 0 to 0x10000) `sub_403B10` draws its one-blade part (`0x448360`, 25.5 px forward of the hub) twice, at
+## the hull's heading and at heading + half a turn × the fraction.
+static func set_rotor_unfold(rotor: Node3D, unfold: float) -> void:
+	var blades := 0
+	while rotor.get_node_or_null("Blade%d" % blades):
+		blades += 1
+	for i in blades:
+		(rotor.get_node("Blade%d" % i) as Node3D).rotation.y = _blade_angle(i, blades, unfold)
+
+
+## Blade `i` of `count` round the hub, `unfold` of the way out from forward (Godot's +y turn is anticlockwise).
+static func _blade_angle(i: int, count: int, unfold: float) -> float:
+	return -TAU * i / count * clampf(unfold, 0.0, 1.0)
 
 
 ## The tail rotor (two blades, red tips) at `pos`, on the left of the fin.
@@ -1178,11 +1204,14 @@ static func _planter_wreck(k: MeshKit, shape: String, rng: RandomNumberGenerator
 # ── military structures ───────────────────────────────────────────────────────
 
 
-## Bunker pad: a black/yellow hazard border striped at 45°, a raised light steel frame (bolted across the ends), and in the
-## middle the lift (two sliding door halves, `pad_door`) over the shaft (`bunker_shaft`; the terrain has a hole there).
+## Bunker pad, after the original's hatch (ground cel 90, one tile; 1 px = 1/8 unit): round the edge a 2 px hazard
+## border of chunky stripes, five yellow to a side, then a dark 1 px band and a raised gunmetal frame round the lift
+## opening, its end bars each with a row of six bolts split by the doors' seam; in the middle the lift (two door
+## halves with the lock plate, `pad_door`) over the shaft (`bunker_shaft`; the terrain has a hole there).
 static func _bunker_pad(k: MeshKit, _paint: Color) -> void:
-	var steel := Color(0.68, 0.68, 0.67)
-	var base := Color(0.38, 0.37, 0.35)
+	var steel := Color(0.36, 0.36, 0.37)
+	var band := Color(0.2, 0.2, 0.21)
+	var base := Color(0.3, 0.3, 0.3)
 	# Base: a ring round the opening (the middle is the open shaft).
 	var o := SHAFT_HALF
 	var ring := 2.01 - o
@@ -1190,23 +1219,33 @@ static func _bunker_pad(k: MeshKit, _paint: Color) -> void:
 		k.box(Vector3(0, 0.08, side * (o + ring * 0.5)), Vector3(4.02, 0.16, ring), base)
 		k.box(Vector3(side * (o + ring * 0.5), 0.08, 0), Vector3(ring, 0.16, o * 2.0), base)
 	_hazard_border(k, 1.76, 2.0, 0.25)
-	# Raised steel frame round the lift opening: wide bolted bars across the ends, slim plain ones down the sides
-	# (hugging the doors).
-	var side_bar := 0.22
+	# The dark band inside the stripes, laid round like a pinwheel (each strip owns a corner).
+	for a in 4:
+		var r := _rot_y(a * PI / 2)
+		k.box(r * Vector3(-0.06, 0.135, 1.7), Vector3(3.4, 0.27, 0.12), band, r)
+	# Raised frame round the lift opening: bars across the ends (north, south) and down the sides, bevelled, with a
+	# light line where the doors part. The end bars carry the bolts: three a side of the seam, each a light head
+	# casting a dark shadow south.
+	var w := 1.64 - o  # bar width, the opening's edge to the band
 	for side in [-1.0, 1.0]:
-		_bevel(k, Vector3(0, 0.26, side * 1.56), Vector3(3.5, 0.2, 0.42), steel, 0.04)
-		_bevel(k, Vector3(side * (o + side_bar * 0.5), 0.26, 0), Vector3(side_bar, 0.2, 2.7), steel, 0.04)
-		for i in 4:
-			k.box(Vector3(-1.2 + i * 0.8, 0.38, side * 1.56), Vector3(0.14, 0.06, 0.14), steel.darkened(0.15))
-	# The lift doors are separate nodes (`pad_door`) so they can slide open; underneath is the shaft.
+		_bevel(k, Vector3(0, 0.26, side * (o + w * 0.5)), Vector3(3.28, 0.2, w), steel, 0.04)
+		_bevel(k, Vector3(side * (o + w * 0.5), 0.26, 0), Vector3(w, 0.18, o * 2.0), steel.darkened(0.08), 0.04)
+		k.box(Vector3(0, 0.362, side * (o + w * 0.5)), Vector3(0.05, 0.01, w - 0.08), steel.lightened(0.35))
+		for x in [0.4, 0.88, 1.36]:
+			for s in [-1.0, 1.0]:
+				var at := Vector3(s * x, 0.38, side * (o + w * 0.5) - 0.03)
+				k.box(at + Vector3(0, -0.015, 0.075), Vector3(0.16, 0.01, 0.06), band)  # shadow
+				k.box(at, Vector3(0.14, 0.04, 0.1), steel.lightened(0.3))
+	# The lift doors are separate nodes (`pad_door`) so they can open; underneath is the shaft.
 
 
 ## A square hazard border between half-widths `inner` and `outer`, its top at `top`: dark strips laid round like a
 ## pinwheel (each owns one corner, so no two overlap and fight over the same pixels), under yellow stripes at 45° drawn
-## as one pattern over the whole border (lines x + z = c), so they run on unbroken round the corners.
+## as one pattern over the whole border (lines x + z = c), so they run on unbroken round the corners. As chunky as the
+## original's: 3 px of yellow, 3 px of dark along a side.
 static func _hazard_border(k: MeshKit, inner: float, outer: float, top: float) -> void:
 	var depth := outer - inner
-	var stripe := 0.2  # yellow width along a side; the dark gaps are the same
+	var stripe := 0.4  # yellow width along a side; the dark gaps are the same
 	var y := top + 0.006
 	var strips: Array[Rect2] = []
 	for a in 4:
@@ -2557,26 +2596,39 @@ static func submarine() -> Node3D:
 	return root
 
 
-## One bunker lift door leaf (half the opening, along local x from its hinge side), with the team marking half.
+## One bunker lift door leaf (half the opening, along local x from its hinge side), with its half of the lock plate.
 static func pad_door(team: int, side: float = -1.0, lit: bool = false) -> Mesh:
 	var key := "pad_door|%d|%d|%s" % [team, int(side), lit]
 	if not _cache.has(key):
 		# One flat plate in the team's colour (half the opening, 1.35 × 2.7; no seams, which read as planks in brown),
-		# inner edge at local +x for the left door, −x for the right. A slightly darker shade of the team colour,
-		# lighter (`lit`) while the player can go down.
+		# inner edge at local +x for the left door, −x for the right, darker along its outer edges where the frame
+		# shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can go down.
 		var k := MeshKit.new()
-		var plate := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
-		var steel := Color(0.68, 0.68, 0.67)
+		var paint := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
 		var inner := -side
-		k.box(Vector3(0, 0.02, 0), Vector3(1.35, 0.1, 2.7), plate)
-		# One steel bar across both doors, each carrying its half (from the seam out `reach`): closed, they read as a
-		# single bar; it parts as the doors slide. A bracket holds each half and a hasp sits on the seam (left door).
-		var seam := inner * 0.675
-		var reach := 0.9
-		var bar := steel.darkened(0.1)
-		k.box(Vector3(seam - inner * reach * 0.5, 0.12, 0), Vector3(reach, 0.1, 0.2), bar, Basis.IDENTITY, steel)
-		_bevel(k, Vector3(seam - inner * (reach - 0.18), 0.15, 0), Vector3(0.16, 0.16, 0.36), steel.darkened(0.25), 0.03)  # bracket
-		if side < 0.0:
-			_bevel(k, Vector3(seam, 0.16, 0), Vector3(0.2, 0.18, 0.28), steel.darkened(0.35), 0.03)  # hasp over the seam
+		k.box(Vector3(0, 0.02, 0), Vector3(1.35, 0.1, 2.7), paint.darkened(0.3))
+		k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(1.23, 0.1, 2.5), paint)
+		# The lock plate (14 × 9 px), each door carrying its pieces (pad coordinates shifted to this door's), bolted
+		# at the corners; the right door carries the dark line of the seam.
+		var steel := Color(0.38, 0.38, 0.39)
+		var dx := -side * 0.675
+		for r in (LOCK_PLATE_LEFT if side < 0.0 else LOCK_PLATE_RIGHT):
+			k.box(Vector3((r[0] + r[1]) * 0.5 + dx, 0.1, (r[2] + r[3]) * 0.5), Vector3(r[1] - r[0], 0.06, r[3] - r[2]), steel.darkened(0.3), Basis.IDENTITY, steel)
+		for b in [Vector2(-0.6, -0.33), Vector2(-0.6, 0.33), Vector2(0.6, -0.33), Vector2(0.6, 0.33)]:
+			if signf(b.x) == side:
+				k.box(Vector3(b.x + dx, 0.135, b.y + 0.07), Vector3(0.14, 0.01, 0.05), steel.darkened(0.5))  # shadow
+				k.box(Vector3(b.x + dx, 0.15, b.y), Vector3(0.12, 0.04, 0.1), steel.lightened(0.3))
+		if side > 0.0:
+			for s in LOCK_PLATE_SEAM:
+				k.box(Vector3((s[0] + s[1]) * 0.5 + dx, 0.132, (s[2] + s[3]) * 0.5), Vector3(s[1] - s[0] + 0.045, 0.006, s[3] - s[2] + 0.045), steel.darkened(0.55))
 		_cache[key] = k.commit()
 	return _cache[key]
+
+
+## The lock plate across the closed lift doors, as rectangles [x0, x1, z0, z1] in the pad's coordinates (x east, z
+## south): its halves meet along the original's stepped seam, 2 px west of the doors' own seam at the ends and 1.6 px
+## east of it in the middle third, so the left door's half reaches a tongue into the right's. The seam's dark line,
+## piece by piece, follows.
+const LOCK_PLATE_LEFT := [[-0.875, -0.25, -0.58, 0.58], [-0.25, 0.2, -0.2, 0.22]]
+const LOCK_PLATE_RIGHT := [[0.2, 0.875, -0.58, 0.58], [-0.25, 0.2, -0.58, -0.2], [-0.25, 0.2, 0.22, 0.58]]
+const LOCK_PLATE_SEAM := [[-0.25, -0.25, -0.58, -0.2], [-0.25, 0.2, -0.2, -0.2], [0.2, 0.2, -0.2, 0.22], [-0.25, 0.2, 0.22, 0.22], [-0.25, -0.25, 0.22, 0.58]]
