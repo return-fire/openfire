@@ -18,6 +18,8 @@ func _initialize() -> void:
 	_trail()
 	await _match()
 	await _down_the_lift()
+	await _lost()
+	await _lost_smoothly()
 	await _far_framings()
 	await _menu()
 	_finish()
@@ -244,7 +246,7 @@ func _down_the_lift() -> void:
 		await _ticks(800)
 		var rest := cam.position.distance_to(seat.vehicle.position)
 		var rest_deg := rad_to_deg(-cam.rotation.x)
-		_check(not cam.is_lowering() and not cam.is_rising(), "%s: at rest on the follow" % style)
+		_check(not cam.is_leaving() and not cam.is_rising(), "%s: at rest on the follow" % style)
 		game._return_to_pool(seat)
 		var pad := MapWorld.to_3d(seat.pad.x, seat.pad.y)
 		var off_height := 0
@@ -252,7 +254,7 @@ func _down_the_lift() -> void:
 			await physics_frame
 			if original and seat.lower_tick > 1 and orig.height != 10.0:
 				off_height += 1
-		_check(cam.is_lowering(), "%s: the camera is on the lift going down" % style)
+		_check(cam.is_leaving(), "%s: the camera is on the lift going down" % style)
 		if original:
 			_check(off_height == 0, "the look stays 10 px above the ground, not sinking with the deck (off on %d ticks)" % off_height)
 			_check(absf(orig.pitch.x - 46.2) < 1.2 and absf(orig.distance.x + 66.5) < 5.0, "as the original on the 54th tick (pitch %.1f, %.1f px)" % [orig.pitch.x, orig.distance.x])
@@ -264,19 +266,132 @@ func _down_the_lift() -> void:
 		var reach := cam.position.distance_to(pad)
 		_check(deg > rest_deg + 15.0 and reach < rest * 0.8, "%s: tilted down and closed in (%.0f° from %.0f°, %.1f from %.1f)" % [style, deg, rest_deg, reach, rest])
 		await _ticks(30)
-		_check(cam.is_lowering() and absf(rad_to_deg(-cam.rotation.x) - deg) < 3.0, "%s: and stays so behind the motor pool" % style)
+		_check(cam.is_leaving() and absf(rad_to_deg(-cam.rotation.x) - deg) < 3.0, "%s: and stays so behind the motor pool" % style)
 		# Straight back up: the original's camera keeps the speeds it went down with, so it swings past straight down.
 		game.deploy(seat, "tank")
 		var top := 0.0
 		for i in 60:
 			await physics_frame
 			top = maxf(top, orig.pitch.x)
-		_check(cam.is_rising() and not cam.is_lowering(), "%s: the next vehicle up has the rise framing" % style)
+		_check(cam.is_rising() and not cam.is_leaving(), "%s: the next vehicle up has the rise framing" % style)
 		if original:
 			_check(top > 66.0 and top < 71.0, "swinging past straight down first with the speed left over (pitch %.1f)" % top)
 		FollowCamera.forced = ""
 		game.queue_free()
 		await process_frame
+
+
+## A lost vehicle (`sub_41A320`, then `sub_40C5B0`), as logged live in DxWnd (2026-12-18 and 19): the view turns to
+## look down at where it was, 10 px above its height then, and stays there while a wreck rolls on or a helicopter falls;
+## at the skull screen (120 ticks, a helicopter 200) it turns home to the bunker.
+func _lost() -> void:
+	for how in ["shot", "drowned", "helicopter"]:
+		for style in [FollowCamera.STYLE_ORIGINAL, FollowCamera.STYLE_OPEN_FIRE]:
+			FollowCamera.forced = style
+			var original: bool = style == FollowCamera.STYLE_ORIGINAL
+			var label := "%s, %s" % [how, style]
+			var game := Game.new()
+			root.add_child(game)
+			game.start(_arena(), Game.Mode.HOTSEAT)
+			game.hazards.set_physics_process(false)
+			game.turrets.set_physics_process(false)
+			var keys := {"throttle": 0.0, "steer": 0.0, "turret": 0.0, "strafe": 0.0}
+			game.input_source = func(_seat: Game.Seat) -> Dictionary: return keys
+			await process_frame
+			var seat: Game.Seat = game.seats[0]
+			game.deploy(seat, "helicopter" if how == "helicopter" else "tank")
+			var v := seat.vehicle
+			var cam: FollowCamera = seat.view.camera
+			var orig := cam.original_camera()
+			await _ticks(900)
+			keys["throttle"] = 1.0
+			await _ticks(90)
+			if how == "helicopter":
+				v.altitude = 50.0 / MapWorld.PX_PER_WORLD
+				await physics_frame
+			if how == "drowned":
+				v.drowned = true
+			# The framing each log started from.
+			if original:
+				orig.pitch = Vector2(32.0 if how == "helicopter" else 50.0, 0.0)
+				orig.distance = Vector2(60.0 if how == "helicopter" else 100.0, 0.0)
+			var spot := MapWorld.to_3d(v.x, v.z, v.position.y + 10.0 / MapWorld.PX_PER_WORLD)
+			v.take_damage(9999.0, true)
+			# Ticks after the hit: pitch, distance. Drowned was logged at one moment only, on the tank's curve.
+			var logged := {24: [53.0, 70.0], 48: [58.7, 4.5], 72: [61.7, -48.5], 96: [62.0, -86.9]}
+			if how == "helicopter":
+				logged = {25: [35.2, 43.8], 50: [44.5, -3.7], 75: [53.5, -56.4], 100: [59.2, -93.4], 125: [61.9, -114.6]}
+			var home_at := 200 if how == "helicopter" else 120
+			var moved := 0
+			var off: Array[String] = []
+			for i in range(1, home_at - 3):
+				await physics_frame
+				if i > 2 and (absf(cam._leave_at.y - spot.y) > 0.06 or cam._leave_at.distance_to(spot) > 0.25):  # a tick of flight
+					moved += 1
+				if original and logged.has(i):
+					var want: Array = logged[i]
+					if absf(orig.pitch.x - want[0]) > 1.5 or absf(orig.distance.x - want[1]) > 8.0:
+						off.append("tick %d: %.1f, %.1f for %.1f, %.1f" % [i, orig.pitch.x, orig.distance.x, want[0], want[1]])
+			_check(cam.is_leaving() and moved == 0, "%s: the look stays 10 px over where it was lost (off on %d ticks)" % [label, moved])
+			_check(off.is_empty(), "%s: closing in as logged %s" % [label, off])
+			_check(rad_to_deg(-cam.rotation.x) > 80.0, "%s: all but straight down (%.0f°)" % [label, rad_to_deg(-cam.rotation.x)])
+			await _ticks(8)
+			var pad := MapWorld.to_3d(seat.pad.x, seat.pad.y)
+			_check(cam._leave_at.distance_to(pad) < 0.001, "%s: at the skull screen the look is at the bunker" % label)
+			var down := rad_to_deg(-cam.rotation.x)
+			await _ticks(70)
+			_check(rad_to_deg(-cam.rotation.x) < down - 10.0, "%s: and the view turns back up (%.0f° from %.0f°)" % [label, rad_to_deg(-cam.rotation.x), down])
+			for i in 600:
+				if seat.state == Game.State.POOL:
+					break
+				await physics_frame
+			game.deploy(seat, "tank")
+			await _ticks(5)
+			_check(cam.is_rising() and not cam.is_leaving(), "%s: the next vehicle up has the rise framing" % label)
+			FollowCamera.forced = ""
+			game.queue_free()
+			await process_frame
+
+
+## Open Fire's camera glides over every hand-over: no frame jumps as a vehicle is lost (at rest, in the middle of a flag
+## look, a helicopter with its wider view), nor as the view turns home.
+func _lost_smoothly() -> void:
+	FollowCamera.forced = FollowCamera.STYLE_OPEN_FIRE
+	for how in ["at rest", "in a flag look", "helicopter"]:
+		var game := Game.new()
+		root.add_child(game)
+		game.start(_arena(), Game.Mode.HOTSEAT)
+		game.hazards.set_physics_process(false)
+		game.turrets.set_physics_process(false)
+		game.input_source = func(_seat: Game.Seat) -> Dictionary: return {}
+		await process_frame
+		var seat: Game.Seat = game.seats[0]
+		game.deploy(seat, "helicopter" if how == "helicopter" else "tank")
+		var cam: FollowCamera = seat.view.camera
+		await _ticks(900)
+		if how == "in a flag look":
+			cam.look_at_for(seat.vehicle.position)
+			await _ticks(60)
+		seat.vehicle.take_damage(9999.0, true)
+		# The kill shakes the view, so the framing is compared without its jolt.
+		var tilt := cam.rotation.x
+		var reach := cam.position.distance_to(cam._focus)
+		var worst_tilt := 0.0
+		var worst_reach := 0.0
+		for i in 190:
+			await process_frame
+			cam._shake = 0.0
+			if i > 0:
+				worst_tilt = maxf(worst_tilt, rad_to_deg(absf(cam.rotation.x - tilt)))
+				worst_reach = maxf(worst_reach, absf(cam.position.distance_to(cam._focus) - reach))
+				tilt = cam.rotation.x
+				reach = cam.position.distance_to(cam._focus)
+			elif how == "in a flag look":
+				worst_tilt = maxf(worst_tilt, rad_to_deg(absf(cam.rotation.x - tilt)))
+		_check(worst_tilt < 2.0 and worst_reach < 1.0, "lost %s: the view never jumps (%.2f° and %.2f wu a frame at most)" % [how, worst_tilt, worst_reach])
+		game.queue_free()
+		await process_frame
+	FollowCamera.forced = ""
 
 
 ## The jeep, the ASV and the helicopter (in the air) each reach their own far framing at full throttle: their speed

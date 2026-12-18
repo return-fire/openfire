@@ -48,6 +48,7 @@ func _initialize() -> void:
 	await _camera()
 	await _walls()
 	await _going_down()
+	await _lost()
 	_finish()
 
 
@@ -389,6 +390,48 @@ func _walls() -> void:
 
 ## Host and guest games, each under a node with its own multiplayer, linked over this machine; `cells`: map bytes to
 ## set on the open sand.
+## The guest's tank is shot: its camera looks down at the spot, then home to its own bunker at the skull screen.
+func _lost() -> void:
+	if not await _join():
+		_check(false, "host and guest link up (lost)")
+		return
+	var seat_h := _host.seats[1]
+	var seat_g := _guest.seats[1]
+	_keys = {}
+	_host.turrets._turrets.clear()
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	_host.deploy(seat_h, "tank")
+	var waited := 0
+	while waited < 60 * 10 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0):
+		await physics_frame
+		waited += 1
+	if seat_g.vehicle == null:
+		_check(false, "lost: the guest has its tank")
+		await _leave()
+		return
+	_keys = {"throttle": 1.0}
+	for i in 120:
+		await physics_frame
+	var cam := seat_g.view.camera
+	var at := MapWorld.to_3d(seat_g.vehicle.x, seat_g.vehicle.z)
+	var pad := MapWorld.to_3d(seat_g.pad.x, seat_g.pad.y)
+	seat_h.vehicle.take_damage(9999.0, true)
+	var looked := -1
+	var home := -1
+	var near := false
+	for i in range(1, 200):
+		await physics_frame
+		if looked < 0 and cam.is_leaving():
+			looked = i
+			near = Vector2(cam._leave_at.x - at.x, cam._leave_at.z - at.z).length() < 2.0
+		if home < 0 and cam.is_leaving() and cam._leave_at.distance_to(pad) < 0.001:
+			home = i
+	_check(looked > 0 and looked < 12 and near and at.distance_to(pad) > 3.0, "lost: the guest's camera looks at where its tank was shot (from tick %d)" % looked)
+	_check(home >= 114 and home <= 132, "lost: and home to its own bunker at the skull screen (tick %d)" % home)
+	await _leave()
+
+
 func _join(cells := {}) -> bool:
 	# Open sand from edge to edge with a bunker each: nothing to drive into, so what is measured is the line and not
 	# the map, and the test needs none of the original's files (it runs on GitHub too).
