@@ -4,9 +4,11 @@
 ## folds them again before the pad takes it down (`sub_41D730`, `sub_41D840`). The camera starts straight down over
 ## the pad from far off, closes in low on the lift as it rises, stays a while, then eases back out to the follow
 ## (`sub_437D80`, `sub_437DD0`, `sub_419C30`). A guest sees the host's blades as the host has them. The lift's
-## sounds (`sub_40B980`): for the upper row's tank, PreRaise at full rate as the empty lift climbs to it from its rest
-## at the lower row, then (both rows) PreRaise as the vehicle rolls on, Raise as the lift starts up (not when the vehicle
-## reaches the pad), the jeep's engine start on the pad; going down plays nothing (`sub_438040`).
+## scripts (`MotorPool.SCRIPTS`, run as `sub_40C1B0` does): each bay's hand-over tick, sounds and lift; in a match,
+## for the upper row's tank PreRaise at full rate as the empty lift climbs to it from its rest at the lower row, then
+## (both rows) PreRaise as the vehicle rolls on and Raise as the lift starts up, each at its script's tick; the pool
+## black and its lift still down the shaft at the hand-over, the match fading in; the jeep's engine start on the pad;
+## going down plays nothing (`sub_438040`).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/bunker_rise_test.gd
 extends "res://tests/test_base.gd"
 
@@ -37,7 +39,35 @@ class HeardAudio extends Audio:
 		heard.append(sound)
 
 
-## Up the lift and back down, for a tank and a jeep, by what the seat is asked to hear.
+## Each bay's lift script as `sub_40C1B0` runs it (`MotorPool.launch_plan`), worked out by hand from the scripts:
+## [the tick the view hands over in, {tick: sound}].
+const SCHEDULE := {
+	"tank": [184, {1: "PRERAIS_CLIMB", 76: "PRERAIS", 147: "RAISE"}],
+	"helicopter": [186, {1: "PRERAIS_CLIMB", 76: "PRERAIS", 149: "RAISE"}],
+	"jeep": [146, {1: "PRERAIS", 71: "RAISE"}],
+	"asv": [148, {1: "PRERAIS", 73: "RAISE"}],
+}
+
+
+func _plans() -> void:
+	for kind in SCHEDULE:
+		var p := MotorPool.launch_plan(kind)
+		_check(p["ticks"] == SCHEDULE[kind][0] and p["sounds"] == SCHEDULE[kind][1],
+			"%s: the script hands over at tick %d (expected %d), sounds %s" % [kind, p["ticks"], SCHEDULE[kind][0], p["sounds"]])
+	# The tank: the empty lift reaches the upper row (72 px down) at 76, the tank rolls 35 px onto it by 145, the two
+	# rise to 60 px by 170, and the fade (the lift going on up) is black at 184.
+	var tank := MotorPool.launch_plan("tank")
+	_check(tank["lift"][75] == 72.5 and tank["lift"][76] == 72.0 and tank["roll"][75] == 0.0 and tank["roll"][145] == -35.0
+		and tank["lift"][146] == 72.0 and tank["lift"][170] == 59.5 and tank["level"][183] > 0.0 and tank["level"][184] == 0.0,
+		"tank: climbs to 72 px by 76, rolls on by 145, rises to 60 px by 170 and fades out by 184")
+	# The jeep: no climb, 35 px rolled by 70, up from 110 to 80 px by 130, black at 145, handed over at 146.
+	var jeep := MotorPool.launch_plan("jeep")
+	_check(jeep["lift"][70] == 110.0 and jeep["roll"][70] == -35.0 and jeep["lift"][130] == 80.0 and jeep["level"][144] > 0.0
+		and jeep["level"][145] == 0.0 and jeep["lift"][146] == 72.5, "jeep: rolls on by 70, rises to 80 px by 130 and fades out by 145")
+
+
+## Up the lift and back down, for a tank and a jeep, by what the seat is asked to hear and when, counted from the
+## first sound (the script's first tick); and the views' fades.
 func _lift_sounds() -> void:
 	for kind in ["tank", "jeep"]:
 		var game := Game.new()
@@ -49,18 +79,35 @@ func _lift_sounds() -> void:
 		game.hazards.set_physics_process(false)
 		await process_frame
 		var seat: Game.Seat = game.seats[0]
+		var pool := seat.view.pool
 		game.pool_action(seat, "pick", Game.KINDS.find(kind))
-		var climb := int(round(MotorPool.climb_time(kind) * 60.0))
-		_check(climb == (76 if kind == "tank" else 0), "%s: the empty lift climbs to it for %d ticks" % [kind, climb])
-		if climb > 0:
-			await _ticks(climb - 5)
-			_check(ears.heard == ["PRERAIS_CLIMB"], "%s: PreRaise at full rate while the empty lift climbs to the upper row (%s)" % [kind, ears.heard])
-			await _ticks(5)
-		await _ticks(5)
-		_check(ears.heard.slice(1 if climb > 0 else 0) == ["PRERAIS"], "%s: PreRaise as it rolls onto the lift (%s)" % [kind, ears.heard])
-		await _ticks(int(MotorPool.ROLL_TIME * 60.0))
-		_check(ears.heard.count("RAISE") == 1 and seat.state == Game.State.LAUNCHING, "%s: Raise as the lift starts up, still in the bunker" % kind)
-		await _ticks(int((MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME) * 60.0) + 5)
+		var plan := MotorPool.launch_plan(kind)
+		var at := {}
+		var first := -1
+		var dark := 0.0
+		var top := -INF
+		var t := 0
+		while seat.state == Game.State.LAUNCHING and t < 400:
+			await physics_frame
+			t += 1
+			if ears.heard.size() > at.size() and first < 0:
+				first = t
+			for s in ears.heard.slice(at.size()):
+				at[t - first + 1 + at.size() * 1000] = s  # two in one tick would share a key
+			if seat.state == Game.State.LAUNCHING:  # the pool, still up
+				dark = (pool.get("_fade") as ColorRect).color.a
+				top = maxf(top, (pool.get("_lift") as Node3D).position.y)
+		var sounds := {}
+		for k in at:
+			if at[k] != "JEEPSTAR":
+				sounds[k % 1000 if k >= 1000 else k] = at[k]
+		_check(sounds == plan["sounds"], "%s: the lift's sounds at the script's ticks (%s, expected %s)" % [kind, sounds, plan["sounds"]])
+		_check(t - first + 1 == plan["ticks"], "%s: the vehicle is on the pad at the script's tick %d (at %d)" % [kind, plan["ticks"], t - first + 1])
+		_check(dark > 0.9 and top < -2.0, "%s: by then the pool is black (%.2f) and its lift still well down the shaft (%.1f)" % [kind, dark, top])
+		var view_fade := seat.view.get("_fade") as ColorRect
+		_check(view_fade.color.a > 0.8, "%s: the match comes in from black (%.2f)" % [kind, view_fade.color.a])
+		await _ticks(20)
+		_check(view_fade.color.a == 0.0, "%s: …and is fully lit 15 ticks on (%.2f)" % [kind, view_fade.color.a])
 		var on_pad := ears.heard.slice(ears.heard.rfind("RAISE") + 1)
 		_check(seat.state == Game.State.DRIVING and ears.heard.count("RAISE") == 1 and on_pad.has("JEEPSTAR") == (kind == "jeep"),
 			"%s: on the pad no second Raise%s (%s)" % [kind, "; the jeep's engine starts" if kind == "jeep" else "", on_pad])
@@ -74,6 +121,7 @@ func _lift_sounds() -> void:
 
 
 func _initialize() -> void:
+	_plans()
 	await _lift_sounds()
 	var game := Game.new()
 	root.add_child(game)

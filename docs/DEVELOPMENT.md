@@ -127,8 +127,10 @@ and MEDALS tables; CONFIGURE has CONTROLS, SCREEN and SOUND; the Credits screen 
 team first, then shows Open Fire's licence notice, the fonts and the Godot Engine licence.
 
 In a match, Esc opens a pause poster (RESUME, CONFIGURE, LEAVE MATCH). A lost vehicle washes that player's view,
-console included, to full black before the motor pool. A win shows the winner's banner, a debrief with any medals
-earned, and CONTINUE, HALL OF FAME or MENU.
+console included, to full black before the motor pool. A pick there runs the bay's lift script, the original's
+step for step (`MotorPool.SCRIPTS`, `launch_plan`): its sounds, the lift and the vehicle at 0.5 px a tick, and a
+15-tick fade to black, after which the match fades back in (`PlayerView.hide_pool`). A win shows the winner's banner,
+a debrief with any medals earned, and CONTINUE, HALL OF FAME or MENU.
 
 Maps you have won move to the bottom of their level's list with a tick and your best time; after a win, Continue (the
 default on the victory screen) returns to the map list with the next unbeaten map picked.
@@ -370,7 +372,7 @@ touches gameplay.
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
 | `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded; the host's camera pick goes for the guest's view; a tower shot down on the host brings down its gates and breaks a wall 40 ticks apart, and the guest ends with the same map |
-| `bunker_rise_test.gd`     | the lift's sounds: for the tank, PreRaise at full rate as the empty lift climbs from the lower row, then PreRaise as a vehicle rolls on, Raise once as the lift starts up, nothing on the way down; out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
+| `bunker_rise_test.gd`     | each bay's lift script tick by tick (the view hands over 184, 186, 146 and 148 ticks after the pick; the climb, the roll, the rise, the fade); in a match its sounds at the script's ticks (for the tank PreRaise at full rate as the empty lift climbs from the lower row, then PreRaise as it rolls on, Raise once as the lift starts up), the pool black at the hand-over and the match fading in, nothing on the way down; out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
 | `original_camera_test.gd` | the original's follow camera: its ramps against the web remake's live logs, the 30-tick speed latch, the air-threat tilt, the trail; in a two-player match the lift rise, its lens and framing at rest and at speed, the flag look, and switching back to Open Fire's camera; each kind's far framing at full throttle |
 | `sound_mix_test.gd`       | the sound records (volumes, priorities, which loop, the engines' rates; with the files, each file there); the original's sound mixer, by numbers worked out by hand: gain by distance, volume and pan, a pulled-back view hearing less, one ear each in hotseat, six explosions turning a reload down to −22 dB, 15 voices, a sound out of earshot dropped, or (once heard) playing on until its channel comes round again; the one-sided copies of a sample; the gate's clunk as it shuts; `Audio`'s players following the mix |
 

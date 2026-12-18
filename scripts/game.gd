@@ -75,7 +75,8 @@ class Seat:
 	var moved_flag := false  # carried our own flag somewhere and dropped it (Moving Day)
 	var name := ""
 	var launch_kind := ""
-	var launch_timer := 0.0
+	## Ticks of the bay's lift script run since the pick (`MotorPool.launch_plan`).
+	var launch_tick := 0
 	var lost := 0
 	var structures := 0
 	var start_lives := {}
@@ -499,19 +500,17 @@ func pool_action(seat: Seat, action: String, arg: int = 0) -> void:
 		seat.view.show_pool(seat.lives, seat.sel, seat.pool_msg)
 
 
-## The chosen vehicle drives onto the bunker lift and rides up; it appears on the pad when the lift arrives.
+## The chosen vehicle drives onto the bunker lift and rides up; it appears on the pad once the pool has faded out
+## (`MotorPool.launch_plan`).
 func _begin_launch(seat: Seat, kind: String) -> void:
 	if seat.lives.get(kind, 0) <= 0 or not seat.has_pad:
 		_sfx_seat(seat, "OUTAMMO")
 		return
 	seat.state = State.LAUNCHING
 	seat.launch_kind = kind
-	seat.launch_timer = MotorPool.launch_time(kind)
+	seat.launch_tick = 0
 	if seat.view:
 		seat.view.pool.play_launch(kind)
-	# The bay's lift script (`sub_40B980` steps): the upper row's starts PreRaise at full rate as the empty lift climbs
-	# to it, then (both rows) PreRaise at 0.75 as the vehicle rolls on.
-	_sfx_seat(seat, "PRERAIS_CLIMB" if MotorPool.climb_time(kind) > 0.0 else "PRERAIS")
 
 
 func deploy(seat: Seat, kind: String) -> void:
@@ -734,16 +733,14 @@ func _physics_process(dt: float) -> void:
 				pool_action(seat, "pick", pick)
 			continue
 		if seat.state == State.LAUNCHING:
-			# The bay's lift script (`sub_40B980`): after the upper row's climb (`_begin_launch`), PreRaise while the
-			# vehicle rolls on, then Raise as the lift starts up, on through the rise to the pad.
-			var rolls_at := MotorPool.LAUNCH_TIME
-			if seat.launch_timer > rolls_at and seat.launch_timer - dt <= rolls_at:
-				_sfx_seat(seat, "PRERAIS")
-			var rises_at := MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME
-			if seat.launch_timer > rises_at and seat.launch_timer - dt <= rises_at:
-				_sfx_seat(seat, "RAISE")
-			seat.launch_timer -= dt
-			if seat.launch_timer <= 0.0:
+			# The bay's lift script, a step a tick from the one after the pick (`sub_40C1B0`): its sounds (the upper
+			# row's PreRaise at full rate as the empty lift climbs, PreRaise as the vehicle rolls on, Raise as the lift
+			# starts up), and the hand-over to the match once the pool has faded out.
+			seat.launch_tick += 1
+			var plan := MotorPool.launch_plan(seat.launch_kind)
+			if plan["sounds"].has(seat.launch_tick):
+				_sfx_seat(seat, plan["sounds"][seat.launch_tick])
+			if seat.launch_tick >= int(plan["ticks"]):
 				deploy(seat, seat.launch_kind)
 			continue
 		var v := seat.vehicle

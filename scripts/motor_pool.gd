@@ -1,6 +1,7 @@
 ## The underground motor pool, after the original: a side cut through the ground with a central lift shaft and four
 ## vehicle bays (helicopter and tank on top, ASV and jeep below), the chosen bay lit, and a metal control panel
-## underneath. Deploying drives the vehicle onto the lift and raises it to the surface; returning lowers it back.
+## underneath. Deploying runs the bay's lift script (`SCRIPTS`): the vehicle rolls onto the lift and rides up as the
+## view fades out; returning lowers it back.
 ## One per player view, so hotseat gets a bunker per half.
 class_name MotorPool
 extends Control
@@ -12,14 +13,42 @@ const BAYS := {"helicopter": Vector2(-6.4, -5.9), "tank": Vector2(6.4, -5.9), "a
 const BAY_SIZE := Vector2(8.0, 4.4)
 const SHAFT_HALF := 2.2
 const SHAFT_BOTTOM := -12.4
-const LAUNCH_TIME := 1.9
-## Launching: the vehicle rolls onto the lift for this long, then the lift rises (the Raise sound starts there).
-const ROLL_TIME := 0.7
+## The lift script each bay runs from the pick (`unk_449C80` +32: the tank's `0x449BC8`, the jeep's `0x449A80`, the
+## ASV's `0x4499F0`, the helicopter's `0x449B10`), step for step: [step, a, b, chain]. `sub_40C1B0` runs the current
+## step each tick and moves on once it is done; with a chain of 1 it runs the next one in the same tick. In the
+## original's px (the lift's down from the top of the cut, the vehicle's along the floor) and px a tick:
+## - "sound" (`sub_40B980`): record `a` (PreRaise at 11000 Hz × 1.0 is PRERAIS_CLIMB, × 0.75 PRERAIS; Raise at × 0.85
+##   RAISE: `Audio.RATED`); done at once.
+## - "climb" (`sub_40BC00`), "rise" (`sub_40BB60`): the lift up `a` a tick until it is `b` down, the rise carrying
+##   the vehicle.
+## - "roll" (`sub_40BBB0`): the vehicle `a` a tick along the floor onto the lift; done the tick it would pass `b`,
+##   a step it doesn't take.
+## - "launch" (`sub_40BA70`): starts the pad's own animation up top (`sub_416470` slot 4, `sub_415360`); here the pad
+##   opens at the hand-over (`Game.deploy`).
+## - "fade" (`sub_40BB00`): the lift on up `a` a tick while the view darkens by `b` / 0x10000 a tick; done at black,
+##   and the script with it: the match fades back in (`sub_40C550`, `PlayerView.hide_pool`).
+## So the upper row's lift climbs empty for 76 ticks first, every vehicle rolls on for 70 ticks (the tank and the
+## jeep, 35 px) or 72 (the ASV and the helicopter, 36), and the lift rises 24 ticks from the upper row or 60 from
+## the lower before 15 ticks of fade: the view hands over 184 ticks after the pick for the tank, 186 for the
+## helicopter, 146 for the jeep and 148 for the ASV (`launch_plan`).
+const SCRIPTS := {
+	"tank": [["sound", "PRERAIS_CLIMB", 0, 1], ["climb", 0.5, 72.0, 1], ["sound", "PRERAIS", 0, 1], ["roll", -0.5, -35.0, 0],
+		["sound", "RAISE", 0, 1], ["launch", 0, 0, 1], ["rise", 0.5, 60.0, 1], ["fade", 0.5, 4587, 1]],
+	"helicopter": [["sound", "PRERAIS_CLIMB", 0, 1], ["climb", 0.5, 72.0, 1], ["sound", "PRERAIS", 0, 1], ["roll", 0.5, 36.0, 0],
+		["sound", "RAISE", 0, 1], ["launch", 0, 0, 1], ["rise", 0.5, 60.0, 1], ["fade", 0.5, 4587, 1]],
+	"jeep": [["sound", "PRERAIS", 0, 1], ["roll", -0.5, -35.0, 1], ["sound", "RAISE", 0, 1], ["launch", 0, 0, 1],
+		["rise", 0.5, 80.0, 0], ["fade", 0.5, 4587, 0]],
+	"asv": [["sound", "PRERAIS", 0, 1], ["roll", 0.5, 36.0, 1], ["sound", "RAISE", 0, 1], ["launch", 0, 0, 1],
+		["rise", 0.5, 80.0, 0], ["fade", 0.5, 4587, 0]],
+}
 ## The lift waits at the lower row, the jeep's and the ASV's floor, whatever bay is picked (`sub_40C400` puts it 110 px
-## down). For the helicopter and the tank on the upper row it first climbs there empty, at the original's steady 0.5 px
-## a tick from 110 to 72 px (their bay scripts' `sub_40BC00` step: 76 ticks), before the vehicle rolls on.
+## down); the upper row's floor is 72 px down.
+const REST_PX := 110.0
+const UPPER_PX := 72.0
 const REST_Y := -11.4
-const CLIMB_TIME := 76.0 / 60.0
+## This cut's units for one of the original's px up or down: its two rows' floors (`BAYS`, −11.4 and −5.9) are the
+## original's 38 px apart.
+const UNITS_PER_PX := 5.5 / 38.0
 const RETURN_TIME := 1.6
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
@@ -55,6 +84,8 @@ var _ammo_team := -1
 var _time := 0.0
 ## Running animation: {type: launch|return, kind, t}
 var _anim: Dictionary = {}
+## Black over the pool as a launch ends.
+var _fade := ColorRect.new()
 
 var _panel_name: Label
 var _panel_lives: Label
@@ -79,6 +110,11 @@ func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_nam
 	_viewport.add_child(_stage)
 	_build_scene(stats)
 	_build_panel(stats, world, map_name, bindings, solo)
+	# The end of a launch fades the whole pool out, panel and all (`sub_40BB00`).
+	_fade.color = Color(0, 0, 0, 0)
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
 
 
 # ── scene ─────────────────────────────────────────────────────────────────────
@@ -486,15 +522,70 @@ func play_launch(kind: String) -> void:
 	_anim = {"type": "launch", "kind": kind, "t": 0.0}
 
 
-## How long the empty lift climbs to `kind`'s bay before it rolls on: the upper row's (the helicopter's and the
-## tank's scripts, `0x449B10` and `0x449BC8`), none for the lower.
-static func climb_time(kind: String) -> float:
-	return CLIMB_TIME if kind in ["helicopter", "tank"] else 0.0
+static var _plans := {}
 
 
-## From the pick until the vehicle is on the pad: the climb (upper row), the roll and the rise.
-static func launch_time(kind: String) -> float:
-	return climb_time(kind) + LAUNCH_TIME
+## `kind`'s launch, tick by tick as `sub_40C1B0` runs its script (`SCRIPTS`), tick 1 the first after the pick:
+## "ticks", the one the view hands over in; "sounds", tick → record; and after each tick (index 0 before the first)
+## the lift's px down ("lift"), the vehicle's px along the floor ("roll", to "roll_to") and the view's light ("level",
+## 1 lit to 0 black).
+static func launch_plan(kind: String) -> Dictionary:
+	if _plans.has(kind):
+		return _plans[kind]
+	var steps: Array = SCRIPTS[kind]
+	var lift := REST_PX
+	var roll := 0.0
+	var level := 0x10000
+	var plan := {"lift": [lift], "roll": [roll], "level": [1.0], "sounds": {}, "roll_to": 0.0}
+	var i := 0
+	var tick := 0
+	var ended := false
+	while not ended:
+		tick += 1
+		ended = i >= steps.size()
+		while not ended:
+			var s: Array = steps[i]
+			var done := true
+			match s[0]:
+				"sound":
+					plan["sounds"][tick] = s[1]
+				"climb", "rise":
+					done = lift - s[1] <= s[2]
+					lift = s[2] if done else lift - s[1]
+				"roll":
+					plan["roll_to"] = s[2]
+					var x: float = roll + s[1]
+					done = x > s[2] if s[1] >= 0.0 else x < s[2]
+					if not done:
+						roll = x
+				"fade":
+					lift -= s[1]
+					level = maxi(level - s[2], 0)
+					done = level == 0
+			if not done:
+				break
+			i += 1
+			if s[3] == 0:
+				break
+			ended = i >= steps.size()
+		plan["lift"].append(lift)
+		plan["roll"].append(roll)
+		plan["level"].append(level / float(0x10000))
+	plan["ticks"] = tick
+	_plans[kind] = plan
+	return plan
+
+
+## The plan's `key` at `tick` (a float: between two ticks, the way from one to the next).
+static func _plan_at(plan: Dictionary, key: String, tick: float) -> float:
+	var a: Array = plan[key]
+	var k := clampi(int(tick), 0, a.size() - 1)
+	return lerpf(a[k], a[mini(k + 1, a.size() - 1)], clampf(tick - k, 0.0, 1.0))
+
+
+## A height in the original's px down from the top of the cut, in this cut's units.
+static func _px_to_y(px: float) -> float:
+	return REST_Y + (REST_PX - px) * UNITS_PER_PX
 
 
 func play_return(kind: String) -> void:
@@ -506,6 +597,7 @@ func play_return(kind: String) -> void:
 func set_active(active: bool) -> void:
 	visible = active
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	_fade.color.a = 0.0
 	if not active:
 		_anim = {}
 		_reset_vehicles()
@@ -547,7 +639,10 @@ func _process(dt: float) -> void:
 	_animate(dt)
 
 
-## The lift waits at the lower row (`REST_Y`); launch/return animations move the vehicle along floor → lift → surface.
+## The lift waits at the lower row (`REST_Y`). A launch plays the bay's script (`launch_plan`) at the original's steady
+## 0.5 px a tick: the empty lift up to the upper row, the vehicle along the floor onto it, the two up together and the
+## view fading out as they go; it stays dark until the match takes over (`set_active`). A return lowers the vehicle
+## from the surface back to its bay.
 func _animate(dt: float) -> void:
 	if _anim.is_empty():
 		_lift.position = _lift.position.lerp(Vector3(0, REST_Y, 0), 1.0 - exp(-5.0 * dt))
@@ -556,26 +651,25 @@ func _animate(dt: float) -> void:
 	var b: Vector2 = BAYS[kind]
 	var v: Node3D = _vehicles[kind]
 	_anim["t"] += dt
-	var climb := climb_time(kind) if _anim["type"] == "launch" else 0.0
-	var t: float = _anim["t"] - climb
-	if t < 0.0:
-		# The empty lift climbs to the upper row at a steady speed; the vehicle waits in its bay.
-		_lift.position = Vector3(0, lerpf(REST_Y, b.y, _anim["t"] / climb), 0)
-	elif _anim["type"] == "launch":
-		var drive := clampf(t / 0.6, 0.0, 1.0)
-		var rise := clampf((t - ROLL_TIME) / (LAUNCH_TIME - ROLL_TIME), 0.0, 1.0)
-		var y := lerpf(b.y, 1.2, ease(rise, -2.0))
-		_lift.position = Vector3(0, y if t > ROLL_TIME else lerpf(_lift.position.y, b.y, 0.3), 0)
-		v.position = Vector3(lerpf(b.x, 0.0, ease(drive, -1.8)), _lift.position.y if t > ROLL_TIME else b.y, -3.0)
-		if t > 0.6:
+	var t: float = _anim["t"]
+	if _anim["type"] == "launch":
+		var plan := launch_plan(kind)
+		var tick := t * 60.0
+		var lift := _plan_at(plan, "lift", tick)
+		var along := _plan_at(plan, "roll", tick) / float(plan["roll_to"])
+		_lift.position = Vector3(0, _px_to_y(lift), 0)
+		# In its bay until the lift is level with it, then on the lift.
+		v.position = Vector3(b.x * (1.0 - along), _px_to_y(minf(lift, REST_PX if b.y == REST_Y else UPPER_PX)), -3.0)
+		if along >= 1.0:
 			v.rotation.y = lerp_angle(v.rotation.y, 0.0, 1.0 - exp(-6.0 * dt))  # turn to face the camera's north
-	else:
-		var fall := clampf(t / 0.9, 0.0, 1.0)
-		var drive := clampf((t - 0.95) / (RETURN_TIME - 0.95), 0.0, 1.0)
-		_lift.position = Vector3(0, lerpf(1.2, b.y, ease(fall, -2.0)), 0)
-		v.position = Vector3(lerpf(0.0, b.x, ease(drive, -1.8)), _lift.position.y, -3.0)
-		v.rotation.y = PI / 2 if b.x < 0 else -PI / 2
-	if t >= (LAUNCH_TIME if _anim["type"] == "launch" else RETURN_TIME):
+		_fade.color.a = 1.0 - _plan_at(plan, "level", tick)
+		return
+	var fall := clampf(t / 0.9, 0.0, 1.0)
+	var drive := clampf((t - 0.95) / (RETURN_TIME - 0.95), 0.0, 1.0)
+	_lift.position = Vector3(0, lerpf(1.2, b.y, ease(fall, -2.0)), 0)
+	v.position = Vector3(lerpf(0.0, b.x, ease(drive, -1.8)), _lift.position.y, -3.0)
+	v.rotation.y = PI / 2 if b.x < 0 else -PI / 2
+	if t >= RETURN_TIME:
 		_anim = {}
 		_reset_vehicles()
 		refresh(_lives, _sel, _message.text)

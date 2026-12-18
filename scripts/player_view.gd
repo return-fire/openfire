@@ -11,6 +11,9 @@ var viewport := SubViewport.new()
 
 var bar := BottomBar.new()
 var death := DeathOverlay.new()
+## Black over the match as the motor pool hands over (`_fade_in`).
+var _fade := ColorRect.new()
+var _fade_tween: Tween
 ## The radar in the bottom console (the game sets its markers).
 var minimap: Minimap
 var _name_tag: Label
@@ -56,6 +59,11 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	bar.setup(world, not solo)
 	minimap = bar.radar
 
+	# The fade over the match as the pool goes, the whole view as the original fades its screen.
+	_fade.color = Color(0, 0, 0, 0)
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
 	# The death wash is a full-rect sibling drawn after the column, so it blacks out the 3D view and the console
 	# together (this player's half in two-player); the motor pool comes after it and covers it once it is back.
 	add_child(death)
@@ -84,6 +92,20 @@ func hide_pool() -> void:
 	if pool.visible:
 		pool.set_active(false)
 		bar.play_enter()
+		_fade_in()
+
+
+## As the pool goes, the match fades in from black, as the original's does after the lift script has faded the pool
+## out (`sub_40C550`: 4587 / 0x10000 a tick, so 15 ticks).
+func _fade_in() -> void:
+	if _fade_tween:
+		_fade_tween.kill()
+	_fade.color.a = 1.0
+	if not is_inside_tree():
+		_fade.color.a = 0.0
+		return
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade, "color:a", 0.0, 15.0 / 60.0)
 
 
 func update_vehicle(v: Vehicle) -> void:
