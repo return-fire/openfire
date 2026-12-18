@@ -938,8 +938,10 @@ func sound_at() -> Vector3:
 
 func _sync_visual() -> void:
 	var y := altitude - _sink_px / MapWorld.PX_PER_WORLD - lift_drop()
-	if kind != "helicopter" and world.water_level(x, z) > 0 and _sink_px == 0.0:
-		y = TerrainView.WATER_Y + 0.05  # floating / wading
+	if kind != "helicopter" and world.water_level(x, z) > 0:
+		# Floating or wading, and from that height down as it sinks: the original lowers the hull by the depth sunk
+		# (`sub_410AB0` adds the object's height to the sinking hull, not to the wave ring round it).
+		y = TerrainView.WATER_Y + 0.05 - _sink_px / MapWorld.PX_PER_WORLD
 	position = MapWorld.to_3d(x + net_offset.x, z + net_offset.y, y)
 	rotation = Vector3(0, -(heading + net_offset.z), 0)
 	_sync_lift_clip()
