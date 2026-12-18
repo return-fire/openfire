@@ -106,6 +106,7 @@ func _troops_after(id: int, weapons: Array) -> int:
 	troops.setup(w, proj)
 	for weapon in weapons:
 		w.damage_cell(CELL.x, CELL.y, weapon)
+	troops._let_out()  # they walk out a tick after the hit
 	var n := troops._troops.size()
 	for node in [troops, proj, fx]:
 		root.remove_child(node)

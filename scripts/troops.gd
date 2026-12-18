@@ -1,17 +1,28 @@
 ## Foot soldiers (original MAN, `0x449390`): they pour out of a building the moment a hit leaves it 1 point (its
 ## damaged stage, `sub_4377F0` → `sub_405210`; a hit that takes it from 2 or more straight to 0 lets nobody out), run
 ## from the nearest player vehicle, stop to lob grenades back when cornered or at the end of a run, swim across water,
-## and die to any hit or any vehicle that touches them (MANCRUSH, a flattened little man and a splat).
+## and die to any hit or any vehicle (or wreck) that touches them (MANCRUSH, a flattened little man and a splat).
 ##
-## Think chain (`sub_404BE0` → `off_449320`): every 30–120 ticks a man picks the nearest player vehicle of either
-## team. Beyond 256 px (32 wu) he stands (`sub_4045D0`); within it he runs AWAY from it (`sub_404610`: heading =
-## angle to it + half a turn, plus rand(5)−2 steps of 1/64 turn on the run's first tick only). Blocked, he sidesteps
-## by what stopped him (`_run`), and he faces the last way he tried. He only throws standing still, and only at an
-## enemy, on land, with grenades left: (a) cornered, when he could not move this tick and it is under 96 px, once his
-## arm is up, winding it back 15 ticks; (b) when the run's timer runs out, one time in three, at 64–96 px, at once
-## (his arm is already down). A throw (`sub_404AB0`) takes the grenade first: out of reach by then, it is lost; else
-## he lobs it at the vehicle ± rand(d/4 px) − rand(d/4 px) on each axis (`sub_434AA0`). Then he stands
-## 120 + rand(60) ticks (`sub_404BB0`) before thinking again.
+## Out of a building (`sub_405210`, then his first think `sub_404CF0`): each man starts somewhere in the north-west
+## quarter of the building's first volume, facing within 4/64 of a turn of north, and walks out 4 px at a time that way,
+## through anything, until no cell's volume holds him. If he then stands in another man, he takes the first of eight
+## spots round that man that is clear (`0x449330`); in anything else, or with no spot clear, he is gone. A prison's men
+## are the other side's (its class's bit 0x8000).
+##
+## Think chain (`sub_404BE0` → `off_449320`), a tick at a time, a think that hands over running the next at once
+## (`sub_404340`): every 30–119 ticks a man picks the nearest player vehicle of either team. Beyond 256 px he stands
+## (`sub_4045D0`); within it he runs AWAY from it (`sub_404610`: heading = angle to it + half a turn, plus rand(5)−2
+## steps of 1/64 turn on the run's first tick only). Blocked, he sidesteps by what stopped him (`_run`), and he faces
+## the last way he tried. He only throws standing still, and only at an enemy, on land, with grenades left: (a)
+## cornered, when he could not move this tick, his arm is all the way up (`_tick_frame`) and it is under 96 px; (b)
+## when the run's time is up, one time in three, at 65–95 px. A throw (`sub_404AB0`) waits for the arm to come back
+## down to frame 6, then takes the grenade: out of reach by then (over 96 px), it is lost; else he lobs it at the
+## vehicle ± rand(d/4) − rand(d/4) px on each axis (`sub_434AA0`). Then he stands 120 + rand(60) ticks (`sub_404BB0`)
+## before thinking again. Distances are the original's: whole px, rounded down (`sub_4270B0`).
+##
+## What stops him (`_meet`): his box (it never turns) against every cell volume that reaches his height, whatever its
+## kind (so a planter's bed, a depot's pad, a closed gate's 64 px sensor and a bridge's deck too), other men and an open
+## gate's leaves. A vehicle or a wreck kills him instead; a loose flag lets him by.
 class_name Troops
 extends Node3D
 
@@ -22,25 +33,43 @@ signal crushed(team: int)
 ## Where a soldier was run over (ground level), for the blood (`Fx.blood`).
 signal run_over(at: Vector3)
 
-## Soldiers per building kind, [min, max].
+## Soldiers per building kind, [min, max] (the class's +12 nibbles: n to 2n − 1, `sub_405210`).
 const COUNT := {"buildingBarracks": [4, 7], "buildingGeneral": [2, 3], "buildingHospital": [5, 9], "buildingPrison": [3, 5]}
-const PRISON_SHAPE_COUNT := [4, 7]  # tile 160, the original PRISON, filed under guard towers
+## The original PRISON (class 15, map bytes 160 and 200, filed here under guard towers): its men are the other side's.
+const PRISON_SHAPE_COUNT := [4, 7]
 const SPEED := 1.5
 const RADIUS := 0.55
-## The MAN's volume (`VolumeDb.object("man")`, px): ±2 across, from 1.5 ahead of his feet to 0.05 behind. What his
-## steps are tested with (`MapWorld.man_blocker`, and another man's in the way).
-const MAN_SIDE := 2.0 / MapWorld.PX_PER_WORLD
-const MAN_FRONT := 1.5 / MapWorld.PX_PER_WORLD
-const MAN_BACK := 0.05 / MapWorld.PX_PER_WORLD
-const SIGHT := 32.0
-const GRENADE_MIN := 8.0
-const GRENADE_MAX := 12.0
+## The MAN's volume (`0x449140`; swimming `0x449100`, 7 px high): a box that never turns with him (`sub_414790` meets
+## two boxes as they lie), ±2 px across and from 1.5 px north of his feet to 0.05 px south, 2 px high. Round his feet
+## in wu, x east and z north.
+const MAN_LO := Vector2(-2.0, -0.05) / MapWorld.PX_PER_WORLD
+const MAN_HI := Vector2(2.0, 1.5) / MapWorld.PX_PER_WORLD
+const MAN_TOP := 2.0
+const SWIM_TOP := 7.0
+## Where a man who comes out standing in another one is tried, round that one (`0x449330`, px, y south).
+const PLACE_PX: Array[Vector2] = [Vector2(-4, 0), Vector2(4, 0), Vector2(-4, -3), Vector2(4, -3), Vector2(0, -3),
+	Vector2(-4, 1), Vector2(4, 1), Vector2(0, 1)]
+## His steps out of a building (`sub_404CF0`: four of his run's unit steps). The original takes as many as it needs;
+## past the map's edge there is nothing to meet, so OUT_STEPS (more than the map is long) is only a guard.
+const OUT_STEP_PX := 4.0
+const OUT_STEPS := 2048
+## The run: within 256 px of a vehicle; throws at under 96 px (`sub_404610`), and over 64 at the end of a run
+## (`dword_449318`).
+const SIGHT_PX := 256
+const THROW_PX := 96
+const THROW_MIN_PX := 64
 ## 1/64 turn (0x10000 of 0x400000).
 const AIM_STEP := TAU / 64.0
-## Anim frames 0.2 a tick (`dword_4492FC`): standing still, the arm comes up from the run cycle (≤ 6) to frame 9 in
-## ~15 ticks before a cornered man can throw, and a throw winds back from 9 to frame 6 in 15 ticks.
-const RAISE := 15.0 / 60.0
-const WINDUP := 15.0 / 60.0
+## His frame (16.16) moves 0x3333 a tick (`dword_4492FC`) by his pose (`sub_404340`): 0 running, round 0–6; 1
+## standing, up to 9 (the arm raised) and held there; 2 throwing, back to 6; 3 swimming, round 10–18; 4 treading
+## water, round 18–20. 0x3333 is a hair under 0.2, so 6 → 9 and 9 → 6 take 16 ticks.
+const FRAME_STEP := 0x3333
+const F6 := 0x60000
+const F9 := 0x90000
+const F10 := 0xA0000
+const F18 := 0x120000
+const F20 := 0x140000
+enum Pose { RUN, STAND, THROW, SWIM, TREAD }
 const GRENADE_BAG := [0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4]
 const DEATH_SHOW := 0.7
 const OFFSCREEN_DESPAWN := 2.0
@@ -49,11 +78,18 @@ const SCREEN_HALF := Vector2(40, 30)
 var world: MapWorld
 var projectiles: Projectiles
 var vehicles: Array = []
+## Wrecks still lying where they fell (`Game`): a man who touches one dies as under a vehicle (it is still one,
+## `sub_4044F0`), but nobody is credited.
+var wrecks: Array = []
 ## Online client: soldiers come from host snapshots.
 var remote := false
 var _troops: Array[Dictionary] = []
 var _spawned := {}  # cell index → true, so a building only empties once
+## Buildings whose men are still inside, [col, row, team, how many]: they come out on the troops' next tick (`_let_out`).
+var _inside: Array = []
 var _next_id := 0
+## The soldiers' clock, in ticks (the original's `dword_45FE20`): their thinks wait for it.
+var _now := 0
 static var _meshes := {}
 
 
@@ -74,34 +110,94 @@ func _on_cell_changed(col: int, row: int) -> void:
 	_spawned[i] = true
 	var t := world.tile_info(col, row)
 	var range_: Array = COUNT.get(t.get("item"), [])
-	if t.get("shape") == "BNO_PRISON_S" and t.get("id", 0) == 160:
+	var team := world.cell_owner(col, row)
+	if str(t.get("shape", "")).begins_with("BNO_PRISON"):
 		range_ = PRISON_SHAPE_COUNT
+		team = 1 - team
 	if range_.is_empty():
 		return
-	var team := world.cell_owner(col, row)
+	_inside.append([col, row, team, randi_range(range_[0], range_[1])])
+
+
+## The men of the buildings hit since the last tick come out. The original makes them inside the building in the hit
+## (`sub_405210`) and each walks out on his first think, a tick later (`sub_404CF0`): so the shot that lets them out
+## has burst before any of them stands outside.
+func _let_out() -> void:
+	var waiting := _inside
+	_inside = []
+	for b: Array in waiting:
+		_pour_out(b[0], b[1], b[2], b[3])
+
+
+## `sub_405210`: each man somewhere in the north-west quarter of the building's first volume (x from its west edge on
+## for half its width, y from its centre line up to its north edge, in whole px), then out of it (`_come_out`).
+func _pour_out(col: int, row: int, team: int, n: int) -> void:
+	var vols := VolumeDb.shape(world.stage_shape_at(col, row, MapWorld.Stage.INTACT))
 	var c := world.cell_center(col, row)
-	for n in randi_range(range_[0], range_[1]):
-		var a := randf() * TAU
-		var p := c + Vector2(cos(a), sin(a)) * randf_range(2.2, 4.0)
-		_spawn(p, team, a)
+	for k in n:
+		var p := c
+		if not vols.is_empty():
+			var v: Dictionary = vols[0]
+			var off: Vector2 = v["off"] * MapWorld.PX_PER_WORLD  # px, x east, z north
+			var west := float(v["lo"].x) * MapWorld.PX_PER_WORLD
+			var width := int((float(v["hi"].x) - float(v["lo"].x)) * MapWorld.PX_PER_WORLD) >> 1
+			var north := float(v["hi"].y) * MapWorld.PX_PER_WORLD  # the box's north edge (its y south's min, negated)
+			var x := west + (randi() % width if width > 0 else 0)
+			var up := int(north * 65536.0)
+			var y := float((randi() % up if up > 0 else 0) >> 16)
+			p = c + (off + Vector2(x, y)) / MapWorld.PX_PER_WORLD
+		var t := _spawn(p, team, (randi() % 8 - 4) * AIM_STEP)
+		if not _come_out(t):
+			(t["node"] as Node).queue_free()
+			_troops.erase(t)
 
 
-func _spawn(p: Vector2, team: int, heading: float) -> void:
+## `sub_404CF0`, a man's first think: standing in a cell's volume, he walks out along his heading 4 px at a time,
+## nothing stopping him (his flag 0x1000000), until he stands in none. Standing in another man there, he goes to the
+## first of `PLACE_PX` round him that is clear; standing in anything else, or with no spot clear, he is gone (false).
+func _come_out(t: Dictionary) -> bool:
+	var met := _meet(t, t["pos"], MAN_TOP)
+	if met.has("cell"):
+		var q := float(_units(t["heading"]) >> 16) * AIM_STEP
+		var out := Vector2(sin(q), cos(q)) * OUT_STEP_PX / MapWorld.PX_PER_WORLD
+		for i in OUT_STEPS:
+			t["pos"] += out
+			met = _meet(t, t["pos"], MAN_TOP, true)
+			if not met["cell"]:
+				break
+		met = met["object"]
+	if not met.has("object"):
+		return true
+	if not met.has("man"):
+		return false
+	for o in PLACE_PX:
+		var p: Vector2 = met["object"] + Vector2(o.x, -o.y) / MapWorld.PX_PER_WORLD
+		if _meet(t, p, MAN_TOP).is_empty():
+			t["pos"] = p
+			return true
+	return false
+
+
+func _spawn(p: Vector2, team: int, heading: float) -> Dictionary:
 	_next_id += 1
 	var node := _make_soldier(team)
 	add_child(node)
-	_troops.append({
+	var t := {
 		"id": _next_id, "pos": p, "heading": heading, "team": team, "state": "walk",
-		"mode": "idle", "timer": 0.0, "target": null, "offset": 0.0, "stuck": 0.0,
+		"mode": "rethink", "until": 0, "target": null, "offset": 0.0, "frame": F6, "pose": Pose.RUN,
 		"grenades": GRENADE_BAG[randi() % GRENADE_BAG.size()],
 		"death": 0.0, "offscreen": 0.0, "anim": randf() * TAU, "node": node,
-	})
+	}
+	_troops.append(t)
+	return t
 
 
 func _physics_process(dt: float) -> void:
 	if remote:
 		_animate_all(dt)
 		return
+	_now += 1
+	_let_out()
 	for i in range(_troops.size() - 1, -1, -1):
 		var t := _troops[i]
 		if t["state"] == "dying":
@@ -110,10 +206,11 @@ func _physics_process(dt: float) -> void:
 				(t["node"] as Node).queue_free()
 				_troops.remove_at(i)
 			continue
-		_think(t, dt)
+		_tick_man(t)
 		var crusher := _crusher(t)
 		if crusher:
-			crushed.emit(crusher.team)
+			if not crusher.is_destroyed():
+				crushed.emit(crusher.team)
 			run_over.emit(MapWorld.to_3d(t["pos"].x, t["pos"].y, 0.0))
 			_kill(t)
 			continue
@@ -130,94 +227,130 @@ func _physics_process(dt: float) -> void:
 	_animate_all(dt)
 
 
-func _think(t: Dictionary, dt: float) -> void:
-	t["timer"] -= dt
+## A tick of one man (`sub_404340`): his think until it settles (one that hands over runs the next at once), then his
+## frame (`_tick_frame`).
+func _tick_man(t: Dictionary) -> void:
+	for i in 8:
+		if not _think(t):
+			break
+	_tick_frame(t)
+
+
+## One think. True when it handed over to another, to run now.
+func _think(t: Dictionary) -> bool:
 	# Vehicles are freed when they go back into the bunker, and casting a freed one is an error: test it first.
 	var tgt: Vehicle = t["target"] as Vehicle if is_instance_valid(t["target"]) else null
 	if tgt == null or tgt.is_destroyed():
 		tgt = null
 		t["target"] = null
 	match t["mode"]:
-		"flee":
-			if tgt == null:
-				_rethink(t)
-				return
-			var to := Vector2(tgt.x, tgt.z) - (t["pos"] as Vector2)
-			var d := to.length()
-			if t["timer"] > 0.0:
+		"rethink":
+			_rethink(t)
+			return true
+		"idle":  # `sub_4045D0`
+			if t["until"] >= _now:
+				t["pose"] = Pose.TREAD if _wet(t) else Pose.STAND
+				_set_ground_state(t, "stand")
+				return false
+		"flee":  # `sub_404610`
+			if tgt != null and t["until"] >= _now:
+				var swim := _wet(t)
+				var to := Vector2(tgt.x, tgt.z) - (t["pos"] as Vector2)
 				# The think's jitter goes into the first tick's heading only (`sub_404610` zeroes it after each step).
-				var moved := _run(t, atan2(to.x, to.y) + PI + t["offset"], dt)
+				var moved := _run(t, atan2(to.x, to.y) + PI + t["offset"])
 				t["offset"] = 0.0
-				t["stuck"] = 0.0 if moved else t["stuck"] + dt
+				t["pose"] = (Pose.SWIM if swim else Pose.RUN) if moved else (Pose.TREAD if swim else Pose.STAND)
 				_set_ground_state(t, "run" if moved else "stand")
-				if not moved and t["stuck"] >= RAISE and _can_throw(t, tgt) and d < GRENADE_MAX:
-					_wind_up(t)
-			elif _can_throw(t, tgt) and randi() % 3 == 0 and d > GRENADE_MIN and d < GRENADE_MAX:
-				_throw(t, tgt)  # off the run his arm is already down (frame ≤ 6): no wind-up
-			else:
-				_rethink(t)
-		"windup":
-			if tgt == null:
-				_rethink(t)
-			elif t["timer"] <= 0.0:
-				_throw(t, tgt)
-		_:  # "idle" (no vehicle near) and "stand" (after a throw)
-			if t["timer"] <= 0.0 or (t["mode"] == "stand" and tgt == null):
-				_rethink(t)
+				if not moved and tgt.team != t["team"] and t["grenades"] > 0 and t["frame"] == F9 and t["pose"] == Pose.STAND \
+						and _px_dist(t["pos"], tgt) < THROW_PX:
+					t["mode"] = "windup"
+					return true
+				return false
+			if tgt != null and _can_throw(t, tgt) and randi() % 3 == 0:
+				var d := _px_dist(t["pos"], tgt)
+				if d < THROW_PX and d > THROW_MIN_PX:
+					t["mode"] = "windup"
+					return true
+		"windup":  # `sub_404AB0`
+			if tgt != null:
+				t["pose"] = Pose.THROW
+				t["state"] = "throw"
+				if t["frame"] <= F6:
+					return _throw(t, tgt)
+				return false
+		"stand":  # `sub_404BB0`
+			t["pose"] = Pose.STAND
+			_set_ground_state(t, "stand")
+			if tgt != null and t["until"] >= _now:
+				return false
+	t["mode"] = "rethink"
+	return true
 
 
-## `sub_404BE0`: the nearest player vehicle of either team; within 32 wu run from it for 30–120 ticks, else stand.
+## `sub_404BE0`: the nearest player vehicle of either team; within 256 px run from it for 30–119 ticks, else stand.
 func _rethink(t: Dictionary) -> void:
-	var pos: Vector2 = t["pos"]
 	var best: Vehicle = null
-	var best_d := INF
+	var best_d := 1 << 30
 	for v in vehicles:
 		var veh := v as Vehicle
 		if veh == null or veh.is_destroyed():
 			continue
-		var d := pos.distance_to(Vector2(veh.x, veh.z))
+		var d := _px_dist(t["pos"], veh)
 		if d < best_d:
 			best_d = d
 			best = veh
 	t["target"] = best
-	t["timer"] = randf_range(0.5, 2.0)
-	t["stuck"] = 0.0
-	if best != null and best_d <= SIGHT:
+	t["until"] = _now + 30 + randi() % 90
+	if best != null and best_d <= SIGHT_PX:
 		t["mode"] = "flee"
 		t["offset"] = (randi() % 5 - 2) * AIM_STEP
 	else:
 		t["mode"] = "idle"
-		_set_ground_state(t, "stand")
+
+
+## The original's distance (`sub_4270B0`): whole px apart on each axis, rounded down, then the whole square root.
+static func _px_dist(p: Vector2, v: Vehicle) -> int:
+	var dx := floori((v.x - p.x) * MapWorld.PX_PER_WORLD)
+	var dy := floori((p.y - v.z) * MapWorld.PX_PER_WORLD)  # y south
+	return int(sqrt(float(dx * dx + dy * dy)))
 
 
 func _can_throw(t: Dictionary, tgt: Vehicle) -> bool:
 	return tgt.team != t["team"] and t["grenades"] > 0 and t["state"] != "swim"
 
 
-## `sub_404AB0` with the arm up: stop and wind it back. He keeps the heading he has: the original never turns him to
-## the vehicle (the lob still goes at it).
-func _wind_up(t: Dictionary) -> void:
-	t["mode"] = "windup"
-	t["timer"] = WINDUP
-	t["state"] = "throw"
-
-
-## The lob (`sub_434AA0`), scattered by up to a quarter of the distance on each axis, then 2–3 s standing. The
-## grenade is taken before the range check (`sub_404AB0`): with the vehicle out of reach by now, it is lost and he
-## thinks again at once.
-func _throw(t: Dictionary, tgt: Vehicle) -> void:
-	var pos: Vector2 = t["pos"]
-	var aim := Vector2(tgt.x, tgt.z)
+## The lob (`sub_404AB0` with the arm back down at frame 6): the grenade is taken first, then he stands 120 +
+## rand(60) ticks; with the vehicle out of reach by now, it is lost and he thinks again at once (true). Else it goes
+## at the vehicle ± rand(d/4) − rand(d/4) whole px on each axis (`sub_434AA0`).
+func _throw(t: Dictionary, tgt: Vehicle) -> bool:
 	t["grenades"] -= 1
+	t["frame"] = F6
 	t["mode"] = "stand"
-	t["timer"] = randf_range(2.0, 3.0)
+	t["until"] = _now + 120 + randi() % 60
 	t["state"] = "stand"
-	if pos.distance_to(aim) > GRENADE_MAX:
-		_rethink(t)
-		return
-	var spread := pos.distance_to(aim) * 0.25
-	aim += Vector2(randf() - randf(), randf() - randf()) * spread
+	var d := _px_dist(t["pos"], tgt)
+	if d > THROW_PX:
+		t["mode"] = "rethink"
+		return true
+	var pos: Vector2 = t["pos"]
+	var q := d >> 2
+	var aim := Vector2(tgt.x, tgt.z)
+	if q > 0:
+		aim += Vector2(randi() % q - randi() % q, -(randi() % q - randi() % q)) / MapWorld.PX_PER_WORLD
 	projectiles.spawn({"weapon": "grenade", "origin": Vector3(pos.x, 0.6, pos.y), "dir": (aim - pos).normalized(), "team": t["team"], "target": aim})
+	return false
+
+
+## Whether he is in water where he is now, shallow or deep (`sub_4381B0`, read by his think every tick: he may have
+## come out of a building over it without a step). Keeps `state` to it.
+func _wet(t: Dictionary) -> bool:
+	var p: Vector2 = t["pos"]
+	var wet := world.water_level(p.x, p.y) > 0
+	if wet:
+		t["state"] = "swim"
+	elif t["state"] == "swim":
+		t["state"] = "stand"
+	return wet
 
 
 func _set_ground_state(t: Dictionary, s: String) -> void:
@@ -225,59 +358,91 @@ func _set_ground_state(t: Dictionary, s: String) -> void:
 		t["state"] = s
 
 
+## His frame for the tick, by his pose (`sub_404340`, after the think).
+static func _tick_frame(t: Dictionary) -> void:
+	var f: int = t["frame"]
+	match t["pose"]:
+		Pose.RUN:
+			f += FRAME_STEP
+			if f >= F6:
+				f %= F6
+		Pose.STAND:
+			f = mini(f + FRAME_STEP, F9)
+		Pose.THROW:
+			f = maxi(f - FRAME_STEP, F6) if f >= F6 else mini(f + FRAME_STEP, F6)
+		Pose.SWIM:
+			f += FRAME_STEP
+			if f >= F18:
+				f -= ((f - F10) >> 19) << 19
+			f = maxi(f, F10)
+		Pose.TREAD:
+			f += FRAME_STEP
+			if f >= F20:
+				f -= ((f - F18) >> 17) << 17
+			f = maxi(f, F18)
+	t["frame"] = f
+
+
 ## A tick of the run (`sub_404610`) toward `want`: straight on, else by what stopped him.
-## - A building, wall, plant or rock (its volume's bounds, `MapWorld.man_blocker`): beside it (outside its x range),
-##   north or south, whichever half of the compass `want` is in; then above or below it (outside its z range), east
-##   or west likewise.
-## - Another soldier: straight away from him, then a quarter turn clockwise of that, then anticlockwise, each only if
-##   it is strictly within a quarter turn of `want`.
-## Every try turns him first, so cornered he faces the last way he tried. False: he could not move.
-func _run(t: Dictionary, want: float, dt: float) -> bool:
-	var hit := _step(t, want, dt)
+## - A cell's volume (`MapWorld.man_cell_hit`): if he is beside its box (outside its x range), north or south,
+##   whichever half of the compass `want` is in; then, if he is above or below it (outside its z range), east or west
+##   likewise. The box is the volume's, round the cell's centre without a plant's shift (`sub_4373B0`); the second
+##   test reads the z range of whatever the first sidestep met, round the first one's centre, as the original reads
+##   the last volume met (`dword_482374`).
+## - An object (another man, an open gate's leaves): straight away from it, then a quarter turn clockwise of that, then
+##   anticlockwise, each only if it is strictly within a quarter turn of `want`.
+## Every try turns him first, so cornered he faces the last way he tried. False: he could not move. The compass tests
+## are the original's, in whole angle units (`_units`), so a heading on a quarter turn is on it exactly.
+func _run(t: Dictionary, want: float) -> bool:
+	var hit := _step(t, want)
 	if hit.is_empty():
 		return true
 	var pos: Vector2 = t["pos"]
-	var w := wrapf(want, 0.0, TAU)
-	if hit.has("box"):
-		var box: Rect2 = hit["box"]
-		if pos.x < box.position.x or pos.x > box.end.x:
-			if _step(t, 0.0 if w >= PI * 1.5 or w < PI * 0.5 else PI, dt).is_empty():
+	var u := _units(want)
+	if hit.has("cell"):
+		var anchor: Vector2 = hit["anchor"]
+		var last := hit
+		if pos.x < anchor.x + hit["lo"].x or pos.x > anchor.x + hit["hi"].x:
+			var a := _step(t, _angle(0 if u >= 0x300000 or u < 0x100000 else 0x200000))
+			if a.is_empty():
 				return true
-		if pos.y < box.position.y or pos.y > box.end.y:
-			if _step(t, PI * 0.5 if w < PI else PI * 1.5, dt).is_empty():
+			if a.has("lo"):
+				last = a
+		if pos.y < anchor.y + last["lo"].y or pos.y > anchor.y + last["hi"].y:
+			if _step(t, _angle(0x100000 if u < 0x200000 else 0x300000)).is_empty():
 				return true
 		return false
-	if hit.has("man"):
-		var to: Vector2 = hit["man"] - pos
-		var away := atan2(to.x, to.y) + PI
-		for h: float in [away, away + PI * 0.5, away - PI * 0.5]:
-			if absf(angle_difference(h, want)) < PI * 0.5 and _step(t, h, dt).is_empty():
+	if hit.has("object"):
+		var to: Vector2 = hit["object"] - pos
+		var away := _units(atan2(to.x, to.y)) + 0x200000
+		for h: int in [away, away + 0x100000, away + 0x300000]:
+			var off := (u - h) & 0x3FFFFF
+			if (off > 0x300000 or off < 0x100000) and _step(t, _angle(h)).is_empty():
 				return true
 	return false
 
 
+## An angle in the original's units: a turn is 0x400000, rounded to the nearest and wrapped into one turn.
+static func _units(a: float) -> int:
+	return int(roundf(a / TAU * 0x400000)) & 0x3FFFFF
+
+
+static func _angle(u: int) -> float:
+	return float(u & 0x3FFFFF) / 0x400000 * TAU
+
+
 ## One step of the run on heading `h`, turning him to it first (`sub_404A50`; the step's direction is the original's
-## table's, `h` rounded down to 1/64 turn). {} once he has moved; else what stopped him: {"box": Rect2} (a cell's
-## volume), {"man": position} (another soldier he would walk into) or {"edge": true} (off the map).
-func _step(t: Dictionary, h: float, dt: float) -> Dictionary:
+## table's, `h` rounded down to 1/64 turn). {} once he has moved; else what stopped him (`_meet`). The map's edge does
+## not stop him: the original's move (`sub_426B70`) files him under the cell kept for everything off the map and goes
+## on, so he swims out over the open sea until nobody has seen him for 2 s.
+func _step(t: Dictionary, h: float) -> Dictionary:
 	t["heading"] = h
-	var q := floorf(wrapf(h, 0.0, TAU) / AIM_STEP) * AIM_STEP
+	var q := float(_units(h) >> 16) * AIM_STEP
 	var pos: Vector2 = t["pos"]
-	var next := pos + Vector2(sin(q), cos(q)) * SPEED * dt
-	var c := world.cell_at(next.x, next.y)
-	if not world.in_map(c.x, c.y):
-		return {"edge": true}
-	var box: Variant = world.man_blocker(next.x, next.y, h, MAN_FRONT, MAN_BACK, MAN_SIDE)
-	if box != null:
-		return {"box": box}
-	# Men block men (`sub_4044F0`: any object but a vehicle). Only a step that closes in counts, so two men who came
-	# out of a building on top of each other can still part.
-	for o in _troops:
-		if o == t or o["state"] == "dying":
-			continue
-		var op: Vector2 = o["pos"]
-		if absf(op.x - next.x) < MAN_SIDE * 2.0 and absf(op.y - next.y) < MAN_SIDE * 2.0 and next.distance_to(op) < pos.distance_to(op):
-			return {"man": op}
+	var next := pos + Vector2(sin(q), cos(q)) * SPEED / 60.0
+	var hit := _meet(t, next, SWIM_TOP if t["state"] == "swim" else MAN_TOP)
+	if not hit.is_empty():
+		return hit
 	t["pos"] = next
 	if world.water_level(next.x, next.y) > 0:
 		t["state"] = "swim"
@@ -286,10 +451,62 @@ func _step(t: Dictionary, h: float, dt: float) -> Dictionary:
 	return {}
 
 
-## The ground vehicle running this soldier over, or null.
+## His box at `p` (`MAN_LO`, `MAN_HI`) in world x, z.
+static func man_box(p: Vector2) -> Rect2:
+	return Rect2(p + MAN_LO, MAN_HI - MAN_LO)
+
+
+## What `t`'s box at `p` meets, scanned as the original's move test does (`sub_426080` → `sub_426270` → `sub_425E50`):
+## the 3 × 3 cells round him, his own row first (centre, west, east), then the row north, then the row south; in each
+## its volumes (`MapWorld.man_cell_hit`: every one that reaches his height stops him, since each cell's handler leaves
+## a man to his own, `sub_4044D0`, which blocks), then the objects standing in it: other men and an open gate's leaves
+## (`sub_4044F0`). A vehicle or a wreck is no obstacle: it kills him (`_crusher`); a flag lying free lets him by
+## (`sub_419980`). {} when clear; else {cell: true, anchor, lo, hi} or {object: its position, lo, hi, man?}.
+## `through` (his way out of a building, `_come_out`): nothing stops him; {cell: whether any cell's volume held him,
+## object: the last object met, or {}}.
+func _meet(t: Dictionary, p: Vector2, top: float, through := false) -> Dictionary:
+	var box := man_box(p)
+	var c := world.cell_at(p.x, p.y)
+	var men := {}  # cell → the men there his box meets
+	for o in _troops:
+		if o == t or o["state"] == "dying":
+			continue
+		var op: Vector2 = o["pos"]
+		if box.intersects(man_box(op), true):
+			var oc := world.cell_at(op.x, op.y)
+			if not men.has(oc):
+				men[oc] = []
+			men[oc].append({"object": op, "lo": MAN_LO, "hi": MAN_HI, "man": o})
+	var any_cell := false
+	var last := {}
+	for dr: int in [0, -1, 1]:
+		for dc: int in [0, -1, 1]:
+			var cell := Vector2i(c.x + dc, c.y + dr)
+			var hit := world.man_cell_hit(cell.x, cell.y, box, top)
+			if not hit.is_empty():
+				if not through:
+					hit["cell"] = true
+					return hit
+				any_cell = true
+			var objects: Array = men.get(cell, [])
+			for leaf: Dictionary in world.gate_leaves(cell.x, cell.y):
+				if box.intersects(leaf["rect"], true):
+					objects.append({"object": leaf["at"], "lo": leaf["lo"], "hi": leaf["hi"]})
+			for o: Dictionary in objects:
+				if not through:
+					return o
+				last = o
+	if through:
+		return {"cell": any_cell, "object": last}
+	return {}
+
+
+## The ground vehicle or wreck running this soldier over, or null.
 func _crusher(t: Dictionary) -> Vehicle:
 	var pos: Vector2 = t["pos"]
-	for v in vehicles:
+	for v in vehicles + wrecks:
+		if not is_instance_valid(v):
+			continue
 		var veh := v as Vehicle
 		if veh == null or veh.is_airborne():
 			continue
@@ -334,13 +551,14 @@ func _on_impact(at: Vector3, team: int, reach: float) -> void:
 
 
 ## Whether a round's move meets a living soldier's volume (the original MAN's: 4 × 1.5 px, 0–2 px high), for the
-## turrets' tracer (`Turrets.tracer_blocked`), which any object makes fire.
+## turrets' tracer (`Turrets.tracer_blocked`), which any object makes fire. His box does not turn with him for a round
+## either (`sub_414790` → `sub_4145E0` takes no heading).
 func round_meets(from: Vector3, to: Vector3) -> bool:
 	var vol := VolumeDb.object("man")
 	if vol.is_empty():
 		return false
 	for t in _troops:
-		if t["state"] != "dying" and Projectiles.round_meets_volume(from, to, t["pos"], t["heading"], vol):
+		if t["state"] != "dying" and Projectiles.round_meets_volume(from, to, t["pos"], 0.0, vol):
 			return true
 	return false
 
@@ -418,6 +636,12 @@ func _animate_all(dt: float) -> void:
 		var rate := 14.0 if t["state"] == "run" else 9.0
 		t["anim"] += dt * rate
 		var swing := 0.0 if still else sin(t["anim"]) * (0.25 if swim else 0.7)
+		# The throwing arm: frames 6 → 9 raise it over his shoulder as he stands, 9 → 6 bring it over in the throw
+		# (`_tick_frame`). A guest has no frame; it runs one from the state the host sends.
+		if remote:
+			var pose := Pose.STAND if t["state"] == "stand" else Pose.THROW if t["state"] == "throw" else Pose.RUN
+			t["vframe"] = clampi(int(t.get("vframe", F6)) + (FRAME_STEP if pose == Pose.STAND else -FRAME_STEP if pose == Pose.THROW else 0), F6, F9) if pose != Pose.RUN else F6
+		var raised := clampf(float(int(t.get("vframe", t.get("frame", F6))) - F6) / float(F9 - F6), 0.0, 1.0) if still else 0.0
 		node.position = MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y - 0.55 if swim else (0.0 if still else absf(sin(t["anim"])) * 0.05))
 		node.rotation.y = -t["heading"]
 		var limbs: Array = t.get("limbs", [])
@@ -427,7 +651,7 @@ func _animate_all(dt: float) -> void:
 		(limbs[0] as Node3D).rotation.x = swing
 		(limbs[1] as Node3D).rotation.x = -swing
 		(limbs[2] as Node3D).rotation.x = -swing * (1.6 if swim else 0.8)
-		(limbs[3] as Node3D).rotation.x = -2.4 if t["state"] == "throw" else swing * (1.6 if swim else 0.8)  # arm back over the shoulder
+		(limbs[3] as Node3D).rotation.x = lerpf(swing * (1.6 if swim else 0.8), -2.4, raised)  # up over the shoulder
 
 
 # ── network ───────────────────────────────────────────────────────────────────

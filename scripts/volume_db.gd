@@ -31,7 +31,9 @@ static func _load() -> void:
 		_objects[name] = _volume(data["objects"][name][0])
 
 
-## One volume: {poly (wu, x east / z north, around the centre), zlo, zhi (px), cls, mask, role}.
+## One volume: {poly (wu, x east / z north, around the centre), zlo, zhi (px), cls, mask, role, box (an upright box,
+## type 2), off (its offset, wu), lo / hi (its bounds round that offset, wu: the record's +28…+40, a polygon's
+## outline's for type 3)}.
 static func _volume(v: Dictionary) -> Dictionary:
 	var off := Vector2(float(v["offset"][0]), float(v["offset"][1]))
 	var pts: Array = []
@@ -41,10 +43,16 @@ static func _volume(v: Dictionary) -> Dictionary:
 	else:
 		pts = v["poly"]
 	var poly := PackedVector2Array()
+	var lo := Vector2(INF, INF)
+	var hi := -lo
 	for p in pts:
-		poly.append(Vector2(off.x + float(p[0]), -(off.y + float(p[1]))) / MapWorld.PX_PER_WORLD)
+		var q := Vector2(float(p[0]), -float(p[1])) / MapWorld.PX_PER_WORLD
+		poly.append(Vector2(off.x, -off.y) / MapWorld.PX_PER_WORLD + q)
+		lo = lo.min(q)
+		hi = hi.max(q)
 	return {"poly": poly, "zlo": float(v["z"][0]), "zhi": float(v["z"][1]), "cls": int(v.get("class", 1)),
-		"mask": int(v.get("mask", 255)), "role": str(v.get("role", "solid"))}
+		"mask": int(v.get("mask", 255)), "role": str(v.get("role", "solid")), "box": v.has("box"),
+		"off": Vector2(off.x, -off.y) / MapWorld.PX_PER_WORLD, "lo": lo, "hi": hi}
 
 
 ## The volumes of a map shape (`BNO_…`), or [] when it has none.

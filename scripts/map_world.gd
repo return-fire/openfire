@@ -71,6 +71,8 @@ func load_rfm(map: RfmMap) -> void:
 	wall_ends.resize(COLS * ROWS)
 	wall_ends.fill(0)
 	_records.clear()
+	gates_open.clear()
+	_gates_shut.clear()
 	var seed := 0
 	for b in map.tiles:
 		seed += b
@@ -598,33 +600,107 @@ func rect_blocked(x: float, z: float, heading: float, front: float, back: float,
 	return false
 
 
-## A foot soldier's box at (x, z), `front` ahead of his feet and `back` behind along `heading`, `side` either way
-## (the original MAN's volume, `VolumeDb.object("man")`), against the cells' movement volumes as `rect_blocked` tests
-## a vehicle's (`sub_426080` → `sub_425E50` → `sub_414BF0`). Every one stops him, whatever its kind or side: each
-## building's handler leaves a man's move to his own (`sub_4044D0`), which blocks. Null when the way is clear; else
-## the met volume's bounds as his sidestep reads them (`sub_404610`, the volume record's offset and box,
-## `dword_482374` +20…+40): round the cell's centre without the plants' shift (`sub_4373B0`).
-func man_blocker(x: float, z: float, heading: float, front: float, back: float, side: float) -> Variant:
-	var f := Vector2(sin(heading), cos(heading))
-	var r := Vector2(cos(heading), -sin(heading))
-	var c := Vector2(x, z) + f * (front - back) * 0.5
-	var corners := _rect_corners(c, f, r, (front + back) * 0.5, side)
-	var at := cell_at(c.x, c.y)
-	for row in range(at.y - 1, at.y + 2):
-		for col in range(at.x - 1, at.x + 2):
-			if not cell_blocks(col, row, "jeep", -1, false):
+## What of a cell a foot soldier's box (`Troops.man_box`, world x, z, as high as `top` px) meets, as the original's move
+## test does (`sub_425E50` → `sub_414BF0` → `sub_414790`): its shape's volumes at its stage, in their order, every one
+## that reaches the man's height (his mask, 0xFF, takes every class: so the planter's bed, a depot's pad, a gate's
+## 64 px sensor and a bridge's deck too; only palm and tree crowns are above him). Each stops him: every cell's
+## handler leaves a man to his own (`sub_4044D0`), which blocks. A gate's cell is nothing to him while its gate
+## object lives (`gates_open`; its leaves are an object, `gate_leaves`). A standing bridge span is the deck: the
+## original's loader puts the bridge class (74 / 75, BNO_BRIGE_H / _V) on every cell between a bridge's two ends
+## (`sub_4278B0`), and its one volume, the deck (class 0x40, the whole cell, −50…0.5 px), has no handler of its own.
+## {} when nothing meets; else the first volume met, as his sidestep reads it (`sub_404610`, the record's offset and
+## box, `dword_482374` +20…+40): {anchor (the cell's centre without a plant's shift, `sub_4373B0`, plus the volume's
+## offset), lo, hi (its bounds round that)}.
+func man_cell_hit(col: int, row: int, box: Rect2, top: float) -> Dictionary:
+	if not in_map(col, row):
+		return {}
+	var i := row * COLS + col
+	var st := stage[i]
+	if st != Stage.DESTROYED and _solid_of[tiles[i]] == _GATE and gates_open.has(Vector2i(col, row)):
+		return {}
+	if st != Stage.DESTROYED and span[i] != Span.NONE:
+		var half := Vector2(TILE, TILE) * 0.5
+		var c := cell_center(col, row)
+		if box.intersects(Rect2(c - half, half * 2.0), true):
+			return {"anchor": c, "lo": -half, "hi": half}
+	var vols: Array = _round_vols[st * 256 + tiles[i]]
+	if vols.is_empty():
+		return {}
+	var rec := _cell_polygons(col, row, i, st, vols)
+	var corners := PackedVector2Array()
+	for k in vols.size():
+		var v: Dictionary = vols[k]
+		if int(v["cls"]) & 0xFF == 0 or float(v["zhi"]) < 0.0 or float(v["zlo"]) > top:
+			continue
+		if not box.intersects(rec[2][k], true):
+			continue
+		if not v["box"]:
+			if corners.is_empty():
+				corners = PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)])
+			if not _corners_meet_polygon(corners, rec[1][k]):
 				continue
-			var placed := cell_volumes(col, row)
-			for k in placed.size():
-				if not _corners_meet_polygon(corners, placed[k]):
-					continue
-				var local: PackedVector2Array = _move_vols[stage[idx(col, row)] * 256 + tiles[idx(col, row)]][k]
-				var box := Rect2(local[0], Vector2.ZERO)
-				for p in local:
-					box = box.expand(p)
-				box.position += cell_center(col, row)
-				return box
-	return null
+		return {"anchor": cell_center(col, row) + v["off"], "lo": v["lo"], "hi": v["hi"]}
+	return {}
+
+
+## Gates whose gate object lives (cell → true): the original makes the object when the gate's side's vehicle meets its
+## sensor (`sub_4191D0`, which takes the class, and so every volume, off the cell) and drops it once the leaves have
+## slid shut and stayed shut 60 ticks (`sub_418F70`; `sub_4190E0` then puts the class back, sensor and all, whoever
+## stands there: a man inside the sensor's 64 px is held until the gate next opens). So for `GATE_OBJECT_TICKS` after
+## a gate shuts it is still open to men. `Game._update_gates` says when one opens or shuts and ticks the count.
+var gates_open := {}
+var _gates_shut := {}  # cell → ticks until its gate object goes
+## 30 ticks for the leaves to slide the 15 px shut, half a px a tick, and 60 more before the object goes.
+const GATE_OBJECT_TICKS := 90
+
+
+func gate_opened(cell: Vector2i) -> void:
+	gates_open[cell] = true
+	_gates_shut.erase(cell)
+
+
+func gate_shut(cell: Vector2i) -> void:
+	if gates_open.has(cell):
+		_gates_shut[cell] = GATE_OBJECT_TICKS
+
+
+## Once a tick: the gate objects whose time is up go.
+func tick_gates() -> void:
+	for cell: Vector2i in _gates_shut.keys():
+		_gates_shut[cell] -= 1
+		if _gates_shut[cell] <= 0:
+			_gates_shut.erase(cell)
+			gates_open.erase(cell)
+const _GATE := 2  # "gate" in `_SOLID_NAMES`
+## An open gate's leaves are where `sub_418F70` has slid them fully apart (15 px each way): Open Fire's gate logic opens
+## and shuts at once, so the slide is not followed, and the leaves stay apart for a man until the gate object is gone.
+const GATE_LEAF_OPEN_PX := 15.0
+
+
+## An open gate's two leaves (the gate object, def `0x44DC30`, the leaves of `0x454EE8` / `0x4553B0`: ±1 px thick, 16 px
+## along, from 16 px off the centre plus how far open): for each, its bounds in world x, z (rect), the object's
+## position (at, the cell's centre) and the leaf's box round its own offset (lo, hi). [] for anything else.
+func gate_leaves(col: int, row: int) -> Array:
+	if not gates_open.has(Vector2i(col, row)) or not in_map(col, row):
+		return []
+	var i := row * COLS + col
+	if stage[i] == Stage.DESTROYED or _solid_of[tiles[i]] != _GATE:
+		return []
+	var c := cell_center(col, row)
+	var along_x := _shape_of[tiles[i]] == "BNO_GATE_H"
+	var out := []
+	for sgn: float in [-1.0, 1.0]:
+		var off := (16.0 + GATE_LEAF_OPEN_PX) * sgn
+		# px round the leaf's offset, along the gate: from 1 px past its centre's side to 16 px out, as the template's.
+		var a := Vector2(-1.0, 16.0) if sgn < 0.0 else Vector2(-16.0, 1.0)
+		var lo := Vector2(a.x, -1.0) if along_x else Vector2(-1.0, -a.y)
+		var hi := Vector2(a.y, 1.0) if along_x else Vector2(1.0, -a.x)
+		var at := Vector2(off, 0.0) if along_x else Vector2(0.0, -off)
+		lo /= PX_PER_WORLD
+		hi /= PX_PER_WORLD
+		at /= PX_PER_WORLD
+		out.append({"rect": Rect2(c + at + lo, hi - lo), "at": c, "lo": lo, "hi": hi})
+	return out
 
 
 ## A vehicle moving forward fast flattens what it drives into, inside the original's move test (`sub_425E50` →
@@ -700,6 +776,11 @@ func stage_shape(col: int, row: int) -> String:
 		return ""
 	var i := row * COLS + col
 	return _shape_of[stage[i] * 256 + tiles[i]]
+
+
+## The shape a cell's tile shows at `st` (as it stands, damaged or destroyed), whatever stage it is at now.
+func stage_shape_at(col: int, row: int, st: int) -> String:
+	return _shape_of[st * 256 + tiles[row * COLS + col]] if in_map(col, row) else ""
 
 
 ## The shape a tile shows at a stage (`_ensure_tables`).

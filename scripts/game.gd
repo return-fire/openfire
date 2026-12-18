@@ -795,6 +795,7 @@ func _physics_process(dt: float) -> void:
 	projectiles.wrecks = wrecked
 	turrets.wrecks = wrecked
 	troops.vehicles = alive
+	troops.wrecks = wrecked
 	hazards.vehicles = alive
 	_update_views()
 	if mode == Mode.HOST and net_ready and _frame % SNAPSHOT_EVERY == 0:
@@ -1423,6 +1424,7 @@ var _gates_open := {}
 
 
 func _update_gates() -> void:
+	world.tick_gates()  # what soldiers meet of a gate (`MapWorld.man_cell_hit`, `gate_leaves`)
 	if _gate_list.size() != world.gates.size():
 		_gate_list.clear()
 		for cell in world.gates:
@@ -1453,8 +1455,9 @@ func _update_gates() -> void:
 				open = true
 		if open:
 			_gates_open[cell] = true
-		else:
-			_gates_open.erase(cell)
+			world.gate_opened(cell)
+		elif _gates_open.erase(cell):
+			world.gate_shut(cell)
 		if terrain.set_gate_open(cell, open):
 			audio.play("GATEMOVE", MapWorld.to_3d(c.x, c.y))  # `sub_418EF0`: on the gate, heard by its distance
 
