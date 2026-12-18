@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_latch()
 	_trail()
 	await _match()
+	await _down_the_lift()
 	await _far_framings()
 	await _menu()
 	_finish()
@@ -220,6 +221,62 @@ func _match() -> void:
 	_check(cam.position.distance_to(v.position) < FollowCamera.FOLLOW_DISTANCE * 1.2, "back over the tank")
 	FollowCamera.forced = ""
 	game.queue_free()
+
+
+## Down the lift (`sub_41A320`): both styles turn to look all but straight down, in close, at where the vehicle stood.
+## The original's numbers are those logged live in DxWnd (2026-12-18, a tank from rest): pitch 46.2 and 66.5 px in on
+## the 54th tick, pitch 51.6 to 51.9 and 88 to 90 px in as the motor pool takes over, the look 10 px up throughout.
+func _down_the_lift() -> void:
+	for style in [FollowCamera.STYLE_ORIGINAL, FollowCamera.STYLE_OPEN_FIRE]:
+		FollowCamera.forced = style
+		var original: bool = style == FollowCamera.STYLE_ORIGINAL
+		var game := Game.new()
+		root.add_child(game)
+		game.start(_arena(), Game.Mode.HOTSEAT)
+		game.hazards.set_physics_process(false)
+		game.turrets.set_physics_process(false)
+		game.input_source = func(_seat: Game.Seat) -> Dictionary: return {}
+		await process_frame
+		var seat: Game.Seat = game.seats[0]
+		game.deploy(seat, "tank")
+		var cam: FollowCamera = seat.view.camera
+		var orig := cam.original_camera()
+		await _ticks(800)
+		var rest := cam.position.distance_to(seat.vehicle.position)
+		var rest_deg := rad_to_deg(-cam.rotation.x)
+		_check(not cam.is_lowering() and not cam.is_rising(), "%s: at rest on the follow" % style)
+		game._return_to_pool(seat)
+		var pad := MapWorld.to_3d(seat.pad.x, seat.pad.y)
+		var off_height := 0
+		while seat.lower_tick < 54:
+			await physics_frame
+			if original and seat.lower_tick > 1 and orig.height != 10.0:
+				off_height += 1
+		_check(cam.is_lowering(), "%s: the camera is on the lift going down" % style)
+		if original:
+			_check(off_height == 0, "the look stays 10 px above the ground, not sinking with the deck (off on %d ticks)" % off_height)
+			_check(absf(orig.pitch.x - 46.2) < 1.2 and absf(orig.distance.x + 66.5) < 5.0, "as the original on the 54th tick (pitch %.1f, %.1f px)" % [orig.pitch.x, orig.distance.x])
+		while seat.state == Game.State.LOWERING:
+			await physics_frame
+		if original:
+			_check(absf(orig.pitch.x - 51.7) < 1.0 and absf(orig.distance.x + 89.0) < 5.0, "and as the pool takes over (pitch %.1f, %.1f px)" % [orig.pitch.x, orig.distance.x])
+		var deg := rad_to_deg(-cam.rotation.x)
+		var reach := cam.position.distance_to(pad)
+		_check(deg > rest_deg + 15.0 and reach < rest * 0.8, "%s: tilted down and closed in (%.0f° from %.0f°, %.1f from %.1f)" % [style, deg, rest_deg, reach, rest])
+		await _ticks(30)
+		_check(cam.is_lowering() and absf(rad_to_deg(-cam.rotation.x) - deg) < 3.0, "%s: and stays so behind the motor pool" % style)
+		# Straight back up: the original's camera keeps the speeds it went down with, so it swings past straight down.
+		game.deploy(seat, "tank")
+		var top := 0.0
+		for i in 60:
+			await physics_frame
+			top = maxf(top, orig.pitch.x)
+		_check(cam.is_rising() and not cam.is_lowering(), "%s: the next vehicle up has the rise framing" % style)
+		if original:
+			_check(top > 66.0 and top < 71.0, "swinging past straight down first with the speed left over (pitch %.1f)" % top)
+		FollowCamera.forced = ""
+		game.queue_free()
+		await process_frame
 
 
 ## The jeep, the ASV and the helicopter (in the air) each reach their own far framing at full throttle: their speed
