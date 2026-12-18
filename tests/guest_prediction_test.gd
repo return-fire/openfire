@@ -14,6 +14,8 @@
 ##   stops where the host last had it, the host's copy rolls to a stop), and when the line is back the two agree
 ##   again and the guest drives ahead as before.
 ## - The host's follow camera pick (Open Fire's or the original's) goes for the guest's view too, and changes with it.
+## - A gun tower shot down on the host: 40 ticks later the gate it held falls, then the next gate, then the wall after
+##   them breaks; the guest, told of each stage change over the line, runs the same records and ends with the same map.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/guest_prediction_test.gd
 extends "res://tests/test_base.gd"
 
@@ -40,6 +42,7 @@ func _initialize() -> void:
 	await _watch_host()
 	await _silence()
 	await _camera()
+	await _walls()
 	_finish()
 
 
@@ -276,8 +279,41 @@ func _camera() -> void:
 	await _leave()
 
 
-## Host and guest games, each under a node with its own multiplayer, linked over this machine.
-func _join() -> bool:
+## A tower holding a run of two gates with a wall after them, shot down on the host over a laggy line: the records
+## run through `Game` (`MapWorld.tick` each physics tick) on both sides, and the two maps end alike.
+func _walls() -> void:
+	var tower := Vector2i(64, 40)
+	var cells := {tower: 174, tower + Vector2i(1, 0): 191, tower + Vector2i(2, 0): 191, tower + Vector2i(3, 0): 192}
+	if not await _join(cells):
+		_check(false, "host and guest link up (walls)")
+		return
+	Game.net_lag_ms = LAG
+	Game.net_jitter_ms = JITTER
+	_host.troops.set_physics_process(false)
+	_host.hazards.set_physics_process(false)
+	var hw := _host.world
+	while hw.cell_stage(tower.x, tower.y) != MapWorld.Stage.DESTROYED:
+		hw.damage_cell(tower.x, tower.y, "shell")
+	var gate := tower + Vector2i(1, 0)
+	for i in 30:
+		await physics_frame
+	_check(hw.cell_stage(gate.x, gate.y) == MapWorld.Stage.INTACT, "half a second after the tower falls its gate still stands")
+	for i in 20:
+		await physics_frame
+	_check(hw.cell_stage(gate.x, gate.y) == MapWorld.Stage.DESTROYED, "by 50 ticks it has fallen (the record waits 40)")
+	for i in 120:
+		await physics_frame
+	var gw := _guest.world
+	var wall := tower + Vector2i(3, 0)
+	_check(hw.cell_stage(gate.x + 1, gate.y) == MapWorld.Stage.DESTROYED and hw.wall_ends[hw.idx(wall.x, wall.y)] == 1,
+		"the next gate falls in turn and the wall after them loses its west end")
+	_check(gw.stage == hw.stage and gw.wall_ends == hw.wall_ends, "the guest ends with the host's map (stages %s, wall ends %s)" % [gw.stage == hw.stage, gw.wall_ends == hw.wall_ends])
+	await _leave()
+
+
+## Host and guest games, each under a node with its own multiplayer, linked over this machine; `cells`: map bytes to
+## set on the open sand.
+func _join(cells := {}) -> bool:
 	# Open sand from edge to edge with a bunker each: nothing to drive into, so what is measured is the line and not
 	# the map, and the test needs none of the original's files (it runs on GitHub too).
 	var arena := RfmMap.blank()
@@ -285,6 +321,8 @@ func _join() -> bool:
 	arena.map_name = "Arena"
 	arena.set_tile(20, 64, 57)
 	arena.set_tile(107, 64, 77)
+	for c in cells:
+		arena.set_tile(c.x, c.y, cells[c])
 	var entry := {"id": "custom:arena", "name": "Arena", "playerMode": "2player", "level": 0, "path": "", "rfm": arena}
 	for side in 2:
 		var node := Node.new()

@@ -70,6 +70,7 @@ func load_rfm(map: RfmMap) -> void:
 	hits.fill(0)
 	wall_ends.resize(COLS * ROWS)
 	wall_ends.fill(0)
+	_records.clear()
 	var seed := 0
 	for b in map.tiles:
 		seed += b
@@ -894,8 +895,28 @@ func _set_stage(col: int, row: int, s: int) -> void:
 	stage[idx(col, row)] = s
 	cell_changed.emit(col, row)
 	if record:
-		_break_neighbour_walls(col, row)
-		_blow_neighbour_gates(col, row)
+		_records.append([_tick + RECORD_WAIT_TICKS, col, row])
+
+
+## Record 0x44C628 breaks the walls round a fallen piece and blows the gate it held only once its script's clock
+## reaches 11 (op 2): the clock starts at 1 on the record's first run (spawned with flag 0x40, `sub_4265D0`; set to
+## 0x10000 in `sub_418120`) and steps 0x4000 a tick (record +20), so 40 ticks after the piece falls. A blown gate plays
+## the record in turn, so a run of gates falls one every 40 ticks.
+const RECORD_WAIT_TICKS := 40
+## Records waiting for their ops 5 and 19: [tick due, col, row], due order (`tick`).
+var _records: Array = []
+var _tick := 0
+
+
+## One game tick (60 a second), on the host and on an online guest alike (which runs the records of the stage changes
+## it is sent): the waiting records whose time has come break the walls and blow the gates beside their cells, as the
+## map stands now.
+func tick() -> void:
+	_tick += 1
+	while not _records.is_empty() and int(_records[0][0]) <= _tick:
+		var r: Array = _records.pop_front()
+		_break_neighbour_walls(r[1], r[2])
+		_blow_neighbour_gates(r[1], r[2])
 
 
 ## Whether this stage change plays explosion record 0x44C628 (building table +44, spawned by `sub_4375D0` when the

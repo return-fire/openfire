@@ -1,5 +1,5 @@
 ## Gates go with the piece holding their bar (original record 0x44C628, op 19): on every map, knocking a turret beside a
-## gate down one stage destroys that gate, and a turret in the gate's passage does not.
+## gate down one stage destroys that gate (40 ticks later), and a turret in the gate's passage does not.
 ##   Godot --headless --path . -s tests/gate_blast_test.gd
 extends SceneTree
 
@@ -26,6 +26,8 @@ func _initialize() -> void:
 					continue
 				checked += 1
 				w._set_stage(c.x, c.y, MapWorld.Stage.DAMAGED)
+				for t in MapWorld.RECORD_WAIT_TICKS:
+					w.tick()  # the record blows the gate 40 ticks after the turret falls
 				var blown: bool = w.stage[w.idx(g.x, g.y)] == MapWorld.Stage.DESTROYED
 				if blown != (bar_ew == (d.y == 0)):
 					failures.append("%s gate %s turret %s: blown=%s" % [entry["id"], g, c, blown])

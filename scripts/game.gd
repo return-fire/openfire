@@ -711,6 +711,7 @@ func _autopilot(seat: Seat) -> Dictionary:
 
 func _physics_process(dt: float) -> void:
 	_frame += 1
+	world.tick()  # the guest too: it runs the wall records of the stage changes the host sends (`MapWorld.tick`)
 	_release_late()
 	if result < 0:
 		_match_time += dt
