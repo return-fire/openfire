@@ -310,10 +310,11 @@ Godot --headless --path . --fixed-fps 60 -s tests/<name>.gd
 
 Each prints OK or FAIL last and exits with 0 or 1; failures go to stderr. The match tests play real matches, so
 `--fixed-fps 60` runs them faster than real time. Script runs keep their own save (`progress-script-runs.json`), so the
-tests never touch your progress. `collision_test.gd` takes about 13 minutes and `volume_test.gd` about 5.
+tests never touch your progress. `collision_test.gd` shares its maps among one Godot process per core and takes about
+3 minutes on 10 cores; the rest take under a minute each.
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
-`depot_refill`, `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
+`depot` (its refilling; the shipped maps' pads need the files), `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`,
 `original_camera`, `random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
@@ -327,19 +328,16 @@ touches gameplay.
 | `rfm_write_test.gd`       | .rfm writer matches a reference header byte for byte; every retail map survives save → load               |
 | `map_editor_test.gd`      | painting, box fill, undo/redo, picking, save → reload, test drive from an unsaved map                     |
 | `achievements_test.gd`    | counters unlock at their goals, wins unlock the right ones                                                 |
-| `depot_test.gd`           | every depot pad is reachable on every map                                                                  |
-| `depot_refill_test.gd`    | a depot fills a vehicle stopped on its pad side only; destroyed under one filling there, it goes on until it drives off |
+| `depot_test.gd`           | a depot fills a vehicle stopped on its pad side only; destroyed under one filling there, it goes on until it drives off; every depot pad is reachable on every map |
 | `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag                              |
 | `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
 | `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |
-| `own_flag_test.gd`        | your jeep carries your own exposed flag elsewhere; no win, no flag music; the lift re-hides it             |
+| `flag_test.gd`            | a damaged flag house shows the flag, a destroyed one gives it up; the attacker's camera (within 320 px) looks at the flag for 2 s when the real house falls; your jeep carries your own exposed flag elsewhere, no win, no flag music, the lift re-hides it; a flag dropped at sea drifts back to where it was last dry (0.75 wu/s), then stays ashore |
 | `crush_test.gd`           | a tank running over bushes and planters crushes them (crunch, leaves), never blows them up                 |
 | `music_test.gd`           | each vehicle its piece, entry points, Hallelujah and drum roll played once before the next                 |
 | `ceasefire_test.gd`       | no harm across sides until the ceasefire ends, then mines go off; the AI lays mines in it                  |
-| `flag_look_test.gd`       | the real flag house falls: the attacker's camera (within 320 px) looks at the flag for 2 s                 |
-| `flag_drift_test.gd`      | a flag dropped at sea drifts back to where it was last dry (0.75 wu/s), then stays ashore                  |
 | `turret_test.gd`          | turrets hit parked vehicles, mostly miss fast ones, and hit their own cover                                |
-| `collision_test.gd`       | every vehicle fits through every street on every map                                                       |
+| `collision_test.gd`       | every vehicle fits through every street on every map (one process per core)                               |
 | `gate_blast_test.gd`      | a turret knocked down beside a gate destroys that gate, on every map                                       |
 | `wall_record_test.gd`     | a fallen wall, gate or berry or stone planter, and a gun tower at each stage, breaks the walls' ends beside it and blows the gate it held; run over, a planter does neither |
 | `hit_points_test.gd`      | each building takes the original's number of hits from each weapon; one pool for houses, hospitals and outposts, a fresh one for the flag house's and gun towers' damaged stage; troops only at 1 point left |
@@ -364,8 +362,8 @@ touches gameplay.
 | `bunker_rise_test.gd`     | out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
 | `original_camera_test.gd` | the original's follow camera: its ramps against the web remake's live logs, the 30-tick speed latch, the air-threat tilt, the trail; in a two-player match the lift rise, its lens and framing at rest and at speed, the flag look, and switching back to Open Fire's camera; each kind's far framing at full throttle |
 
-The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
-`troop`, `volume`) each describe what they check at the top of the file.
+The other tests (`destruction_fx`, `drone`, `impact_sfx`, `jeep_float`, `online_board`, `troop`, `volume`) each describe
+what they check at the top of the file.
 
 ## Art tools
 

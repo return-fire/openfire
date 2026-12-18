@@ -1,6 +1,9 @@
 ## Collision check over every map: on each road tile with solid structures on both sides (a street between
 ## buildings, walls or trees), every ground vehicle must fit, and must be able to drive through it from two road
 ## tiles back along the road, both ways, straight and 10° off-line (road assist must line the vehicle up).
+## Driving takes nearly all the time, so the maps are shared out among one Godot process per core, which this test
+## starts itself (`--shard=i/n --out=file`); each map is driven just as one process would drive it (about 3 minutes
+## on 10 cores, 15 on one).
 ##   Godot --headless --path . -s tests/collision_test.gd
 extends SceneTree
 
@@ -10,6 +13,76 @@ const KINDS := ["jeep", "tank", "asv"]
 func _init() -> void:
 	if preload("res://tests/needs_original.gd").skip(self):
 		return
+	var shard := ""
+	var out := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shard="):
+			shard = a.trim_prefix("--shard=")
+		elif a.begins_with("--out="):
+			out = a.trim_prefix("--out=")
+	if shard != "":
+		var part := shard.split("/")
+		var f := FileAccess.open(out, FileAccess.WRITE)
+		f.store_string(JSON.stringify(_drive_maps(int(part[0]), int(part[1]))))
+		f.close()
+		quit(0)
+		return
+	_share_out()
+
+
+## Starts one process per core, each driving every n-th map, and adds up what they found.
+func _share_out() -> void:
+	var n := clampi(OS.get_processor_count(), 1, 16)
+	var dir := OS.get_temp_dir().path_join("open-fire-collision-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(dir)
+	var started := {}
+	var here: Array[int] = []  # shards no process could be started for: driven in this one
+	for i in n:
+		var args := ["--headless", "--quiet", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://tests/collision_test.gd",
+			"--", "--shard=%d/%d" % [i, n], "--out=" + dir.path_join("%d.json" % i)]
+		var pid := OS.create_process(OS.get_executable_path(), args)
+		if pid > 0:
+			started[i] = pid
+		else:
+			here.append(i)
+	var corridors := 0
+	var checks := 0
+	var failures: Array[String] = []
+	for i in here:
+		var r := _drive_maps(i, n)
+		corridors += int(r["corridors"])
+		checks += int(r["checks"])
+		failures.append_array(r["failures"])
+	for i in started:
+		while OS.is_process_running(started[i]):
+			OS.delay_msec(200)
+		var path := dir.path_join("%d.json" % i)
+		var r: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		if not (r is Dictionary):
+			failures.append("shard %d/%d gave no result (its process failed)" % [i, n])
+			continue
+		corridors += int(r["corridors"])
+		checks += int(r["checks"])
+		for f in r["failures"]:
+			failures.append(str(f))
+		DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(dir)
+	print("%d processes; corridors: %d  checks: %d  failures: %d" % [n, corridors, checks, failures.size()])
+	var by_kind := {}
+	for f in failures:
+		for k in KINDS:
+			if (" %s " % k) in f:
+				by_kind[k] = by_kind.get(k, 0) + 1
+	print("failures by vehicle: ", by_kind)
+	print("straight-line failures: ", failures.filter(func(f: String) -> bool: return "skew 0°" in f or "does not fit" in f).size())
+	for f in failures.slice(0, 40):
+		print("  FAIL ", f)
+	print("OK" if failures.is_empty() else "FAIL")
+	quit(1 if not failures.is_empty() else 0)
+
+
+## Drives every `n`-th map of data/maps.json from the `i`-th: {corridors, checks, failures}.
+func _drive_maps(i: int, n: int) -> Dictionary:
 	var stats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/vehicle-stats.json"))["vehicles"]
 	var maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var media := GamePaths.media()
@@ -18,7 +91,8 @@ func _init() -> void:
 	var corridors := 0
 	var checks := 0
 	var failures: Array[String] = []
-	for entry in maps:
+	for m in range(i, maps.size(), n):
+		var entry: Dictionary = maps[m]
 		var rfm := RfmMap.load_path(media + str(entry["path"]))
 		if rfm == null:
 			continue
@@ -87,21 +161,13 @@ func _init() -> void:
 							v.drive_speed = 0.0
 							v.fuel = v.max_fuel
 							var passed := false
-							for i in 240:
+							for tick in 240:
 								v.tick(1.0 / 60.0, {"throttle": 1.0})
 								if (Vector2(v.x, v.z) - c).dot(axis * dir) > 0.5:
 									passed = true
 									break
 							if not passed:
 								failures.append("%s %s (%d,%d) %s dir %+d skew %d°: stuck at (%.1f, %.1f)" % [entry["id"], rfm.map_name, col, row, kind, dir, rad_to_deg(skew), v.x - c.x, v.z - c.y])
-	print("corridors: %d  checks: %d  failures: %d" % [corridors, checks, failures.size()])
-	var by_kind := {}
-	for f in failures:
-		for k in KINDS:
-			if (" %s " % k) in f:
-				by_kind[k] = by_kind.get(k, 0) + 1
-	print("failures by vehicle: ", by_kind)
-	print("straight-line failures: ", failures.filter(func(f: String) -> bool: return "skew 0°" in f or "does not fit" in f).size())
-	for f in failures.slice(0, 40):
-		print("  FAIL ", f)
-	quit(1 if not failures.is_empty() else 0)
+	for kind in cars:
+		cars[kind].free()
+	return {"corridors": corridors, "checks": checks, "failures": failures}
