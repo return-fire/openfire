@@ -2083,7 +2083,10 @@ func _start(entry: Dictionary, mode: int) -> bool:
 		var local_seat: Game.Seat = _game.seats[1] if mode == Game.Mode.CLIENT else _game.seats[0]
 		var kind_index: int = Game.KINDS.find(_args["vehicle"])
 		if mode == Game.Mode.CLIENT:
-			(func() -> void: _game.pool_action(local_seat, "pick", kind_index)).call_deferred()
+			# Once the host's pool for us has faded in and takes a pick (`MotorPool.LIT`, 15 ticks).
+			get_tree().create_timer(0.4).timeout.connect(func() -> void:
+				if is_instance_valid(_game):
+					_game.pool_action(local_seat, "pick", kind_index))
 		else:
 			_game.deploy(local_seat, _args["vehicle"])
 	if _args.has("vehicle2") and _game.seats.size() > 1 and mode in [Game.Mode.HOTSEAT, Game.Mode.VS_CPU]:
@@ -2114,7 +2117,14 @@ func _start(entry: Dictionary, mode: int) -> bool:
 		get_tree().create_timer(float(_args["pause"])).timeout.connect(func() -> void: _game._open_pause())
 	if _args.has("launch"):
 		var launch_seat: Game.Seat = _game.seats[0]
-		_game.pool_action(launch_seat, "pick", Game.KINDS.find(_args["launch"]))
+		var launch_index: int = Game.KINDS.find(_args["launch"])
+		# The pick as soon as the pool has faded in and takes one (`MotorPool.LIT`).
+		var pick_when_lit := func() -> void:
+			while is_instance_valid(_game) and launch_seat.pool_light < MotorPool.LIT:
+				await get_tree().physics_frame
+			if is_instance_valid(_game):
+				_game.pool_action(launch_seat, "pick", launch_index)
+		pick_when_lit.call()
 	if _args.has("zoom"):
 		for seat in _game.seats:
 			if seat.view:

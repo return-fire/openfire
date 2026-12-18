@@ -284,8 +284,11 @@ func launch_from_bunker() -> void:
 
 
 var _pending_launch := false
-## Seconds left of the ride down into the bunker (the game sends it below when this reaches 0).
+## Seconds left of the ride down into the bunker (`Game.LOWER_POOL_TICK` sends it below before this reaches 0).
 var lowering := 0.0
+## Down the lift the vehicle sinks 0.3 px a tick (`sub_437EF0`: 19660 / 0x10000), over the 70 ticks `sub_438040` gives it.
+const LOWER_TIME := 70.0 / 60.0
+const LOWER_PX_PER_TICK := 19660.0 / 65536.0
 
 
 # ── per-frame ─────────────────────────────────────────────────────────────────
@@ -894,7 +897,7 @@ func sound_at() -> Vector3:
 func _sync_visual() -> void:
 	var y := altitude - _sink_px / MapWorld.PX_PER_WORLD - ease(rising / RISE_TIME, 2.0) * RISE_DEPTH
 	if lowering > 0.0:
-		y -= ease(1.0 - lowering / RISE_TIME, 2.0) * RISE_DEPTH * 1.2
+		y -= (LOWER_TIME - lowering) * 60.0 * LOWER_PX_PER_TICK / MapWorld.PX_PER_WORLD
 	if kind != "helicopter" and world.water_level(x, z) > 0 and _sink_px == 0.0:
 		y = TerrainView.WATER_Y + 0.05  # floating / wading
 	position = MapWorld.to_3d(x + net_offset.x, z + net_offset.y, y)

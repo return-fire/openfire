@@ -34,6 +34,11 @@ const DEATH_SEQ_START := 120.0 / 60.0
 const DEATH_SEQ_START_HELI := 200.0 / 60.0
 const DEATH_LAUGH := 80.0 / 60.0
 const DEATH_TO_POOL := 280.0 / 60.0
+## Down the lift (`sub_438040` → `sub_437EF0`): the vehicle sinks 0.3 px a tick (`Vehicle.LOWER_TIME`). On the tick it
+## is past 16 px down, the 55th, the view starts its fade to black (`sub_40C500`: 4587 / 0x10000 a tick), and as it goes
+## black, on the 69th, the motor pool takes over (`sub_40C400`), fading in in turn (`MotorPool.LIGHT_STEP`).
+const LOWER_FADE_TICK := 55
+const LOWER_POOL_TICK := 69
 const GRENADE_ENEMY_RANGE := 7.65
 const SNAPSHOT_EVERY := 2
 ## Host: the guest's inputs kept waiting at most (`_guest_input`), and how often what has only been waiting is let go.
@@ -77,6 +82,10 @@ class Seat:
 	var launch_kind := ""
 	## Ticks of the bay's lift script run since the pick (`MotorPool.launch_plan`).
 	var launch_tick := 0
+	## The motor pool's light since it last showed (`MotorPool.LIGHT_STEP`): it takes a pick only at `MotorPool.LIT`.
+	var pool_light := 0
+	## Ticks down the lift (`LOWER_FADE_TICK`).
+	var lower_tick := 0
 	var lost := 0
 	var structures := 0
 	var start_lives := {}
@@ -429,6 +438,7 @@ func set_daylight(on: bool) -> void:
 
 func _enter_pool(seat: Seat, msg: String) -> void:
 	seat.state = State.POOL
+	seat.pool_light = 0
 	if seat.vehicle:
 		seat.vehicle.queue_free()
 		seat.vehicle = null
@@ -491,11 +501,14 @@ func pool_action(seat: Seat, action: String, arg: int = 0) -> void:
 	match action:
 		"up", "down", "left", "right":
 			_move_bay(seat, action)
+		# Until the pool is lit it takes no pick (`sub_40BC40`); moving between bays it takes at once.
 		"pick":
 			seat.sel = arg
-			_begin_launch(seat, KINDS[arg])
+			if seat.pool_light >= MotorPool.LIT:
+				_begin_launch(seat, KINDS[arg])
 		"deploy":
-			_begin_launch(seat, KINDS[seat.sel])
+			if seat.pool_light >= MotorPool.LIT:
+				_begin_launch(seat, KINDS[seat.sel])
 	if seat.view and seat.state == State.POOL:
 		seat.view.show_pool(seat.lives, seat.sel, seat.pool_msg)
 
@@ -727,6 +740,8 @@ func _physics_process(dt: float) -> void:
 			all.append(seat.vehicle)
 	all.append_array(wrecks)
 	for seat in seats:
+		if seat.state == State.POOL:
+			seat.pool_light = mini(seat.pool_light + MotorPool.LIGHT_STEP, MotorPool.LIT)
 		if seat.ai and seat.state == State.POOL and result < 0:
 			var pick := seat.ai.pool_pick(dt)
 			if pick >= 0:
@@ -761,8 +776,11 @@ func _physics_process(dt: float) -> void:
 			_tick_death(seat, dt)
 		elif seat.state == State.LOWERING:
 			v.tick(dt, {})
-			if v.lowering <= 0.0:
-				_finish_lowering(seat)
+			seat.lower_tick += 1
+			if seat.lower_tick == LOWER_FADE_TICK and seat.view:
+				seat.view.fade_out()
+			if seat.lower_tick >= LOWER_POOL_TICK:
+				_enter_pool(seat, "Back in the bunker.")
 	_update_flags()
 	var alive: Array = []
 	for seat in seats:
@@ -844,16 +862,10 @@ func _return_to_pool(seat: Seat) -> void:
 	v.x = seat.pad.x
 	v.z = seat.pad.y
 	v.drive_speed = 0.0
-	v.lowering = Vehicle.RISE_TIME
+	v.lowering = Vehicle.LOWER_TIME
+	seat.lower_tick = 0
 	seat.state = State.LOWERING
-	terrain.open_pad(seat.pad, Vehicle.RISE_TIME)
-
-
-func _finish_lowering(seat: Seat) -> void:
-	var kind := seat.vehicle.kind
-	_enter_pool(seat, "Back in the bunker.")
-	if seat.view:
-		seat.view.pool.play_return(kind)
+	terrain.open_pad(seat.pad, Vehicle.LOWER_TIME)
 
 
 ## Original `sub_41AFA0`: a depot's pad hook (`sub_402970`) records the depot on a vehicle that comes onto the pad, of
@@ -1962,7 +1974,6 @@ func _client_frame(dt: float) -> void:
 				other.view.pool.play_launch(data["lk"])
 			elif other.state == State.POOL and (prev_state == State.DRIVING or prev_state == State.LOWERING) and other.vehicle and not other.vehicle.is_destroyed():
 				other.view.show_pool(other.lives, other.sel, other.pool_msg)
-				other.view.pool.play_return(other.vehicle.kind)
 		if other.vehicle and (vs == null or int(vs["id"]) != other.vehicle.deploy_id):
 			if other.vehicle.is_destroyed():
 				_add_wreck(other.vehicle, DEATH_SEQ_START + DEATH_TO_POOL)
@@ -1980,6 +1991,9 @@ func _client_frame(dt: float) -> void:
 				other.vehicle.apply_state(vs, dt, host_tick, ahead)
 			if other.has_pad and (other.vehicle.rising > 0.0 or other.vehicle.lowering > 0.0):
 				terrain.open_pad(other.pad, 0.2)  # keep the doors open while the lift is moving
+			# Going down, the view fades out as the host's does (`LOWER_FADE_TICK`), by how far down the vehicle is.
+			if other.view and other.state == State.LOWERING and (Vehicle.LOWER_TIME - other.vehicle.lowering) * 60.0 >= LOWER_FADE_TICK - 0.5:
+				other.view.fade_out()
 		if prev_state != other.state:
 			_update_music()
 	for team in 2:

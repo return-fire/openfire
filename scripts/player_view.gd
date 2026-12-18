@@ -11,9 +11,10 @@ var viewport := SubViewport.new()
 
 var bar := BottomBar.new()
 var death := DeathOverlay.new()
-## Black over the match as the motor pool hands over (`_fade_in`).
+## Black over the match as it goes down to the motor pool (`fade_out`) and as the pool hands back (`_fade_in`).
 var _fade := ColorRect.new()
 var _fade_tween: Tween
+var _dark := false
 ## The radar in the bottom console (the game sets its markers).
 var minimap: Minimap
 var _name_tag: Label
@@ -95,9 +96,25 @@ func hide_pool() -> void:
 		_fade_in()
 
 
+## Going down the lift the match fades to black before the pool shows (`sub_40C500`: 4587 / 0x10000 a tick, so 15
+## ticks). Once only: it stays dark until the pool has come and gone (`hide_pool`).
+func fade_out() -> void:
+	if _dark:
+		return
+	_dark = true
+	if _fade_tween:
+		_fade_tween.kill()
+	if not is_inside_tree():
+		_fade.color.a = 1.0
+		return
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade, "color:a", 1.0, 15.0 / 60.0)
+
+
 ## As the pool goes, the match fades in from black, as the original's does after the lift script has faded the pool
 ## out (`sub_40C550`: 4587 / 0x10000 a tick, so 15 ticks).
 func _fade_in() -> void:
+	_dark = false
 	if _fade_tween:
 		_fade_tween.kill()
 	_fade.color.a = 1.0

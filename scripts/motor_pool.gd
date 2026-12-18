@@ -1,7 +1,7 @@
 ## The underground motor pool, after the original: a side cut through the ground with a central lift shaft and four
 ## vehicle bays (helicopter and tank on top, ASV and jeep below), the chosen bay lit, and a metal control panel
-## underneath. Deploying runs the bay's lift script (`SCRIPTS`): the vehicle rolls onto the lift and rides up as the
-## view fades out; returning lowers it back.
+## underneath. It fades in from black as it shows and takes a pick only once lit (`sub_40BC40`); a pick runs the bay's
+## lift script (`SCRIPTS`): the vehicle rolls onto the lift and rides up as the view fades out.
 ## One per player view, so hotseat gets a bunker per half.
 class_name MotorPool
 extends Control
@@ -49,7 +49,10 @@ const REST_Y := -11.4
 ## This cut's units for one of the original's px up or down: its two rows' floors (`BAYS`, −11.4 and −5.9) are the
 ## original's 38 px apart.
 const UNITS_PER_PX := 5.5 / 38.0
-const RETURN_TIME := 1.6
+## The pool's light as it shows (`sub_40BC40`, out of 0x10000): up 4587 a tick from black, so lit on the 15th, when it
+## first takes a pick (`Game.pool_action`).
+const LIGHT_STEP := 4587
+const LIT := 0x10000
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
 const STEEL := Color(0.3, 0.33, 0.36)
@@ -82,10 +85,12 @@ var _sel := 0
 var _ammo_kind := ""
 var _ammo_team := -1
 var _time := 0.0
-## Running animation: {type: launch|return, kind, t}
+## Running launch: {type: "launch", kind, t}
 var _anim: Dictionary = {}
-## Black over the pool as a launch ends.
+## Black over the pool as it fades in and as a launch ends.
 var _fade := ColorRect.new()
+## How lit the pool is as it fades in (0 black to 1).
+var _light := 0.0
 
 var _panel_name: Label
 var _panel_lives: Label
@@ -111,7 +116,7 @@ func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_nam
 	_build_scene(stats)
 	_build_panel(stats, world, map_name, bindings, solo)
 	# The end of a launch fades the whole pool out, panel and all (`sub_40BB00`).
-	_fade.color = Color(0, 0, 0, 0)
+	_fade.color = Color.BLACK  # unlit (`_light`)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
@@ -588,16 +593,11 @@ static func _px_to_y(px: float) -> float:
 	return REST_Y + (REST_PX - px) * UNITS_PER_PX
 
 
-func play_return(kind: String) -> void:
-	_anim = {"type": "return", "kind": kind, "t": 0.0}
-	var v: Node3D = _vehicles[kind]
-	v.visible = true
-
-
 func set_active(active: bool) -> void:
 	visible = active
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	_fade.color.a = 0.0
+	_light = 0.0
+	_fade.color.a = 1.0 if active else 0.0
 	if not active:
 		_anim = {}
 		_reset_vehicles()
@@ -639,40 +639,30 @@ func _process(dt: float) -> void:
 	_animate(dt)
 
 
-## The lift waits at the lower row (`REST_Y`). A launch plays the bay's script (`launch_plan`) at the original's steady
-## 0.5 px a tick: the empty lift up to the upper row, the vehicle along the floor onto it, the two up together and the
-## view fading out as they go; it stays dark until the match takes over (`set_active`). A return lowers the vehicle
-## from the surface back to its bay.
+## The lift waits at the lower row (`REST_Y`), and the pool fades in (`_light`). A launch plays the bay's script
+## (`launch_plan`) at the original's steady 0.5 px a tick: the empty lift up to the upper row, the vehicle along the
+## floor onto it, the two up together and the view fading out as they go; it stays dark until the match takes over
+## (`set_active`).
 func _animate(dt: float) -> void:
 	if _anim.is_empty():
 		_lift.position = _lift.position.lerp(Vector3(0, REST_Y, 0), 1.0 - exp(-5.0 * dt))
+		_light = minf(1.0, _light + dt * 60.0 * LIGHT_STEP / float(LIT))
+		_fade.color.a = 1.0 - _light
 		return
 	var kind: String = _anim["kind"]
 	var b: Vector2 = BAYS[kind]
 	var v: Node3D = _vehicles[kind]
 	_anim["t"] += dt
-	var t: float = _anim["t"]
-	if _anim["type"] == "launch":
-		var plan := launch_plan(kind)
-		var tick := t * 60.0
-		var lift := _plan_at(plan, "lift", tick)
-		var along := _plan_at(plan, "roll", tick) / float(plan["roll_to"])
-		_lift.position = Vector3(0, _px_to_y(lift), 0)
-		# In its bay until the lift is level with it, then on the lift.
-		v.position = Vector3(b.x * (1.0 - along), _px_to_y(minf(lift, REST_PX if b.y == REST_Y else UPPER_PX)), -3.0)
-		if along >= 1.0:
-			v.rotation.y = lerp_angle(v.rotation.y, 0.0, 1.0 - exp(-6.0 * dt))  # turn to face the camera's north
-		_fade.color.a = 1.0 - _plan_at(plan, "level", tick)
-		return
-	var fall := clampf(t / 0.9, 0.0, 1.0)
-	var drive := clampf((t - 0.95) / (RETURN_TIME - 0.95), 0.0, 1.0)
-	_lift.position = Vector3(0, lerpf(1.2, b.y, ease(fall, -2.0)), 0)
-	v.position = Vector3(lerpf(0.0, b.x, ease(drive, -1.8)), _lift.position.y, -3.0)
-	v.rotation.y = PI / 2 if b.x < 0 else -PI / 2
-	if t >= RETURN_TIME:
-		_anim = {}
-		_reset_vehicles()
-		refresh(_lives, _sel, _message.text)
+	var plan := launch_plan(kind)
+	var tick: float = _anim["t"] * 60.0
+	var lift := _plan_at(plan, "lift", tick)
+	var along := _plan_at(plan, "roll", tick) / float(plan["roll_to"])
+	_lift.position = Vector3(0, _px_to_y(lift), 0)
+	# In its bay until the lift is level with it, then on the lift.
+	v.position = Vector3(b.x * (1.0 - along), _px_to_y(minf(lift, REST_PX if b.y == REST_Y else UPPER_PX)), -3.0)
+	if along >= 1.0:
+		v.rotation.y = lerp_angle(v.rotation.y, 0.0, 1.0 - exp(-6.0 * dt))  # turn to face the camera's north
+	_fade.color.a = 1.0 - _plan_at(plan, "level", tick)
 
 
 ## Fit the whole cut (shaft, bays, a strip of sky) in whatever shape this player's view has.

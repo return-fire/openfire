@@ -7,8 +7,10 @@
 ## scripts (`MotorPool.SCRIPTS`, run as `sub_40C1B0` does): each bay's hand-over tick, sounds and lift; in a match,
 ## for the upper row's tank PreRaise at full rate as the empty lift climbs to it from its rest at the lower row, then
 ## (both rows) PreRaise as the vehicle rolls on and Raise as the lift starts up, each at its script's tick; the pool
-## black and its lift still down the shaft at the hand-over, the match fading in; the jeep's engine start on the pad;
-## going down plays nothing (`sub_438040`).
+## black and its lift still down the shaft at the hand-over, the match fading in; the jeep's engine start on the pad.
+## The pool fades in from black and takes no pick until lit, on its 15th tick (`sub_40BC40`). Going down plays nothing
+## and sinks the vehicle 0.3 px a tick (`sub_438040`, `sub_437EF0`); the match fades out from the 55th tick, the pool
+## shows on the 69th (`sub_40C500`) with nothing rolling back into a bay, and fades in again.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/bunker_rise_test.gd
 extends "res://tests/test_base.gd"
 
@@ -80,6 +82,12 @@ func _lift_sounds() -> void:
 		await process_frame
 		var seat: Game.Seat = game.seats[0]
 		var pool := seat.view.pool
+		var pool_fade := pool.get("_fade") as ColorRect
+		_check(pool_fade.color.a > 0.8, "%s: the pool comes in from black (%.2f)" % [kind, pool_fade.color.a])
+		var lit_in := await _refused_until_lit(game, seat, kind)
+		_check(lit_in == 15, "%s: the pool takes no pick until lit, on its 15th tick (%d)" % [kind, lit_in])
+		await process_frame
+		_check(pool_fade.color.a < 0.1, "%s: …by when it shows lit (%.2f)" % [kind, pool_fade.color.a])
 		game.pool_action(seat, "pick", Game.KINDS.find(kind))
 		var plan := MotorPool.launch_plan(kind)
 		var at := {}
@@ -113,11 +121,49 @@ func _lift_sounds() -> void:
 			"%s: on the pad no second Raise%s (%s)" % [kind, "; the jeep's engine starts" if kind == "jeep" else "", on_pad])
 		await _ticks(int(Vehicle.RISE_TIME * 60.0) + 10)
 		var before := ears.heard.size()
+		var v := seat.vehicle
 		game._return_to_pool(seat)
-		await _ticks(20)
+		var ys: Array[float] = []
+		var fade_at := -1
+		var pool_at := -1
+		var dark_then := 0.0
+		for i in range(1, 80):
+			await physics_frame
+			if seat.state == Game.State.LOWERING:
+				ys.append(v.position.y)
+			if fade_at < 0 and seat.view.get("_dark"):
+				fade_at = i
+			if pool_at < 0 and seat.state == Game.State.POOL:
+				pool_at = i
+				dark_then = view_fade.color.a
+				_check(pool.visible and (pool.get("_anim") as Dictionary).is_empty() and pool_fade.color.a > 0.8 and seat.pool_light == 0,
+					"%s: the pool shows dark, nothing rolling back into a bay (alpha %.2f, light %d)" % [kind, pool_fade.color.a, seat.pool_light])
+				break
 		_check(not ears.heard.slice(before).has("PRERAIS") and not ears.heard.slice(before).has("RAISE"), "%s: going down plays no lift sound (%s)" % [kind, ears.heard.slice(before)])
+		var step := (ys[0] - ys[50]) / 50.0
+		_check(absf(step - 19660.0 / 65536.0 / MapWorld.PX_PER_WORLD) < 0.0005 and absf((ys[10] - ys[11]) - step) < 0.0005,
+			"%s: it sinks a steady 0.3 px a tick (%.4f a tick)" % [kind, step * MapWorld.PX_PER_WORLD])
+		_check(fade_at == Game.LOWER_FADE_TICK and pool_at == Game.LOWER_POOL_TICK and dark_then > 0.85,
+			"%s: the match fades out from tick 55 and the pool shows on 69 (%d, %d; %.2f dark)" % [kind, fade_at, pool_at, dark_then])
+		var again := await _refused_until_lit(game, seat, kind)
+		_check(again == 15, "%s: back in the pool, no pick until it is lit again (%d)" % [kind, again])
 		game.queue_free()
 		await process_frame
+
+
+## Picks `kind` every tick until the pool would take one; at how many of its levels of light it refused (the ticks
+## it had shown for before we looked count as refused), or 0 if a pick went through before it was lit.
+func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
+	var levels := {}
+	for l in seat.pool_light / MotorPool.LIGHT_STEP:
+		levels[l * MotorPool.LIGHT_STEP] = true
+	while seat.pool_light < MotorPool.LIT:
+		game.pool_action(seat, "pick", Game.KINDS.find(kind))
+		if seat.state != Game.State.POOL:
+			return 0
+		levels[seat.pool_light] = true
+		await physics_frame
+	return levels.size()
 
 
 func _initialize() -> void:
