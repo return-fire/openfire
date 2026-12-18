@@ -3,6 +3,9 @@
 class_name TerrainView
 extends Node3D
 
+## A gate's leaves have come together, at its world point: the original's GateClose (`sub_418F70`).
+signal gate_shut(at: Vector3)
+
 const SUBS_PER_TILE := 2
 const CHUNK_SUBS := 32
 const LAND_Y := 0.0
@@ -850,7 +853,10 @@ func _process(dt: float) -> void:
 			door.rotation.z = sgn * o * PI / 2
 	for b in _booms.values():
 		# `GATE_SLIDE_SEC` 0.5 each way; the leaves part by 15/16 of a half tile.
+		var was: float = b["angle"]
 		b["angle"] = move_toward(b["angle"], 1.0 if b["open"] else 0.0, dt / 0.5)
+		if was > 0.0 and b["angle"] == 0.0:
+			gate_shut.emit((b["node"] as Node3D).position)
 		var leaves: Array = b["leaves"]
 		(leaves[0] as Node3D).position.x = -1.0 - b["angle"] * 1.875
 		(leaves[1] as Node3D).position.x = 1.0 + b["angle"] * 1.875

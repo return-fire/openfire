@@ -41,7 +41,8 @@ func _run() -> void:
 	a.play("hallelujah")
 	_check(a._once_key == "drums", "with the music off the choir sound stands in for the Hallelujah")
 	a._music.stop()
-	for i in 3:
-		await process_frame  # let the mixer drop the stopped stream before quitting
+	for v in a._playing.keys():
+		a._stop(v)  # the choir
+	await Audio.let_go(self)  # let the mixer drop the stopped streams before quitting
 	a.queue_free()
 	_finish()

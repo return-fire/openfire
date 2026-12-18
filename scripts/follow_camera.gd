@@ -158,6 +158,14 @@ func view_origin_px() -> Vector2:
 	return _orig.view_origin(_offset()) if _original else _px(_focus)
 
 
+## Where this view hears from, in px with z up (`Audio.set_ears`): the original keeps a view's ear at its point, raised
+## by the camera's distance (`sub_40B110`, view +24…+32), so its view pulled back at speed hears its own vehicle less.
+## Open Fire's own camera doesn't pull back, so it hears from the ground.
+func ear_px() -> Vector3:
+	var p := view_origin_px()
+	return Vector3(p.x, p.y, _orig.distance.x if _original else 0.0)
+
+
 func _begin_rise(v: Vehicle) -> void:
 	_rise = true
 	_rise_distance = Vector2(RISE_SNAP_DISTANCE, 0.0)

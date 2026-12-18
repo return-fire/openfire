@@ -2,7 +2,8 @@
 class_name Projectiles
 extends Node3D
 
-signal sfx(name: String)
+## A sound where it happens (a world point, `Audio.play`).
+signal sfx(name: String, at: Vector3)
 ## A shot from `team` finished off a structure (match stats).
 ## A structure (wall, building, turret, palm…) at `cell` destroyed by `team`'s fire.
 signal structure_destroyed(team: int, cell: Vector2i)
@@ -130,14 +131,15 @@ func spawn(spec: Dictionary) -> void:
 		shot["vel"] = Vector3(aim.x * v * cos(GRENADE_LOB), vy, aim.y * v * cos(GRENADE_LOB))
 		shot["gravity"] = GRENADE_GRAVITY
 		shot["life"] = 2.0 * vy / GRENADE_GRAVITY + 0.5
-		sfx.emit("THROW%d" % (randi() % 3 + 1))
+		sfx.emit("THROW%d" % (randi() % 3 + 1), MapWorld.to_3d(origin.x, origin.z, origin.y))
 		_launch_fx(weapon, origin, dir, true)
 	else:
 		shot["carrier"] = spec.get("carrier_vel", Vector2.ZERO)
 		_update_velocity(shot)
 		# Each weapon's fire record (weapon table `0x453610` +0x30): the helicopter's missiles are LargeMissle, the ASV's
-		# and the turrets' Missle, the guns Cannon (`Audio.RECORDS`).
-		sfx.emit(("LARGEMISSILE" if weapon.begins_with("heliMissile") else "MISSILE") if shot["missile"] else "CANNON")
+		# and the turrets' Missle, the guns Cannon (`SoundMix.RECORDS`).
+		sfx.emit(("LARGEMISSILE" if weapon.begins_with("heliMissile") else "MISSILE") if shot["missile"] else "CANNON",
+			MapWorld.to_3d(origin.x, origin.z, origin.y))
 		_launch_fx(weapon, origin + _game_offset(shot), dir, true, shot.get("exhaust", []))
 	shot["node"] = _make_visual(shot)
 	_shots.append(shot)
@@ -476,24 +478,24 @@ func _explode(s: Dictionary, pos: Vector3, surface: Impact) -> void:
 	var big: bool = s["missile"] or s["weapon"] == "grenade"
 	if on_water:
 		fx.splash(at)
-		sfx.emit("SPLASH")
+		sfx.emit("SPLASH", at)
 	else:
 		fx.explosion(at, 1.2 if big else 0.7)
 		if pos.y < 0.3:
 			fx.scorch(at, 1.1 if big else 0.6)
 		match surface:
 			Impact.OBJECT:
-				sfx.emit("METALHIT")
+				sfx.emit("METALHIT", at)
 			Impact.STRUCTURE:
-				sfx.emit("SMALLBOOM")
+				sfx.emit("SMALLBOOM", at)
 			_:
 				# Shells on a road (classes 0x49–0x53) ring as concrete; missiles and grenades burst the same anywhere.
-				sfx.emit("MISSILEU" if big else ("CONCRETE" if world.surface(pos.x, pos.z) == "road" else "DIRTHIT"))
+				sfx.emit("MISSILEU" if big else ("CONCRETE" if world.surface(pos.x, pos.z) == "road" else "DIRTHIT"), at)
 	# A grenade landing on an armed mine just clangs off it.
 	if s["weapon"] == "grenade":
 		var gm := mine_at(pos.x, pos.z, 0.8)
 		if gm >= 0 and _mines[gm]["arm"] <= 0.0:
-			sfx.emit("METALHIT")
+			sfx.emit("METALHIT", at)
 	# No splash damage: the original's impact effects only play sounds (a grenade damages what it meets on the way down).
 
 
@@ -525,7 +527,7 @@ func _place_mine(spec: Dictionary) -> void:
 	if shooter == null:
 		return
 	if team >= 0 and asv_mines_left[team] <= 0:
-		sfx.emit("OUTAMMO")
+		sfx.emit("OUTAMMO", shooter.sound_at())
 		return
 	var back := Vector2(sin(shooter.heading), cos(shooter.heading)) * -MINE_LAY_BEHIND
 	var at := Vector2(shooter.x, shooter.z) + back
@@ -655,7 +657,7 @@ func _tick_mines(dt: float) -> void:
 				m["blink"] = 0.0
 				m["lit"] = not m["lit"]
 				if m["lit"]:
-					sfx.emit("BUTTON")
+					sfx.emit("BUTTON", MapWorld.to_3d(m["pos"].x, m["pos"].y))
 			((m["node"] as Node3D).get_node("Lamp") as MeshInstance3D).material_override = _lamp_on if m["lit"] else _lamp_off
 			if m["arm"] <= 0.0:
 				((m["node"] as Node3D).get_node("Lamp") as MeshInstance3D).material_override = _lamp_off
@@ -677,7 +679,7 @@ func detonate_mine(i: int) -> void:
 	var p: Vector2 = m["pos"]
 	(m["node"] as Node).queue_free()
 	_mines.remove_at(i)
-	sfx.emit("EXPLLAR")
+	sfx.emit("EXPLLAR", MapWorld.to_3d(p.x, p.y))
 	fx.mine_blast(MapWorld.to_3d(p.x, p.y, 0.0))
 	_blasts.append({"pos": p, "ticks": 0, "acc": 0.0, "team": m["team"]})
 

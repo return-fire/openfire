@@ -15,7 +15,8 @@
 class_name Troops
 extends Node3D
 
-signal sfx(name: String)
+## A sound where it happens (a world point, `Audio.play`).
+signal sfx(name: String, at: Vector3)
 ## A soldier was run over by a vehicle of `team`.
 signal crushed(team: int)
 ## Where a soldier was run over (ground level), for the blood (`Fx.blood`).
@@ -302,7 +303,7 @@ func _kill(t: Dictionary) -> void:
 		return
 	t["state"] = "dying"
 	t["death"] = 0.0
-	sfx.emit("MANCRUSH")
+	sfx.emit("MANCRUSH", MapWorld.to_3d(t["pos"].x, t["pos"].y))
 	var node: Node3D = t["node"]
 	node.scale = Vector3(1.4, 0.12, 1.4)  # flattened
 	node.rotation.z = randf_range(-0.3, 0.3)

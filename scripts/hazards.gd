@@ -6,7 +6,8 @@
 class_name Hazards
 extends Node3D
 
-signal sfx(name: String)
+## A sound where it happens (a world point, `Audio.play`).
+signal sfx(name: String, at: Vector3)
 
 const DRONE_IDLE_SPAWN := 6.0
 const DRONE_ALTITUDE := 6.25
@@ -228,7 +229,7 @@ func _try_fire(d: Dictionary, target: Vehicle, to: Vector2, dt: float) -> void:
 	var o: Vector2 = d["pos"] + Vector2(cos(h), -sin(h)) * d["barrel"]
 	var dir3 := Vector3(target.x - o.x, ty - DRONE_ALTITUDE, target.z - o.y).normalized()
 	var flat := Vector2(dir3.x, dir3.z)
-	sfx.emit("CANNON")
+	sfx.emit("CANNON", MapWorld.to_3d(o.x, o.y, DRONE_ALTITUDE))
 	projectiles.spawn({
 		"weapon": "droneShot", "origin": Vector3(o.x, DRONE_ALTITUDE, o.y), "dir": flat.normalized(),
 		"pitch": asin(clampf(dir3.y, -1.0, 1.0)), "team": -1, "speed": SHOT_SPEED_AIR if airborne else SHOT_SPEED_GROUND,
@@ -269,7 +270,7 @@ func _strike_drone(pos: Vector3, reach: float, damage: float) -> bool:
 		if damage >= KILL_DAMAGE:
 			var p: Vector2 = d["pos"]
 			fx.explosion(MapWorld.to_3d(p.x, p.y, DRONE_ALTITUDE), 1.2)
-			sfx.emit("EXPLDEB")
+			sfx.emit("EXPLDEB", MapWorld.to_3d(p.x, p.y, DRONE_ALTITUDE))
 			(d["node"] as Node).queue_free()
 			_drones.remove_at(i)
 		return true
@@ -310,7 +311,7 @@ func _update_submarine(dt: float) -> void:
 				var node := Models.submarine()
 				add_child(node)
 				_sub = {"pos": Vector2(veh.x, veh.z) + Vector2(randf_range(-6, 6), randf_range(-6, 6)), "t": 0.0, "phase": "surfacing", "target": veh, "node": node, "missile": {}, "heading": randf() * TAU}
-				sfx.emit("BUBBLES")
+				sfx.emit("BUBBLES", MapWorld.to_3d(_sub["pos"].x, _sub["pos"].y))
 				break
 		return
 	_sub["t"] += dt
@@ -344,7 +345,7 @@ func _launch(target: Vehicle) -> void:
 	node.scale = Vector3.ONE * 1.6
 	add_child(node)
 	_sub["missile"] = {"pos": Vector3(p.x, 1.2, p.y), "yaw": yaw, "pitch": SUB_MISSILE_PITCH, "life": 10.0, "node": node, "trail": 0.0}
-	sfx.emit("LARGEMISSILE")  # weapon 10 fires with the LargeMissle record (weapon table `0x453610` +0x30)
+	sfx.emit("LARGEMISSILE", MapWorld.to_3d(p.x, p.y, 1.2))  # weapon 10 fires with the LargeMissle record (weapon table `0x453610` +0x30)
 	fx.splash(MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y))
 
 
@@ -384,7 +385,7 @@ func _tick_missile(dt: float) -> void:
 
 func _end_missile(m: Dictionary, pos: Vector3) -> void:
 	fx.big_explosion(MapWorld.to_3d(pos.x, pos.z, maxf(pos.y, 0.0)))
-	sfx.emit("EXPLLAR")
+	sfx.emit("EXPLLAR", MapWorld.to_3d(pos.x, pos.z, maxf(pos.y, 0.0)))
 	(m["node"] as Node).queue_free()
 	_sub["missile"] = {}
 

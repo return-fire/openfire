@@ -210,6 +210,7 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.build(world)
+	terrain.gate_shut.connect(func(at: Vector3) -> void: audio.play("GATECLOSE", at))  # on every peer, as the gates
 	var sky := SkyLife.new()
 	sky.name = "Sky"
 	add_child(sky)
@@ -221,7 +222,7 @@ func start(entry: Dictionary, p_mode: int = Mode.SOLO) -> bool:
 		if world.water_level(at.x, -at.z) > 0:
 			return "water"
 		return "concrete" if world.surface(at.x, -at.z) in ["road", "bridge"] else "ground"
-	fx.sfx.connect(func(n: String) -> void: audio.play(n))
+	fx.sfx.connect(func(n: String, at: Vector3) -> void: audio.play(n, at))
 	projectiles.name = "Projectiles"
 	projectiles.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON  # moves in the physics tick
 	add_child(projectiles)
@@ -530,7 +531,7 @@ func deploy(seat: Seat, kind: String) -> void:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
 	if kind == "jeep":
-		_sfx_seat(seat, "JEEPSTAR")  # its engine starting; the lift's Raise is already playing (from the bunker)
+		_sfx_all("JEEPSTAR", v.sound_at())  # its engine starting; the lift's Raise is already playing (from the bunker)
 	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
 	terrain.open_pad(seat.pad, Vehicle.RISE_TIME)
 	if not is_inside_tree():
@@ -559,9 +560,10 @@ func _spawn_vehicle(seat: Seat, kind: String) -> Vehicle:
 		v.crashed.connect(func(w: Vehicle) -> void:
 			# The falling wreck hits the ground: a second explosion (`Game.ts` wreck landing).
 			fx.big_explosion(MapWorld.to_3d(w.x, w.z, 0.2))
-			_sfx_all("EXPLLAR")
+			_sfx_all("EXPLLAR", MapWorld.to_3d(w.x, w.z, 0.2))
 			_shake_near(Vector2(w.x, w.z), 0.9))
-		v.sfx.connect(func(n: String) -> void: _sfx_seat(seat, n))
+		# Its own sounds (reload, servo, tyres, out of ammo…) are where it is, for every ear near (`Audio.play`).
+		v.sfx.connect(func(n: String, at: Vector3) -> void: _sfx_all(n, at))
 	return v
 
 
@@ -873,7 +875,7 @@ func _check_depots(seat: Seat, dt: float) -> void:
 		seat.refill_clock -= dt
 		if seat.refill_clock <= 0.0:
 			seat.refill_clock = 40.0 / 60.0
-			_sfx_seat(seat, "DING")
+			_sfx_all("DING", v.sound_at())  # `sub_41AFA0`: on the vehicle
 
 
 ## Whether a vehicle has pulled onto a depot's pad: its centre within the pad's width, from the pad's inner edge
@@ -930,12 +932,12 @@ func _on_destroyed(v: Vehicle, seat: Seat) -> void:
 	var at := MapWorld.to_3d(v.x, v.z, v.altitude)
 	if v.drowned:
 		fx.splash(at)
-		_sfx_all("BUBBLES")  # drowning is silent apart from the bubbles
+		_sfx_all("BUBBLES", at)  # drowning is silent apart from the bubbles
 	else:
 		fx.big_explosion(at)
 		if v.altitude <= 0.0:
 			fx.scorch(at, 2.2)
-		_sfx_all("BOOM" if v.kind == "jeep" else "EXPLDEB")
+		_sfx_all("BOOM" if v.kind == "jeep" else "EXPLDEB", at)
 		_shake_near(Vector2(v.x, v.z), 1.0)
 	_release_flag(seat)
 	seat.state = State.DEAD
@@ -971,12 +973,13 @@ func _play_destruction(col: int, row: int) -> void:
 	if e.is_empty():
 		return
 	var rec: Dictionary = e["effect"]
+	var here := MapWorld.to_3d(c.x, c.y, 0.0)
 	for s in rec["sounds"]:
 		var sound := str(s[1])
 		if float(s[0]) <= 0.0:
-			_sfx_all(sound)
+			_sfx_all(sound, here)
 		else:
-			_after(float(s[0]) / 60.0, func() -> void: _sfx_all(sound))
+			_after(float(s[0]) / 60.0, func() -> void: _sfx_all(sound, here))
 	for f in rec["flashes"]:
 		var big: bool = float(f[1]) >= 160.0
 		_after(float(f[0]) / 60.0, func() -> void: _shake_near(c, 0.7 if big else 0.45))
@@ -1175,7 +1178,7 @@ func _update_flags() -> void:
 					v.carrying_flag = false
 					v.carrying_own_flag = false
 					seat.drop_cooldown = 1.0
-					_sfx_all("CLICK")
+					_sfx_all("CLICK", v.sound_at())
 		seat.drop_held = down
 		seat.drop_cooldown = maxf(0.0, seat.drop_cooldown - get_physics_process_delta_time())
 	for team in 2:
@@ -1191,7 +1194,7 @@ func _update_flags() -> void:
 				flag["state"] = "carried"
 				flag["carrier"] = seat.slot
 				v.carrying_flag = true
-				_sfx_all("DING")
+				_sfx_all("DING", v.sound_at())  # `sub_419980`: on the vehicle that takes it
 				_update_music()
 	# As in the original (web `updateCaptureTheFlag`): a jeep picks up any exposed flag, the enemy's first. Your own
 	# flag rides along with no win and no flag music; drop it somewhere harder to reach (a turret-ringed island), or
@@ -1209,7 +1212,7 @@ func _update_flags() -> void:
 				own["state"] = "carried"
 				own["carrier"] = seat.slot
 				v.carrying_own_flag = true
-				_sfx_all("CLICK")
+				_sfx_all("CLICK", v.sound_at())
 				break
 	_place_flag_nodes()
 
@@ -1438,10 +1441,7 @@ func _update_gates() -> void:
 		else:
 			_gates_open.erase(cell)
 		if terrain.set_gate_open(cell, open):
-			for seat in seats:
-				if seat.vehicle and seat.local and Vector2(seat.vehicle.x, seat.vehicle.z).distance_to(c) < 30.0:
-					audio.play("GATEMOVE")
-					break
+			audio.play("GATEMOVE", MapWorld.to_3d(c.x, c.y))  # `sub_418EF0`: on the gate, heard by its distance
 
 
 ## For the original follow camera (`sub_40A580`, squared px as `sub_4270E0` measures): the nearest drone of the other
@@ -1499,22 +1499,84 @@ func _update_views() -> void:
 		for other in seats:
 			if other != seat and other.vehicle and not other.vehicle.is_destroyed():
 				view.minimap.arrow_target = Vector2(other.vehicle.x, other.vehicle.z)
-	# The loops fall silent when the match is decided (`_win`).
-	var heli: Vehicle = null
+	_update_ears()
+	_hold_loops(result < 0)
+
+
+## Where this screen hears from (`Audio.set_ears`), each frame: one view hears with two ears ten px either side of its
+## point (`dword_44A0D0`); two views (hotseat) one ear each, the left pane's on the left speaker (`sub_40F2A0`,
+## `sub_40F2E0`).
+func _update_ears() -> void:
+	var views: Array[FollowCamera] = []
 	for seat in seats:
-		if result < 0 and seat.local and seat.vehicle and seat.vehicle.kind == "helicopter" and not seat.vehicle.is_destroyed():
-			heli = seat.vehicle
-	audio.loop("HELI" if heli else "", heli.rotor_pitch() if heli else 1.0)
+		if seat.view:
+			views.append(seat.view.camera)
+	views.sort_custom(func(a: FollowCamera, b: FollowCamera) -> bool: return a.pane < b.pane)
+	if views.size() >= 2:
+		audio.set_ears(views[0].ear_px(), views[1].ear_px())
+	elif views.size() == 1:
+		var e := views[0].ear_px()
+		var spread := Vector3(SoundMix.EAR_SPREAD_PX, 0.0, 0.0)
+		audio.set_ears(e - spread, e + spread)
+	else:
+		audio.set_ears(null, null)
+
+
+## The drones' hum: where each ear hears it from (Godot points), kept from frame to frame as the original keeps them.
+var _hum_left := Vector3.ZERO
+var _hum_right := Vector3.ZERO
+
+
+## The loops (`Audio.hold`), each frame while `on` (they fall silent when the match is decided, `_win`): every
+## vehicle's engine where it is, the tank's and the ASV's tread and the jeep's idle (`sub_41D8C0`; the jeep's from 98
+## ticks after its start sound) or the helicopter's rotor (`sub_41D320`, its rate `sub_41D910`), heard by every ear by
+## its distance; and while any drone flies, their hum (`sub_433400`): one sound, each ear hearing it from the drone
+## nearest its own view (`sub_432DA0`, below).
+func _hold_loops(on: bool) -> void:
 	for seat in seats:
 		var v := seat.vehicle
-		if result < 0 and seat.local and v and not v.is_destroyed() and ENGINE.has(v.kind) and _frame >= seat.engine_frame:
-			var e: Array = ENGINE[v.kind]
-			audio.engine(seat.slot, e[0], engine_pitch(v))
+		var key := "engine:%d" % seat.slot
+		if not on or v == null or v.is_destroyed():
+			audio.hold(key, "")
+		elif v.kind == "helicopter":
+			audio.hold(key, "HELI", v.sound_at(), v.rotor_pitch())
+		elif ENGINE.has(v.kind) and _frame >= seat.engine_frame:
+			audio.hold(key, ENGINE[v.kind][0], v.sound_at(), engine_pitch(v))
 		else:
-			audio.engine(seat.slot, "")
+			audio.hold(key, "")
+	if not on or hazards._drones.is_empty():
+		audio.hold("drones", "")
+		return
+	var views: Array[FollowCamera] = []
+	for seat in seats:
+		if seat.view:
+			views.append(seat.view.camera)
+	views.sort_custom(func(a: FollowCamera, b: FollowCamera) -> bool: return a.pane < b.pane)
+	if not audio.is_holding("drones"):
+		var first: Vector2 = hazards._drones[0]["pos"]
+		_hum_left = MapWorld.to_3d(first.x, first.y, Hazards.DRONE_ALTITUDE)
+		_hum_right = _hum_left
+	# `sub_432DA0`, as each drone ticks: the left ear's source is the drone nearest the first view's point. The second
+	# view's takes a drone nearer to it than the nearest yet is to the first view (the original compares with the
+	# wrong one), so it can lag behind.
+	var best := INF
+	for d in hazards._drones:
+		var p: Vector2 = d["pos"]
+		var at := MapWorld.to_3d(p.x, p.y, Hazards.DRONE_ALTITUDE)
+		var px := Vector2(at.x, at.z) * MapWorld.PX_PER_WORLD
+		if views.is_empty():
+			_hum_left = at
+			break
+		var near := px.distance_squared_to(views[0].view_origin_px())
+		if near < best:
+			best = near
+			_hum_left = at
+		if views.size() > 1 and px.distance_squared_to(views[1].view_origin_px()) < best:
+			_hum_right = at
+	audio.hold("drones", "DRONE", _hum_left, 1.0, _hum_right if views.size() > 1 else null)
 
 
-## Engine loops (the vehicle def's +576 record, `Audio.engine`): [sample, low Hz, high Hz] (def +580 / +584).
+## Engine loops (the vehicle def's +576 record, `_hold_loops`): [sample, low Hz, high Hz] (def +580 / +584).
 const ENGINE := {
 	"tank": ["TREAD", 1263.0, 4458.0],
 	"asv": ["TREAD", 1263.0, 4458.0],
@@ -1658,12 +1720,15 @@ func _shake_near(at: Vector2, amount: float, reach: float = 22.0) -> void:
 			seat.view.camera.shake(amount * (1.0 - d / reach))
 
 
-func _sfx_all(name_: String) -> void:
-	audio.play(name_)
+## A sound for everyone: where it happens (`at`, a world point, heard by each ear by its distance; `Audio.play`), or flat
+## for null. Online, the guest hears it from its own view.
+func _sfx_all(name_: String, at: Variant = null) -> void:
+	audio.play(name_, at)
 	if mode == Mode.HOST and net_ready:
-		_to_client("net_sfx", [name_])
+		_to_client("net_sfx", [name_, at])
 
 
+## A flat sound for `seat`'s player alone: the bunker's clicks and lift, the beacon's lock.
 func _sfx_seat(seat: Seat, name_: String) -> void:
 	if seat.local:
 		audio.play(name_)
@@ -1705,7 +1770,7 @@ func _win(team: int) -> void:
 	result = team
 	if _win_reason == "":
 		_win_reason = "flag"
-	audio.loop("")
+	_hold_loops(false)
 	var won_locally := false
 	for seat in seats:
 		if seat.view:
@@ -2085,10 +2150,10 @@ func net_fx(kind: String, at: Vector3, scale_: float) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func net_sfx(name_: String) -> void:
-	if _late(net_sfx.bind(name_)):
+func net_sfx(name_: String, at: Variant = null) -> void:
+	if _late(net_sfx.bind(name_, at)):
 		return
-	audio.play(name_)
+	audio.play(name_, at)
 
 
 ## Online host: the joining player's name arrives after the match has started.

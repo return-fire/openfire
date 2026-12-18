@@ -433,7 +433,7 @@ func _debris(at: Vector3, color: Color) -> void:
 
 ## Sounds the debris landings ask for (`sub_428A30` → impact record op 3). Played locally on every peer, since the
 ## debris itself runs on every peer.
-signal sfx(name: String)
+signal sfx(name: String, at: Vector3)
 
 const DESTRUCTION_PATH := "res://data/destruction.json"
 const PX := 1.0 / MapWorld.PX_PER_WORLD
@@ -929,8 +929,8 @@ func _land(p: Dictionary, flag: int) -> bool:
 		_blob(at + Vector3(0, 0.1, 0), 0.3, Scenery.dust(Color(0.78, 0.7, 0.58, 0.7)), 0.5, 2.0, 0.3)
 	var rec: Dictionary = destruction().get("effects", {}).get(name_, {})
 	for s in rec.get("sounds", []):
-		# A landing piece plays the quiet "Sm" records (SmDirt, SmConcrete at −13.6 dB, `Audio.RECORDS`), not a round's.
-		sfx.emit({"DIRTHIT": "SMDIRT", "CONCRETE": "SMCONCRETE"}.get(str(s[1]), str(s[1])))
+		# A landing piece plays the quiet "Sm" records (SmDirt, SmConcrete at 0xccc, `SoundMix.RECORDS`), not a round's.
+		sfx.emit({"DIRTHIT": "SMDIRT", "CONCRETE": "SMCONCRETE"}.get(str(s[1]), str(s[1])), at)
 	return true
 
 

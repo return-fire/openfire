@@ -151,6 +151,17 @@ default on the victory screen) returns to the map list with the next unbeaten ma
   host changes it; the guest's chips are locked over the match). The lift rise and the flag look run through whichever
   is on. The original style needs each view's pane (`pane`) and the nearest air threat
   (`air_threat_px2`, set by `Game` every tick from `Hazards.nearest_drone_px2` and the other side's helicopter).
+- **The original's sound mixer.** Effects go through `SoundMix`, ported in the original's units from `sub_40E6D0`,
+  `sub_40E870`, `sub_40E9F0` and the gain `sub_40EDE0`. Each plays where it happens (`Audio.play(name, at)` with a world
+  point; null for the flat ones: the bunker, the beacon, the laugh) and is heard by this screen's ears
+  (`Game._update_ears`, `FollowCamera.ear_px`): one view hears with two ears 10 px either side of its point, raised by
+  the original camera's distance; two views (hotseat) with one each, player one's on the left speaker. A sound is full
+  within 40 px of an ear and silent from 424 px. There are 15 voices: a new sound is dropped when all are in use, or
+  when no ear can hear it. Each speaker's 0x7FFF is shared out by priority, and a voice left 0 still plays at −22 dB.
+  The engines, the rotor and the drones' hum are loops held by key (`Audio.hold`, `Game._hold_loops`). Each voice
+  plays on two players, each holding a one-sided copy of the sample, so the pair gives DirectSound's volume and pan.
+  Online the host sends each sound's point (`net_sfx`), and the guest hears it from its own view. All of this was read
+  from the code; none of it has been compared with the original by ear.
 - **Sharp 3D in any window.** The canvas is 1280×720 (`canvas_items` stretch). The match views, the motor pool and the
   vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
   sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
@@ -315,7 +326,7 @@ tests never touch your progress. `collision_test.gd` shares its maps among one G
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
 `depot` (its refilling; the shipped maps' pads need the files), `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`,
-`original_camera`, `random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
+`original_camera`, `random_options`, `scenery`, `sound_mix`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
 
@@ -361,6 +372,7 @@ touches gameplay.
 | `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded; the host's camera pick goes for the guest's view |
 | `bunker_rise_test.gd`     | out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
 | `original_camera_test.gd` | the original's follow camera: its ramps against the web remake's live logs, the 30-tick speed latch, the air-threat tilt, the trail; in a two-player match the lift rise, its lens and framing at rest and at speed, the flag look, and switching back to Open Fire's camera; each kind's far framing at full throttle |
+| `sound_mix_test.gd`       | the sound records (volumes, priorities, which loop, the engines' rates; with the files, each file there); the original's sound mixer, by numbers worked out by hand: gain by distance, volume and pan, a pulled-back view hearing less, one ear each in hotseat, six explosions turning a reload down to −22 dB, 15 voices, a sound out of earshot dropped, or (once heard) playing on until its channel comes round again; the one-sided copies of a sample; the gate's clunk as it shuts; `Audio`'s players following the mix |
 
 The other tests (`destruction_fx`, `drone`, `impact_sfx`, `jeep_float`, `online_board`, `troop`, `volume`) each describe
 what they check at the top of the file.

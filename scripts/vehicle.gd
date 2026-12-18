@@ -5,7 +5,8 @@ extends Node3D
 
 signal fired(spec: Dictionary)
 signal destroyed(vehicle: Vehicle)
-signal sfx(name: String)
+## A sound of its own, played where it is (`sound_at`).
+signal sfx(name: String, at: Vector3)
 ## Damage actually taken (after armour), for camera shake and hit feedback.
 signal hit(amount: float)
 ## A shot-down helicopter's wreck hit the ground.
@@ -342,7 +343,7 @@ func tick(dt: float, input: Dictionary) -> void:
 	if fuel < max_fuel * LOW_FUEL_FRACTION:
 		_fuel_warn -= dt
 		if _fuel_warn <= 0.0:
-			sfx.emit("FUELWARN")
+			sfx.emit("FUELWARN", sound_at())
 			_fuel_warn = 2.0
 	_handle_weapons(input, dt)
 	_animate_parts(dt)
@@ -464,7 +465,7 @@ func _apply_water(dt: float) -> void:
 			_sink_px = minf(_sink_px + SINK_PX_PER_SEC * dt, DROWN_DEPTH_PX[kind])  # it drowns when the host says so
 		else:
 			if _sink_px == 0.0:
-				sfx.emit("SPLASH")
+				sfx.emit("SPLASH", sound_at())
 			_sink_px += SINK_PX_PER_SEC * dt
 			if _sink_px >= DROWN_DEPTH_PX[kind]:
 				drowned = true
@@ -531,7 +532,7 @@ func _update_rotor(dt: float) -> void:
 				_landing["stopped"] = true
 				_rotor_speed = 0.0
 				_rotor_angle = 0.0
-				sfx.emit("SERVO")
+				sfx.emit("SERVO", sound_at())
 	elif altitude < HELI_CRUISE_ALTITUDE and _landing.is_empty():
 		rotor_unfold = clampf(_heli_takeoff / HELI_UNFOLD_SEC, 0.0, 1.0)
 		_rotor_speed = 0.0 if _heli_takeoff < HELI_UNFOLD_SEC else minf(4.0, _rotor_speed + step)
@@ -650,7 +651,7 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 	var trying: bool = input.get("primary", false) or input.get("secondary", false)
 	var empty := ammo <= 0.0 if not (kind == "helicopter" and heli_missiles) else ammo2 <= 0.0
 	if trying and empty and _outammo_clock <= 0.0 and not (kind == "helicopter" and altitude < HELI_CRUISE_ALTITUDE) and kind != "jeep" or (kind == "jeep" and _edge(input, "primary") and ammo <= 0.0):
-		sfx.emit("OUTAMMO")
+		sfx.emit("OUTAMMO", sound_at())
 		_outammo_clock = 0.35
 	var p_edge := _edge(input, "primary")
 	var s_edge := _edge(input, "secondary")
@@ -699,11 +700,11 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 				if tires_inflated:
 					if world.water_level(x, z) < 2:
 						tires_inflated = false
-						sfx.emit("TIREIN")
+						sfx.emit("TIREIN", sound_at())
 				elif world.surface(x, z) == "water":
 					tires_inflated = true
 					_sink_px = 0.0
-					sfx.emit("TIREOUT")
+					sfx.emit("TIREOUT", sound_at())
 		"tank":
 			if (p_fire or s_fire) and _cooldown <= 0.0 and ammo > 0.0:
 				_fire({"weapon": "tankShellAA" if s_fire else "tankShell"})
@@ -718,7 +719,7 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 				if _salvo >= ASV_SALVO_SIZE:
 					_salvo = 0
 					_cooldown += ASV_SALVO_RELOAD
-					sfx.emit("RELOAD")  # the Reload record: Servo.SDT at −8.2 dB
+					sfx.emit("RELOAD", sound_at())  # the Reload record: Servo.SDT, quieter than the Servo
 			if t_edge and ammo2 > 0.0 and _mine_cooldown <= 0.0:
 				_fire({"weapon": "mine"})
 				ammo2 -= 1.0
@@ -726,7 +727,7 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 		"helicopter":
 			if t_edge:
 				heli_missiles = not heli_missiles
-				sfx.emit("CLICK")
+				sfx.emit("CLICK", sound_at())
 			var pool := ammo2 if heli_missiles else ammo
 			if (input.get("primary", false) or input.get("secondary", false)) and _cooldown <= 0.0 and pool > 0.0:
 				var aa: bool = input.get("secondary", false) and not input.get("primary", false)
@@ -883,6 +884,11 @@ func _animate_parts(dt: float) -> void:
 		_barrel.rotation.x = launcher_pitch * LAUNCHER_RAISE_RAD
 	if _launcher:
 		_launcher.rotation.x = launcher_pitch * LAUNCHER_RAISE_RAD + _recoil * 0.12
+
+
+## Where its sounds come from: its spot on the map at its height (a world point, `Audio.play`).
+func sound_at() -> Vector3:
+	return MapWorld.to_3d(x, z, altitude)
 
 
 func _sync_visual() -> void:

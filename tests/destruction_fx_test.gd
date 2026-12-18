@@ -102,7 +102,7 @@ func _initialize() -> void:
 	fx.rng.seed = 3
 	fx.surface_at = func(_at: Vector3) -> String: return "water"
 	var heard: Array[String] = []
-	fx.sfx.connect(func(s: String) -> void: heard.append(s))
+	fx.sfx.connect(func(s: String, _at: Vector3) -> void: heard.append(s))
 	var thrown := 0
 	for k in 20:
 		thrown += fx.bridge_planks(Vector3.ZERO, k % 2 == 0)

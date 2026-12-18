@@ -32,7 +32,7 @@ func _ticks(n: int) -> void:
 class HeardAudio extends Audio:
 	var heard: Array[String] = []
 
-	func play(sound: String, volume_db: float = -4.0) -> void:
+	func play(sound: String, _at: Variant = null) -> void:
 		heard.append(sound)
 
 
@@ -41,6 +41,7 @@ func _lift_sounds() -> void:
 	for kind in ["tank", "jeep"]:
 		var game := Game.new()
 		var ears := HeardAudio.new()
+		game.audio.free()  # the game's own, never in the tree
 		game.audio = ears
 		root.add_child(game)
 		game.start(_arena(), Game.Mode.HOTSEAT)
@@ -131,7 +132,7 @@ func _initialize() -> void:
 	while v.altitude < Vehicle.HELI_CRUISE_ALTITUDE:
 		await physics_frame
 	var servo := [-1.0]
-	v.sfx.connect(func(n: String) -> void:
+	v.sfx.connect(func(n: String, _at: Vector3) -> void:
 		if n == "SERVO" and servo[0] < 0.0:
 			servo[0] = v.get("_rotor_angle"))
 	v.begin_landing(seat.pad)

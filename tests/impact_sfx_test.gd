@@ -20,7 +20,7 @@ func _initialize() -> void:
 	var proj := Projectiles.new()
 	root.add_child(proj)
 	proj.setup(w, fx)
-	proj.sfx.connect(func(n: String) -> void: _heard.append(n))
+	proj.sfx.connect(func(n: String, _at: Vector3) -> void: _heard.append(n))
 	var cells := {}
 	for row in MapWorld.ROWS:
 		for col in MapWorld.COLS:
