@@ -13,6 +13,11 @@ const BAYS := {"helicopter": Vector2(-6.4, -5.9), "tank": Vector2(6.4, -5.9), "a
 const BAY_SIZE := Vector2(8.0, 4.4)
 const SHAFT_HALF := 2.2
 const SHAFT_BOTTOM := -12.4
+## The lift's platform, as wide as the shaft is between its walls, and the row of hazard blocks along its front edge:
+## yellow at both ends, this far in from each side.
+const LIFT_WIDTH := SHAFT_HALF * 2 - 0.6
+const LIFT_HAZARD_BLOCKS := 7
+const LIFT_HAZARD_INSET := 0.05
 ## The lift script each bay runs from the pick (`unk_449C80` +32: the tank's `0x449BC8`, the jeep's `0x449A80`, the
 ## ASV's `0x4499F0`, the helicopter's `0x449B10`), step for step: [step, a, b, chain]. `sub_40C1B0` runs the current
 ## step each tick and moves on once it is done; with a chain of 1 it runs the next one in the same tick. In the
@@ -248,9 +253,12 @@ func _build_shaft() -> void:
 	_stage.add_child(k.instance("Shaft"))
 
 	var p := MeshKit.new()
-	p.box(Vector3(0, -0.12, -3.5), Vector3(SHAFT_HALF * 2 - 0.6, 0.24, 7.0), STEEL.lightened(0.1))
-	for i in 8:
-		p.box(Vector3(-SHAFT_HALF + 0.3 + i * 0.52, 0.01, -0.2), Vector3(0.26, 0.03, 0.3), Models.HAZARD if i % 2 == 0 else Models.DARK)
+	p.box(Vector3(0, -0.12, -3.5), Vector3(LIFT_WIDTH, 0.24, 7.0), STEEL.lightened(0.1))
+	# Hazard blocks along its front edge, a gap between each as wide as a block: the row keeps inside the platform, clear
+	# of the shaft's walls and frame beside it.
+	var block := (LIFT_WIDTH - LIFT_HAZARD_INSET * 2.0) / (LIFT_HAZARD_BLOCKS * 2 - 1)
+	for i in LIFT_HAZARD_BLOCKS:
+		p.box(Vector3(_lift_block_x(i), 0.01, -0.2), Vector3(block, 0.03, 0.3), Models.HAZARD if i % 2 == 0 else Models.DARK)
 	p.box(Vector3(0, -0.6, -6.6), Vector3(0.8, 0.8, 0.6), STEEL)
 	_lift.add_child(p.instance("Platform"))
 	_lift.position = Vector3(0, REST_Y, 0)
@@ -539,7 +547,8 @@ static var _plans := {}
 ## `kind`'s launch, tick by tick as `sub_40C1B0` runs its script (`SCRIPTS`), tick 1 the first after the pick:
 ## "ticks", the one the view hands over in; "sounds", tick → record; and after each tick (index 0 before the first)
 ## the lift's px down ("lift"), the vehicle's px along the floor ("roll", to "roll_to") and the view's light ("level",
-## 1 lit to 0 black).
+## 1 lit to 0 black); "floor", how far down the bay's floor is: where the lift stands when the roll starts (the lower
+## row's bays roll on at once, with the lift where it waits; the upper row's after it has climbed to them).
 static func launch_plan(kind: String) -> Dictionary:
 	if _plans.has(kind):
 		return _plans[kind]
@@ -547,7 +556,7 @@ static func launch_plan(kind: String) -> Dictionary:
 	var lift := REST_PX
 	var roll := 0.0
 	var level := 0x10000
-	var plan := {"lift": [lift], "roll": [roll], "level": [1.0], "sounds": {}, "roll_to": 0.0}
+	var plan := {"lift": [lift], "roll": [roll], "level": [1.0], "sounds": {}, "roll_to": 0.0, "floor": lift}
 	var i := 0
 	var tick := 0
 	var ended := false
@@ -565,6 +574,8 @@ static func launch_plan(kind: String) -> Dictionary:
 					lift = s[2] if done else lift - s[1]
 				"roll":
 					plan["roll_to"] = s[2]
+					if roll == 0.0:
+						plan["floor"] = lift  # the bay's floor: the lift is level with it as the vehicle rolls on
 					var x: float = roll + s[1]
 					done = x > s[2] if s[1] >= 0.0 else x < s[2]
 					if not done:
@@ -664,8 +675,8 @@ func _animate(dt: float) -> void:
 	var lift := _plan_at(plan, "lift", tick)
 	var along := _plan_at(plan, "roll", tick) / float(plan["roll_to"])
 	_lift.position = Vector3(0, _px_to_y(lift), 0)
-	# In its bay until the lift is level with it, then on the lift.
-	v.position = Vector3(b.x * (1.0 - along), _px_to_y(minf(lift, REST_PX if b.y == REST_Y else UPPER_PX)), -3.0)
+	# On its bay's floor until the lift, level with it, has it and carries it up.
+	v.position = Vector3(b.x * (1.0 - along), _px_to_y(minf(lift, plan["floor"])), -3.0)
 	if along >= 1.0:
 		v.rotation.y = lerp_angle(v.rotation.y, 0.0, 1.0 - exp(-6.0 * dt))  # turn to face the camera's north
 	_fade.color.a = 1.0 - _plan_at(plan, "level", tick)
@@ -690,6 +701,12 @@ func _fit_camera() -> void:
 
 ## The viewport size the camera was last fitted to (`_fit_camera` runs each frame, works only when it changes).
 var _fitted := Vector2i.ZERO
+
+
+## X of the centre of the lift's hazard block `i`, left to right (`_build_shaft`).
+static func _lift_block_x(i: int) -> float:
+	var block := (LIFT_WIDTH - LIFT_HAZARD_INSET * 2.0) / (LIFT_HAZARD_BLOCKS * 2 - 1)
+	return -LIFT_WIDTH * 0.5 + LIFT_HAZARD_INSET + block * (0.5 + i * 2)
 
 
 ## X of running-light lamp `i` under the bay centred at `cx`, left to right.

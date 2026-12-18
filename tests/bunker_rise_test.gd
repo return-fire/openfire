@@ -8,6 +8,9 @@
 ## for the upper row's tank PreRaise at full rate as the empty lift climbs to it from its rest at the lower row, then
 ## (both rows) PreRaise as the vehicle rolls on and Raise as the lift starts up, each at its script's tick; the pool
 ## black and its lift still down the shaft at the hand-over, the match fading in; the jeep's engine start on the pad.
+## In the pool's cut each vehicle rolls along its own bay's floor onto the lift standing level with it (the lower row's
+## jeep and ASV where the lift waits, the upper row's once it has climbed to them), then rides it up; the lift's
+## hazard blocks keep inside its platform.
 ## The pool fades in from black and takes no pick until lit, on its 15th tick (`sub_40BC40`). Going down plays nothing
 ## and sinks the vehicle 0.3 px a tick (`sub_438040`, `sub_437EF0`); the match fades out from the 55th tick, the pool
 ## shows on the 69th (`sub_40C500`) with nothing rolling back into a bay, and fades in again.
@@ -161,6 +164,57 @@ func _lift_sounds() -> void:
 		await process_frame
 
 
+## The pool's cut, a launch of each kind played a tick at a time (`MotorPool._animate`): until it is on the lift the
+## vehicle stays on its own bay's floor; while it rolls the lift stands level with that floor; once on, it rides the
+## lift, which ends well above the bay. And the lift's hazard blocks lie within its platform, the same each side.
+func _pool_cut() -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.start(_arena(), Game.Mode.HOTSEAT)
+	game.hazards.set_physics_process(false)
+	await process_frame
+	var pool: MotorPool = game.seats[0].view.pool
+	var lift := pool.get("_lift") as Node3D
+	for kind: String in MotorPool.KINDS:
+		var plan := MotorPool.launch_plan(kind)
+		var bay: Vector2 = MotorPool.BAYS[kind]
+		var lower: bool = kind in ["jeep", "asv"]
+		_check(plan["floor"] == (MotorPool.REST_PX if lower else MotorPool.UPPER_PX), "%s: its floor is %.0f px down" % [kind, plan["floor"]])
+		var v := (pool.get("_vehicles") as Dictionary)[kind] as Node3D
+		pool.call("_reset_vehicles")
+		pool.play_launch(kind)
+		var off_floor := 0.0
+		var lift_off := 0.0
+		var off_lift := 0.0
+		var rolled := 0
+		var rode := 0
+		for tick in int(plan["ticks"]):
+			pool.call("_animate", 1.0 / 60.0)
+			var out := absf(v.position.x)
+			if out > 0.01:  # not yet on the lift
+				off_floor = maxf(off_floor, absf(v.position.y - bay.y))
+				if out < absf(bay.x) - 0.01:  # on its way
+					rolled += 1
+					lift_off = maxf(lift_off, absf(lift.position.y - bay.y))
+			else:
+				rode += 1
+				off_lift = maxf(off_lift, absf(v.position.y - lift.position.y))
+		_check(rolled > 60 and off_floor < 0.01, "%s: it rolls on along its own bay's floor (%d ticks, up to %.2f off it)" % [kind, rolled, off_floor])
+		_check(lift_off < 0.01, "%s: the lift stands level with that floor as it rolls on (%.2f off)" % [kind, lift_off])
+		# The upper row's ride is the shorter: 12 px of rise and the fade's 7 (the lower row's 30 and 7).
+		_check(rode > 30 and off_lift < 0.01 and lift.position.y > bay.y + 2.0, "%s: then it rides the lift up (%d ticks, %.2f off it, %.1f up)" % [kind, rode, off_lift, lift.position.y - bay.y])
+		pool.set("_anim", {})
+		pool.call("_reset_vehicles")
+	var half := MotorPool.LIFT_WIDTH * 0.5
+	var block := (MotorPool.LIFT_WIDTH - MotorPool.LIFT_HAZARD_INSET * 2.0) / (MotorPool.LIFT_HAZARD_BLOCKS * 2 - 1)
+	var west := MotorPool._lift_block_x(0) - block * 0.5
+	var east := MotorPool._lift_block_x(MotorPool.LIFT_HAZARD_BLOCKS - 1) + block * 0.5
+	_check(west > -half and east < half and is_equal_approx(west + half, half - east) and half < MotorPool.SHAFT_HALF,
+		"the lift's hazard blocks lie within its platform, the same each side (%.2f to %.2f of ±%.2f)" % [west, east, half])
+	game.queue_free()
+	await process_frame
+
+
 ## Picks `kind` every tick until the pool would take one; at how many of its levels of light it refused (the ticks
 ## it had shown for before we looked count as refused), or 0 if a pick went through before it was lit.
 func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
@@ -179,6 +233,7 @@ func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
 func _initialize() -> void:
 	_plans()
 	await _lift_sounds()
+	await _pool_cut()
 	var game := Game.new()
 	root.add_child(game)
 	game.start(_arena(), Game.Mode.HOTSEAT)
