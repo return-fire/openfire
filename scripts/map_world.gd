@@ -597,6 +597,35 @@ func rect_blocked(x: float, z: float, heading: float, front: float, back: float,
 	return false
 
 
+## A foot soldier's box at (x, z), `front` ahead of his feet and `back` behind along `heading`, `side` either way
+## (the original MAN's volume, `VolumeDb.object("man")`), against the cells' movement volumes as `rect_blocked` tests
+## a vehicle's (`sub_426080` → `sub_425E50` → `sub_414BF0`). Every one stops him, whatever its kind or side: each
+## building's handler leaves a man's move to his own (`sub_4044D0`), which blocks. Null when the way is clear; else
+## the met volume's bounds as his sidestep reads them (`sub_404610`, the volume record's offset and box,
+## `dword_482374` +20…+40): round the cell's centre without the plants' shift (`sub_4373B0`).
+func man_blocker(x: float, z: float, heading: float, front: float, back: float, side: float) -> Variant:
+	var f := Vector2(sin(heading), cos(heading))
+	var r := Vector2(cos(heading), -sin(heading))
+	var c := Vector2(x, z) + f * (front - back) * 0.5
+	var corners := _rect_corners(c, f, r, (front + back) * 0.5, side)
+	var at := cell_at(c.x, c.y)
+	for row in range(at.y - 1, at.y + 2):
+		for col in range(at.x - 1, at.x + 2):
+			if not cell_blocks(col, row, "jeep", -1, false):
+				continue
+			var placed := cell_volumes(col, row)
+			for k in placed.size():
+				if not _corners_meet_polygon(corners, placed[k]):
+					continue
+				var local: PackedVector2Array = _move_vols[stage[idx(col, row)] * 256 + tiles[idx(col, row)]][k]
+				var box := Rect2(local[0], Vector2.ZERO)
+				for p in local:
+					box = box.expand(p)
+				box.position += cell_center(col, row)
+				return box
+	return null
+
+
 ## A vehicle moving forward fast flattens what it drives into, inside the original's move test (`sub_425E50` →
 ## `sub_414BF0` → the cell's handler): bushes, cactus and planters (`sub_4028C0`, not the jeep) and tents
 ## (`sub_402CD0`, any ground vehicle), when its turned rectangle meets the shape's volume, the same test that would
