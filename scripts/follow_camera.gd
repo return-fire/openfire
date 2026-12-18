@@ -1,13 +1,30 @@
-## North-up chase camera at the original's steep oblique angle, leading in the direction of travel.
+## North-up chase camera at the original's steep oblique angle, leading in the direction of travel. In its original
+## style (`style_wanted`) it is the original's own follow camera instead (`OriginalCamera`): the same lift rise and
+## flag look, but 45° at rest, pulling back and tilting to 70° at speed, never leading, at the original's lens.
 class_name FollowCamera
 extends Camera3D
 
 @export var pitch_deg := 58.0
 ## Group of the match cameras (`TerrainView` sways only the trees near one).
 const GROUP := "follow_cameras"
-@export var distance := 52.0
+## The follow's distance and lens. `--zoom` and `--focus` scale `distance`; the original style scales by the same
+## share of this.
+const FOLLOW_DISTANCE := 52.0
+const FOV := 36.0
+@export var distance := FOLLOW_DISTANCE
 @export var lead_seconds := 0.45
 @export var follow_rate := 4.0
+
+## The two cameras a match can use: Open Fire's own, and the original's (Configure → Screen, `--camera`).
+const STYLE_OPEN_FIRE := "open_fire"
+const STYLE_ORIGINAL := "original"
+## Progress setting holding the player's pick. Only the look of their own screen, so nothing of it goes over the line.
+const STYLE_SETTING := "camera"
+## This run's style whatever the setting says (`--camera`); "" goes by the setting.
+static var forced := ""
+## The match's style for both players when it sets one (online: the host's pick, `Game.camera_style`), whatever this
+## player's own is; "" goes by `style_wanted`.
+var match_style := ""
 
 ## The vehicle followed. A new one coming up out of the bunker starts the rise framing (`_begin_rise`).
 var target: Vehicle:
@@ -27,12 +44,26 @@ var _look_at := Vector3.ZERO
 var _look_left := 0.0
 var _look_blend := 0.0
 
+## Two-player pane: -1 for one player's whole view, 0 the left pane, 1 the right. The original style frames each a
+## little differently (`OriginalCamera.OFFSET_PANES`).
+var pane := -1
+## For the original style: squared px from this view to the nearest air threat (`OriginalCamera.follow_tick`). The
+## game sets it every tick.
+var air_threat_px2 := INF
+var _orig := OriginalCamera.new()
+var _original := false
+## Where the flag look points, in the original's px.
+var _look_px := Vector2.ZERO
+
 ## Flag reveal (`sub_419390`): 10 px above the flag, pitch 24 (33.75°, 11.25° below the 45° rest), distance −150
 ## against the resting 0 (focal 300 + distance, so half as far), for 120 ticks.
 const FLAG_LOOK_HEIGHT := 10.0 / MapWorld.PX_PER_WORLD
 const FLAG_LOOK_PITCH_DROP := 11.25
 const FLAG_LOOK_DISTANCE_SCALE := 150.0 / 300.0
 const FLAG_LOOK_SECONDS := 120.0 / 60.0
+## The same look in the original's units, for the original style (`dword_449948`).
+const FLAG_LOOK_DISTANCE := -150.0
+const FLAG_LOOK_PITCH := 24.0
 
 ## Coming up out of the bunker: as the motor pool hands over, the view is straight down over the pad from far off
 ## (`sub_437D80` → `sub_40A260`: distance 250, pitch 64), then closes in low on the lift as it rises, 10 px above
@@ -46,11 +77,11 @@ const RISE_LOOK_PITCH := 24.0
 const RISE_LOOK_HEIGHT := 10.0 / MapWorld.PX_PER_WORLD
 const RISE_LOOK_DISTANCE := {"tank": -170.0, "jeep": -170.0, "asv": -170.0, "helicopter": -100.0}
 const RISE_HOLD_TICKS := {"tank": 60.0, "jeep": 90.0, "asv": 60.0, "helicopter": 180.0}
-const FOCAL_PX := 300.0
-const REST_PITCH := 32.0
+const FOCAL_PX := OriginalCamera.FOCAL_PX
+const REST_PITCH := OriginalCamera.PITCH_SLOW
 ## `unk_449950` +72 and +84: the original camera's distance and pitch rates (speed-up, brake, top speed; a tick).
-const DISTANCE_RATE := Vector3(0x1999 / 65536.0, 0xccc / 65536.0, 3.0)
-const PITCH_RATE := Vector3(0xa3d / 65536.0, 0x28f / 65536.0, 1.0)
+const DISTANCE_RATE := OriginalCamera.DISTANCE_RATE
+const PITCH_RATE := OriginalCamera.PITCH_RATE
 
 ## The rise framing under way, its distance and pitch (each [value, speed]), the ticks it has left on the vehicle
 ## once it is up, and the height it looks at.
@@ -59,6 +90,12 @@ var _rise_distance := Vector2.ZERO
 var _rise_pitch := Vector2.ZERO
 var _rise_hold := 0.0
 var _rise_y := 0.0
+
+
+## The style a match camera uses now: `forced`, else the player's pick (Open Fire's unless they chose the original).
+static func style_wanted() -> String:
+	var pick := forced if forced != "" else str(Progress.setting(STYLE_SETTING, STYLE_OPEN_FIRE))
+	return STYLE_ORIGINAL if pick == STYLE_ORIGINAL else STYLE_OPEN_FIRE
 
 
 ## Kick the view; amounts around 0.3 (near miss) to 1.0 (own vehicle blown up). Decays in about half a second.
@@ -72,14 +109,19 @@ func _init() -> void:
 
 func _ready() -> void:
 	add_to_group(GROUP)
-	fov = 36.0
+	fov = FOV
 	far = 600.0
+	_original = _wants_original()
 
 
 func snap_to(p: Vector3) -> void:
 	_focus = p
 	_lead = Vector3.ZERO
 	_rise = false
+	var at := _px(p)
+	_orig.x = Vector2(at.x, 0.0)
+	_orig.y = Vector2(at.y, 0.0)
+	_orig.aim = at
 	_place()
 
 
@@ -87,6 +129,7 @@ func snap_to(p: Vector3) -> void:
 ## framing.
 func look_at_for(p: Vector3, seconds: float = FLAG_LOOK_SECONDS) -> void:
 	_look_at = p + Vector3(0, FLAG_LOOK_HEIGHT, 0)
+	_look_px = _px(p)
 	_look_left = seconds
 	_rise = false
 
@@ -100,6 +143,21 @@ func is_rising() -> bool:
 	return _rise
 
 
+## Whether this camera is the original's (`style_wanted`), as of its last frame.
+func is_original() -> bool:
+	return _original
+
+
+## The original camera's state, for tests.
+func original_camera() -> OriginalCamera:
+	return _orig
+
+
+## The middle of the view on the ground, in the original's px (+y south): what the original measures drones from.
+func view_origin_px() -> Vector2:
+	return _orig.view_origin(_offset()) if _original else _px(_focus)
+
+
 func _begin_rise(v: Vehicle) -> void:
 	_rise = true
 	_rise_distance = Vector2(RISE_SNAP_DISTANCE, 0.0)
@@ -109,13 +167,18 @@ func _begin_rise(v: Vehicle) -> void:
 	_focus = MapWorld.to_3d(v.x, v.z)
 	_lead = Vector3.ZERO
 	zoom = 1.0
+	# The original style jumps there too, keeping its speeds (`sub_40A260`).
+	_orig.jump(_px(_focus), -Vehicle.RISE_DEPTH * MapWorld.PX_PER_WORLD, RISE_SNAP_DISTANCE, RISE_SNAP_PITCH)
 	_place()
 
 
 func _process(dt: float) -> void:
 	_look_left = maxf(_look_left - dt, 0.0)
 	_look_blend = move_toward(_look_blend, 1.0 if _look_left > 0.0 else 0.0, dt * 1.6)
-	if _look_left > 0.0 and not hold:
+	_use_style(_wants_original())
+	if _original:
+		_frame_original(dt)
+	elif _look_left > 0.0 and not hold:
 		_focus = _focus.lerp(_look_at, 1.0 - exp(-follow_rate * dt))
 	elif target and is_instance_valid(target) and not hold:
 		var want_lead := Vector3(target.vel.x, 0, -target.vel.y) * lead_seconds
@@ -131,6 +194,67 @@ func _process(dt: float) -> void:
 	_shake_time += dt
 	_shake = move_toward(_shake, 0.0, dt * 2.2)
 	_place()
+
+
+## The original style's follow (`sub_40A580`) runs once a tick, as its speed latch counts ticks. Not while a look-at
+## has the camera (the flag look, the lift rise): in the original only the first of its controllers runs.
+func _physics_process(_dt: float) -> void:
+	if not _original or hold or _look_left > 0.0 or _rise or target == null or not is_instance_valid(target):
+		return
+	_orig.follow_tick(target.kind, target.drive_speed / Vehicle.PX_PER_TICK, air_threat_px2)
+
+
+func _wants_original() -> bool:
+	return (match_style if match_style != "" else style_wanted()) == STYLE_ORIGINAL
+
+
+## Switch between the styles mid-match (from the settings over a match), picking up where the view is.
+func _use_style(original: bool) -> void:
+	if original == _original:
+		return
+	_original = original
+	if original:
+		var at := _px(_focus)
+		_orig.x = Vector2(at.x, 0.0)
+		_orig.y = Vector2(at.y, 0.0)
+		var kind: String = target.kind if target and is_instance_valid(target) else "tank"
+		_orig.distance = Vector2(OriginalCamera.SLOW_DISTANCE.get(kind, 0.0), 0.0)
+		_orig.pitch = Vector2(OriginalCamera.PITCH_SLOW, 0.0)
+		_orig.look_at(at, 0.0, _orig.distance.x, OriginalCamera.PITCH_SLOW)
+	else:
+		var o := _orig.view_origin(_offset()) / MapWorld.PX_PER_WORLD
+		_focus = Vector3(o.x, 0.0, o.y)
+		_lead = Vector3.ZERO
+		fov = FOV
+
+
+## A frame of the original style: the flag look, the lift rise or the follow, all through the original's camera,
+## stepped by this frame's share of a tick so it glides between physics ticks. Nothing to follow (in the motor pool),
+## it stands still, as the original's field camera doesn't tick there.
+func _frame_original(dt: float) -> void:
+	if hold:
+		return
+	var ticks := dt * 60.0
+	if _look_left > 0.0:
+		_orig.look_at(_look_px, FLAG_LOOK_HEIGHT * MapWorld.PX_PER_WORLD, FLAG_LOOK_DISTANCE, FLAG_LOOK_PITCH)
+	elif target and is_instance_valid(target):
+		var drawn := target.get_global_transform_interpolated().origin
+		var at := _px(drawn)
+		var h := drawn.y * MapWorld.PX_PER_WORLD  # up the lift from below, or the helicopter's height
+		if _rise:
+			if target.rising <= 0.0:
+				_rise_hold -= ticks
+			if _rise_hold > 0.0:
+				var d: float = RISE_LOOK_DISTANCE.get(target.kind, -170.0)
+				_orig.look_at(at, RISE_LOOK_HEIGHT * MapWorld.PX_PER_WORLD + h, d, RISE_LOOK_PITCH)
+			else:
+				_rise = false
+		if not _rise:
+			_orig.aim = at
+			_orig.height = h
+	else:
+		return
+	_orig.step(ticks)
 
 
 ## One frame of the rise framing: in on the lift (whose deck is at `deck_y`) while it rises and for the hold after,
@@ -149,25 +273,9 @@ func _step_rise(dt: float, deck_y: float) -> void:
 		_rise = false
 
 
-## `sub_40B590`: one axis of the original camera ([value, speed]) toward `goal`, `ticks` on: it speeds up by
-## `rate.x` a tick to at most `rate.z`, braking by `rate.y` in time to stop there; it stops once the whole numbers
-## match.
+## `sub_40B590`: one axis of the original camera ([value, speed]) toward `goal`, `ticks` on.
 static func _step_axis(axis: Vector2, goal: float, rate: Vector3, ticks: float) -> Vector2:
-	if floorf(axis.x) == floorf(goal):
-		return Vector2(axis.x, 0.0)
-	var gap := absf(goal - axis.x)
-	var top := rate.z
-	var accel := rate.x
-	var brake := sqrt(gap * rate.y)
-	if top > brake:
-		top = brake
-		accel = rate.y
-	var want := top if goal > axis.x else -top
-	var speed := move_toward(axis.y, want, ticks * accel)
-	var next := axis.x + ticks * speed
-	if (goal > axis.x and next > goal) or (goal < axis.x and next < goal):
-		next = goal
-	return Vector2(next, speed)
+	return OriginalCamera.step_axis(axis, goal, rate, ticks)
 
 
 ## The original camera's pitch (256ths of a turn) as this camera's, in degrees: its resting 32 is `pitch_deg`; above
@@ -179,12 +287,38 @@ func _pitch_for(units: float) -> float:
 
 
 func _place() -> void:
+	var jolt := Vector3(sin(_shake_time * 53.0), 0, cos(_shake_time * 47.0)) * _shake * _shake * 0.9
+	var roll := sin(_shake_time * 61.0) * _shake * _shake * 0.02
+	if _original:
+		_place_original(jolt, roll)
+		return
 	var b := smoothstep(0.0, 1.0, _look_blend)
 	var p := deg_to_rad(pitch_deg - FLAG_LOOK_PITCH_DROP * b)
 	var d := distance * zoom * lerpf(1.0, FLAG_LOOK_DISTANCE_SCALE, b)
 	if _rise:
 		p = deg_to_rad(_pitch_for(_rise_pitch.x))
 		d = distance * zoom * (FOCAL_PX + _rise_distance.x) / FOCAL_PX
-	var jolt := Vector3(sin(_shake_time * 53.0), 0, cos(_shake_time * 47.0)) * _shake * _shake * 0.9
 	position = _focus + Vector3(0, sin(p) * d, cos(p) * d) + jolt
-	rotation = Vector3(-p, 0, sin(_shake_time * 61.0) * _shake * _shake * 0.02)
+	rotation = Vector3(-p, 0, roll)
+
+
+## The original's projection (`sub_40AC20`, focal `dword_44A100`) as a Godot camera: its own pitch, the eye 300 px
+## plus the distance back from the view's middle (12 px north of the camera point), and a lens that shows the
+## original's rows of field top to bottom.
+func _place_original(jolt: Vector3, roll: float) -> void:
+	var p := _orig.pitch_rad()
+	var o := _orig.view_origin(_offset()) / MapWorld.PX_PER_WORLD
+	var eye := (OriginalCamera.FOCAL_PX + _orig.distance.x) / MapWorld.PX_PER_WORLD * distance / FOLLOW_DISTANCE
+	position = Vector3(o.x, 0.0, o.y) + Vector3(0, sin(p) * eye, cos(p) * eye) + jolt
+	rotation = Vector3(-p, 0, roll)
+	var rows := OriginalCamera.FIELD_ROWS if pane < 0 else OriginalCamera.PANE_ROWS
+	fov = rad_to_deg(2.0 * atan(rows * 0.5 / OriginalCamera.FOCAL_PX))
+
+
+func _offset() -> Vector2:
+	return OriginalCamera.OFFSET_SOLO if pane < 0 else OriginalCamera.OFFSET_PANES[clampi(pane, 0, 1)]
+
+
+## A Godot position on the ground as the original's px (+y south).
+static func _px(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z) * MapWorld.PX_PER_WORLD

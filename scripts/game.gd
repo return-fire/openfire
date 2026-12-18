@@ -139,6 +139,11 @@ var ceasefire_sec := 0.0
 var ceasefire_left := 0.0
 ## Host: the client is connected and has its scene built.
 var net_ready := false
+## Online, the host's follow camera pick, for both players (`FollowCamera.match_style`): the guest gets it with the
+## match (`Main.net_begin`) and again whenever the host changes it (`net_camera`), since an easier camera on one side
+## would make the match uneven. "" elsewhere: each view goes by the player's own pick.
+var camera_style := ""
+var _camera_sent := ""
 var _ui := CanvasLayer.new()
 var _frame := 0
 var _client_snapshot: Dictionary = {}
@@ -361,6 +366,8 @@ func _build_views() -> void:
 		view.name = "View%d" % (seat.slot + 1)
 		row.add_child(view)
 		view.setup(seat.slot, seat.team, world, vehicle_stats, rfm.map_name, seat.bindings, solo_view)
+		view.camera.pane = -1 if solo_view else view.get_index()
+		view.camera.match_style = camera_style
 		var spawn := seat.pad if seat.has_pad else Vector2.ZERO
 		view.camera.snap_to(MapWorld.to_3d(spawn.x, spawn.y))
 		seat.view = view
@@ -764,6 +771,9 @@ func _physics_process(dt: float) -> void:
 	if mode == Mode.HOST and net_ready and _frame % SNAPSHOT_EVERY == 0:
 		var raw := var_to_bytes(_snapshot())
 		_to_client("net_snapshot", [raw.compress(FileAccess.COMPRESSION_ZSTD), raw.size()])
+	if mode == Mode.HOST and net_ready and FollowCamera.style_wanted() != _camera_sent:
+		_camera_sent = FollowCamera.style_wanted()
+		_to_client("net_camera", [_camera_sent])
 
 
 ## Original/web: driving the flag-carrying jeep fully onto your own bunker pad wins straight away (no key), when
@@ -1428,6 +1438,23 @@ func _update_gates() -> void:
 					break
 
 
+## For the original follow camera (`sub_40A580`, squared px as `sub_4270E0` measures): the nearest drone of the other
+## side to `seat`'s view (`dword_452CF8`, kept by the drones' tick), or the other side's helicopter to `seat`'s
+## vehicle when that is nearer. INF with neither.
+func _air_threat_px2(seat: Seat) -> float:
+	var best := hazards.nearest_drone_px2(1 - seat.team, seat.view.camera.view_origin_px())
+	var v := seat.vehicle
+	if v == null or not is_instance_valid(v):
+		return best
+	for other in seats:
+		var heli := other.vehicle
+		if other.team == seat.team or heli == null or not is_instance_valid(heli) or heli.kind != "helicopter" or heli.is_destroyed():
+			continue
+		var gap := Vector2(heli.x - v.x, v.z - heli.z) * MapWorld.PX_PER_WORLD
+		best = minf(best, floorf(gap.x) * floorf(gap.x) + floorf(gap.y) * floorf(gap.y))
+	return best
+
+
 func _update_views() -> void:
 	_tick_trails(get_physics_process_delta_time())
 	_update_gates()
@@ -1438,6 +1465,7 @@ func _update_views() -> void:
 		var view := seat.view
 		if view == null:
 			continue
+		view.camera.air_threat_px2 = _air_threat_px2(seat)
 		if seat.state == State.POOL or seat.state == State.LAUNCHING:
 			view.show_pool(seat.lives, seat.sel, seat.pool_msg)
 		elif seat.vehicle:
@@ -2017,6 +2045,21 @@ func net_snapshot(packed: PackedByteArray, raw_size: int) -> void:
 	if d is Dictionary:
 		_client_snapshot = d
 		_snapshots += 1
+
+
+## Online guest: the host's follow camera pick (`camera_style`), for this player's view too.
+@rpc("authority", "call_remote", "reliable")
+func net_camera(style: String) -> void:
+	if _late(net_camera.bind(style)):
+		return
+	set_camera_style(style)
+
+
+func set_camera_style(style: String) -> void:
+	camera_style = style
+	for seat in seats:
+		if seat.view:
+			seat.view.camera.match_style = style
 
 
 @rpc("authority", "call_remote", "reliable")

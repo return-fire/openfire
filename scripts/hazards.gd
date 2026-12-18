@@ -146,7 +146,7 @@ func _spawn_drone(target: Vehicle) -> void:
 	add_child(node)
 	_drones.append({
 		"id": _next_id, "pos": p, "heading": atan2(target.x - p.x, target.z - p.y), "vel": Vector2.ZERO,
-		"target": target, "cooldown": FIRE_INTERVAL, "barrel": 1.0, "pitch": 0.0, "barrel_pitch": 0.0, "offscreen": 0.0,
+		"team": 1 - target.team, "target": target, "cooldown": FIRE_INTERVAL, "barrel": 1.0, "pitch": 0.0, "barrel_pitch": 0.0, "offscreen": 0.0,
 		"node": node,
 	})
 
@@ -234,6 +234,19 @@ func _try_fire(d: Dictionary, target: Vehicle, to: Vector2, dt: float) -> void:
 		"pitch": asin(clampf(dir3.y, -1.0, 1.0)), "team": -1, "speed": SHOT_SPEED_AIR if airborne else SHOT_SPEED_GROUND,
 		"damage": SHOT_DAMAGE_AIR if airborne else SHOT_DAMAGE_GROUND,
 	})
+
+
+## Squared px (`sub_4270E0`: whole pixels, +y south) from `at` to the nearest drone of `team`, or INF without one.
+## The original keeps this per side for the follow camera (`dword_452CF8`, in the drones' tick `sub_432DA0`).
+func nearest_drone_px2(team: int, at: Vector2) -> float:
+	var best := INF
+	for d in _drones:
+		if d.get("team", -1) != team:
+			continue
+		var p: Vector2 = d["pos"]
+		var gap := Vector2(p.x, -p.y) * MapWorld.PX_PER_WORLD - at
+		best = minf(best, floorf(gap.x) * floorf(gap.x) + floorf(gap.y) * floorf(gap.y))
+	return best
 
 
 ## Projectiles call this for every round in flight: a hit of 1.0 (16) or more kills the drone it passes.
@@ -401,7 +414,7 @@ func _animate(dt: float) -> void:
 func export_state() -> Dictionary:
 	var ds: Array = []
 	for d in _drones:
-		ds.append([d["id"], d["pos"], d["heading"], d["pitch"]])
+		ds.append([d["id"], d["pos"], d["heading"], d["pitch"], d.get("team", -1)])
 	var sub: Array = []
 	if not _sub.is_empty():
 		var m: Dictionary = _sub["missile"]
@@ -424,6 +437,7 @@ func apply_state(state: Dictionary) -> void:
 		d["pos"] = e[1]
 		d["heading"] = e[2]
 		d["pitch"] = e[3]
+		d["team"] = e[4] if e.size() > 4 else -1
 	for i in range(_drones.size() - 1, -1, -1):
 		if not seen.has(_drones[i]["id"]):
 			(_drones[i]["node"] as Node).queue_free()

@@ -23,6 +23,9 @@ and drive it home in a jeep before they get yours.
   only how your own screen looks, so it works on every map and online.
 - **Day and night:** set Time of day to Cycle in Configure → Screen and dusk, a moonlit night and dawn pass over the
   match, a day in ten minutes. Also only how your own screen looks: nothing is hidden at night.
+- **The original's camera:** set Camera to Original in Configure → Screen to play with the 1996 game's follow camera:
+  close in at 45° when still, pulling back and tilting to 70° at speed. Both players use the same one; online, the
+  host's.
 - **Map editor:** paint your own maps and test-drive them at once.
 - **Hall of Fame and medals:** best times per map and 27 badges to earn.
 

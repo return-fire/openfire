@@ -142,6 +142,15 @@ default on the victory screen) returns to the map list with the next unbeaten ma
   turrets, troops, drones and the submarine. A new node that moves every frame (a tween, `_process`) under one of those
   needs `physics_interpolation_mode = OFF`; something that jumps needs `reset_physics_interpolation()` (an online
   vehicle does after a late snapshot). The follow camera tracks the vehicle's interpolated position.
+- **Two follow cameras.** `FollowCamera` is Open Fire's own (58°, leading the vehicle) unless Configure → Screen →
+  Camera or `--camera=original` picks the original's (`OriginalCamera`, ported from `sub_40A580`/`sub_40B110` in the
+  original's units): 45° and close at rest, pulled back and tilted to 70° after half a second at a steady speed, never
+  leading, at the original's lens. A match under way takes a new pick at once. Unlike the scenery it is one pick for
+  both players, since Open Fire's camera is the easier: two players on one computer share the setting, and online the
+  host's goes for both (`Game.camera_style`, sent with the match in `Main.net_begin` and again by `net_camera` when the
+  host changes it; the guest's chips are locked over the match). The lift rise and the flag look run through whichever
+  is on. The original style needs each view's pane (`pane`) and the nearest air threat
+  (`air_threat_px2`, set by `Game` every tick from `Hazards.nearest_drone_px2` and the other side's helicopter).
 - **Sharp 3D in any window.** The canvas is 1280×720 (`canvas_items` stretch). The match views, the motor pool and the
   vehicle-lost screen render through `SharpView`, which sizes its SubViewport in real window pixels, so the 3D is as
   sharp as the 2D at any window size. The 3D resolution setting scales the render on top.
@@ -265,6 +274,7 @@ After `--`; the full list is at the top of `scripts/main.gd`. Any of these skips
 | `--editor-map=<file.rfm>`                     | With `--screen=editor`: open that map                                 |
 | `--level=<n>`                                 | With a map list screen (`maps`, `hotseatmaps`, `cpumaps`): open that tab (0: ★ Random, -1: Add-ons) |
 | `--scenery=<key>`                             | Play this run in that scenery (`tropical`, `winter`), whatever Configure → Screen says |
+| `--camera=original\|open-fire`               | Play this run with that follow camera, whatever Configure → Screen says |
 | `--cycle`                                     | Play this run with the day-night cycle on, whatever Configure → Screen says |
 | `--time=<seconds>`                            | The cycle on and held at that second of its 600 (0 morning, 120 noon, 375 dusk, 480 night): for screenshots |
 | `--day-length=<seconds>`                      | The cycle on, a whole day in that many seconds instead of 600         |
@@ -304,7 +314,7 @@ tests never touch your progress. `collision_test.gd` takes about 13 minutes and 
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
 `depot_refill`, `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`, `progress`,
-`random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
+`original_camera`, `random_options`, `scenery`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
 
@@ -350,8 +360,9 @@ touches gameplay.
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
 | `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
-| `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded |
+| `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded; the host's camera pick goes for the guest's view |
 | `bunker_rise_test.gd`     | out of the bunker and back: the helicopter's blades stay folded in the motor pool and on the lift, spread on the pad before they spin, and after landing stop along the body, whirr and fold before the pad goes down (a guest sees the same); the camera starts straight down from far off, closes in low on the lift, then hands back to the follow |
+| `original_camera_test.gd` | the original's follow camera: its ramps against the web remake's live logs, the 30-tick speed latch, the air-threat tilt, the trail; in a two-player match the lift rise, its lens and framing at rest and at speed, the flag look, and switching back to Open Fire's camera; each kind's far framing at full throttle |
 
 The other tests (`destruction_fx`, `drone`, `flag_expose`, `impact_sfx`, `jeep_float`, `online_board`, `progress`,
 `troop`, `volume`) each describe what they check at the top of the file.

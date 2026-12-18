@@ -13,6 +13,7 @@
 ## - The line goes dead for two seconds with the throttle down: neither side drives on alone (the guest's vehicle
 ##   stops where the host last had it, the host's copy rolls to a stop), and when the line is back the two agree
 ##   again and the guest drives ahead as before.
+## - The host's follow camera pick (Open Fire's or the original's) goes for the guest's view too, and changes with it.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/guest_prediction_test.gd
 extends "res://tests/test_base.gd"
 
@@ -38,6 +39,7 @@ func _initialize() -> void:
 	await _drive("tank", false)
 	await _watch_host()
 	await _silence()
+	await _camera()
 	_finish()
 
 
@@ -244,6 +246,33 @@ func _drive(kind: String, predict: bool) -> void:
 		_check(v.net_offset.length() < 0.02, "%s: nothing left of the corrections' easing" % what)
 	print("%-28s answered in %2d ticks · corrections: worst %.3f wu, mean %.4f wu a tick · replayed up to %d inputs" % [
 		what, answered, worst, sum / maxi(ticks, 1), replayed])
+	await _leave()
+
+
+## The host's follow camera pick goes for the guest's view, whatever the guest's own: one pick for both players, since
+## Open Fire's camera is the easier.
+func _camera() -> void:
+	if not await _join():
+		_check(false, "host and guest link up (camera)")
+		return
+	var cam: FollowCamera = null
+	for seat in _guest.seats:
+		if seat.view:
+			cam = seat.view.camera
+	FollowCamera.forced = FollowCamera.STYLE_ORIGINAL
+	for i in 10:
+		await physics_frame
+	_check(cam != null and _guest.camera_style == FollowCamera.STYLE_ORIGINAL and cam.is_original(), "the host's pick of the original camera goes for the guest's view")
+	FollowCamera.forced = FollowCamera.STYLE_OPEN_FIRE
+	for i in 10:
+		await physics_frame
+	_check(cam != null and _guest.camera_style == FollowCamera.STYLE_OPEN_FIRE and not cam.is_original(), "and back to Open Fire's when the host changes it")
+	# The guest's own pick (here Open Fire's) gives way to the host's.
+	_guest.set_camera_style(FollowCamera.STYLE_ORIGINAL)
+	for i in 3:
+		await process_frame
+	_check(cam != null and cam.is_original(), "the guest's view goes by the host's pick, not its own")
+	FollowCamera.forced = ""
 	await _leave()
 
 

@@ -24,6 +24,7 @@
 ##   --day-length=<seconds>  with the cycle on, a whole day in that many seconds instead of 600
 ##   --editor-map=<file.rfm>  with --screen=editor: open that map
 ##   --zoom=<f>        camera distance multiplier (e.g. 0.3 for a close look)
+##   --camera=<style>  play this run with that follow camera (original, open-fire), whatever Configure → Screen says
 ##   --autoplay        player 1 drives at the enemy flag building (smoke test)
 ##   --shot=<png>      save a screenshot after --shot-delay seconds (default 4) and quit
 ##   --screen=launcher show the launcher (it opens by itself on every windowed start without a direct-start switch)
@@ -100,6 +101,8 @@ var _previews := {}
 var _pending_map: Dictionary = {}
 ## Online: the other player's name, from the host's start message.
 var _peer_name := ""
+## Joining: the host's follow camera pick, for both players' views (`Game.camera_style`).
+var _host_camera := ""
 ## Peers turned away in the version check, so the failed-check signal that follows says nothing more.
 var _auth_refused := {}
 ## The field radio while hosting or joining by code; null otherwise.
@@ -172,6 +175,8 @@ func _ready() -> void:
 		_level = int(_args["level"])
 	if _args.has("scenery"):
 		Scenery.forced = _args["scenery"]
+	if _args.has("camera"):
+		FollowCamera.forced = FollowCamera.STYLE_ORIGINAL if _args["camera"] == "original" else FollowCamera.STYLE_OPEN_FIRE
 	if _args.has("cycle") or _args.has("time") or _args.has("day-length"):
 		Daylight.forced = Daylight.CYCLE
 		Daylight.held = float(_args["time"]) if _args.has("time") else -1.0
@@ -1914,7 +1919,7 @@ func _handled() -> void:
 		_config_window.set_input_as_handled()
 
 
-## Screen settings: window mode, window size, 3D resolution, shadows, vsync.
+## Screen settings: window mode, window size, 3D resolution, shadows, vsync, and the look: scenery, time of day, camera.
 func _build_display(v: VBoxContainer) -> void:
 	var root := get_tree().root
 	var mode_words := {"windowed": "Windowed", "fullscreen": "Fullscreen", "exclusive": "Exclusive"}
@@ -1935,15 +1940,18 @@ func _build_display(v: VBoxContainer) -> void:
 	sizes.custom_minimum_size = Vector2(240, 38)
 	sizes.item_selected.connect(func(i: int) -> void: Display.set_window_size(size_list[i], root))
 	UiTheme.style_field(sizes)
-	_setting(v, "Window size", sizes, "Fullscreen uses the screen's own resolution; lower the 3D resolution for speed." if sizes.disabled else "")
+	var scales := "Menus and the console scale with the window."
+	_setting(v, "Window size", sizes, ("Fullscreen uses the screen's own resolution; lower the 3D resolution for speed. " + scales) if sizes.disabled else scales)
 	var nearest := 0
 	for i in Display.SCALES.size():
 		if absf(Display.SCALES[i] - Display.render_scale()) < absf(Display.SCALES[nearest] - Display.render_scale()):
 			nearest = i
 	_setting(v, "3D resolution", MenuParts.chips(Display.SCALES.map(func(f: float) -> String: return "%d%%" % roundi(f * 100.0)), nearest,
-		func(i: int) -> void: Display.set_render_scale(Display.SCALES[i], root), 16, "scale"))
+		func(i: int) -> void: Display.set_render_scale(Display.SCALES[i], root), 16, "scale"),
+		"Below 100% draws the battlefield smaller and stretches it: for slower machines.")
 	_setting(v, "Shadows", MenuParts.chips(Display.SHADOWS.map(func(s: String) -> String: return Display.SHADOW_NAMES[s]),
-		Display.SHADOWS.find(Display.shadows()), func(i: int) -> void: Display.set_shadows(Display.SHADOWS[i], root), 16, "shadows"))
+		Display.SHADOWS.find(Display.shadows()), func(i: int) -> void: Display.set_shadows(Display.SHADOWS[i], root), 16, "shadows"),
+		"Medium and Low have softer edges, drawn more simply: for slower machines.")
 	_setting(v, "Vertical sync", _on_off(Display.vsync(), func(on: bool) -> void: Display.set_vsync(on, root), "vsync"))
 	# The scenery: the title's backdrop takes it at once; a match under way keeps the one it was built in.
 	var sceneries: Array = Scenery.keys()
@@ -1960,8 +1968,21 @@ func _build_display(v: VBoxContainer) -> void:
 			if _game:
 				_game.set_daylight(Daylight.wanted()), 16, "time_of_day"),
 		"Cycle: dusk, a moonlit night and dawn pass over the match, a day in ten minutes. Yours alone, and nothing is hidden at night.")
-	v.add_child(_gap(2))  # seven rows and the note fit a 720-line window without scrolling
-	v.add_child(Kit.text("F11 or Alt+Enter toggles fullscreen at any time. Menus and the console scale with the window. A 3D resolution below 100% draws the battlefield smaller and stretches it, and Medium or Low shadows have softer edges drawn more simply; both are for slower machines.", 14, Kit.TEXT_DIM))
+	# The follow camera, Open Fire's or the original's: a match under way takes it at once. One pick for both players,
+	# since Open Fire's is the easier: in two-player on one computer, and online the host's (`Game.camera_style`), so
+	# over a match the guest's chips show the host's and can't be changed.
+	var guest := _game != null and _game.mode == Game.Mode.CLIENT
+	var original := (_game.camera_style if guest else FollowCamera.style_wanted()) == FollowCamera.STYLE_ORIGINAL
+	var cameras := MenuParts.chips(["Open Fire", "Original"], 1 if original else 0,
+		func(i: int) -> void:
+			Progress.set_setting(FollowCamera.STYLE_SETTING, FollowCamera.STYLE_ORIGINAL if i == 1 else FollowCamera.STYLE_OPEN_FIRE),
+		16, "camera")
+	if guest:
+		for c in cameras.get_children():
+			(c as BaseButton).disabled = true
+	_setting(v, "Camera", cameras, "The host's pick, for both players in this match." if guest else
+		"Original: the 1996 game's camera. Close in at 45° when still; at speed it pulls back and tilts to 70°, and it never looks ahead. One pick for both players; online, the host's.")
+	# Eight rows fill a 720-line window: what used to be a note under them is in the rows' tips (F11 is in the footer).
 
 
 func _build_sound(v: VBoxContainer) -> void:
@@ -2028,6 +2049,7 @@ func _start(entry: Dictionary, mode: int) -> bool:
 		Game.net_loss = float(lag[2]) if lag.size() > 2 else 0.0
 	Game.predict_guest = not _args.has("no-predict")
 	_game.autoplay = _args.has("autoplay")
+	_game.camera_style = _host_camera if mode == Game.Mode.CLIENT else ""
 	_game.ai_difficulty = AI_LEVELS.find(_args["ai"]) if _args.has("ai") and _args["ai"] in AI_LEVELS else clampi(int(Progress.setting("ai_difficulty", 1)), 0, 2)
 	if _args.get("autoplay", "true") != "true":
 		_game.autoplay_mode = _args["autoplay"]
@@ -2440,7 +2462,7 @@ func _map_bytes(entry: Dictionary) -> PackedByteArray:
 func _on_peer_connected(id: int) -> void:
 	if not multiplayer.is_server() or _pending_map.is_empty():
 		return
-	rpc_id(id, "net_begin", OnlineMatch.payload(_pending_map, _map_bytes(_pending_map)), Progress.player_name(0), TeamPalette.saved())
+	rpc_id(id, "net_begin", OnlineMatch.payload(_pending_map, _map_bytes(_pending_map)), Progress.player_name(0), TeamPalette.saved(), FollowCamera.style_wanted())
 	_stop_radio()
 	_start(_pending_map, Game.Mode.HOST)
 	_pending_map = {}
@@ -2451,10 +2473,11 @@ func _on_peer_disconnected(_id: int) -> void:
 		_back_to_menu("The other player left the game.")
 
 
-## The host's match: its map (`OnlineMatch.payload`), name and team colours.
+## The host's match: its map (`OnlineMatch.payload`), name, team colours and follow camera (for both players).
 @rpc("authority", "call_remote", "reliable")
-func net_begin(info: Dictionary, host_name: String = "", colors: Array = []) -> void:
+func net_begin(info: Dictionary, host_name: String = "", colors: Array = [], camera: String = "") -> void:
 	_peer_name = host_name
+	_host_camera = camera
 	TeamPalette.use(colors)
 	var entry := OnlineMatch.entry_from(info)
 	if not entry.is_empty() and not entry.has("rfm"):
