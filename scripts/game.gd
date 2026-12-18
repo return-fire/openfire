@@ -546,8 +546,8 @@ func deploy(seat: Seat, kind: String) -> void:
 		seat.view.camera.target = v
 	if kind == "jeep":
 		_sfx_all("JEEPSTAR", v.sound_at())  # its engine starting; the lift's Raise is already playing (from the bunker)
+	# The jeep's engine catches 98 ticks after its start (`sub_41C370`), nine before the lift is up and it rolls off.
 	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
-	terrain.open_pad(seat.pad, Vehicle.RISE_TIME)
 	if not is_inside_tree():
 		return
 	_after(Vehicle.RISE_TIME * 0.7, func() -> void:
@@ -827,7 +827,8 @@ func _check_bunker(seat: Seat, _dt: float) -> void:
 
 
 ## On your bunker pad, any fire button takes you down (the helicopter lands first) instead of firing. As in the web
-## remake, that works whenever you are on the pad, also straight after coming up: no need to drive off first.
+## remake, that works whenever you are on the pad, also straight after coming up (once the lift is up): no need to
+## drive off first.
 func _pad_request(seat: Seat, input: Dictionary) -> bool:
 	var pressed: bool = input.get("primary", false) or input.get("secondary", false) or input.get("tertiary", false)
 	var edge := pressed and not seat.fire_held
@@ -846,6 +847,8 @@ func _can_go_down(seat: Seat) -> bool:
 	var v := seat.vehicle
 	if not seat.has_pad or v == null or v.is_destroyed() or v.is_landing() or seat.state != State.DRIVING:
 		return false
+	if v.rising > 0.0:
+		return false  # not until the lift is up: the original has no vehicle before then (`sub_437B80` → `sub_419C30`)
 	var d := Vector2(v.x, v.z).distance_to(seat.pad)
 	if v.kind == "helicopter":
 		return d < 3.0 and v.altitude >= Vehicle.HELI_CRUISE_ALTITUDE
@@ -859,14 +862,15 @@ func _return_to_pool(seat: Seat) -> void:
 		_win(seat.team)
 		return
 	_release_flag(seat)  # our own flag goes back into a flag house
-	# Ride the lift down first: centre on the pad, doors open, the vehicle sinks out of sight, then the bunker.
+	# Ride the lift down first: centre on the pad, the vehicle sinks out of sight on the deck as the hatch shuts over
+	# it (`_update_hatch`), then the bunker.
 	v.x = seat.pad.x
 	v.z = seat.pad.y
 	v.drive_speed = 0.0
 	v.lowering = Vehicle.LOWER_TIME
+	v.center_on_lift()
 	seat.lower_tick = 0
 	seat.state = State.LOWERING
-	terrain.open_pad(seat.pad, Vehicle.LOWER_TIME)
 
 
 ## Original `sub_41AFA0`: a depot's pad hook (`sub_402970`) records the depot on a vehicle that comes onto the pad, of
@@ -1479,12 +1483,27 @@ func _air_threat_px2(seat: Seat) -> float:
 	return best
 
 
+## The seat's bunker pad while its vehicle rides the lift (the original's lift object, type 5): the hatch's halves
+## slid aside (`Vehicle.hatch_slide_px`) and the deck under the vehicle, both by how far down the vehicle is, so a
+## guest shows them from the host's snapshots alike. Off the lift the pad is shut and there is no deck: up, the deck
+## is the hatch.
+func _update_hatch(seat: Seat) -> void:
+	var v := seat.vehicle
+	if v == null or not is_instance_valid(v) or not v.on_lift():
+		terrain.set_pad_lift(seat.pad, 0.0, -1.0)
+	else:
+		terrain.set_pad_lift(seat.pad, v.hatch_slide_px(), v.lift_drop())
+
+
 func _update_views() -> void:
 	_tick_trails(get_physics_process_delta_time())
 	_update_gates()
 	for seat in seats:
 		if seat.has_pad:
+			# Lit while a fire button would take the vehicle down, so never on the lift: the original draws its deck
+			# and hatch halves in the one dark shade (cels 829 / 830 and 822–825).
 			terrain.set_pad_lit(seat.pad, _can_go_down(seat) or (seat.vehicle != null and seat.vehicle.is_landing() and seat.state == State.DRIVING))
+			_update_hatch(seat)
 	for seat in seats:
 		var view := seat.view
 		if view == null:
@@ -1992,8 +2011,6 @@ func _client_frame(dt: float) -> void:
 				_predict_own(other.vehicle, vs, int(data.get("ack", 0)), input, fresh, dt)
 			else:
 				other.vehicle.apply_state(vs, dt, host_tick, ahead)
-			if other.has_pad and (other.vehicle.rising > 0.0 or other.vehicle.lowering > 0.0):
-				terrain.open_pad(other.pad, 0.2)  # keep the doors open while the lift is moving
 			# Going down, the view fades out as the host's does (`LOWER_FADE_TICK`), by how far down the vehicle is.
 			if other.view and other.state == State.LOWERING and (Vehicle.LOWER_TIME - other.vehicle.lowering) * 60.0 >= LOWER_FADE_TICK - 0.5:
 				other.view.fade_out()

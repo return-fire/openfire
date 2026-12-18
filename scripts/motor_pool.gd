@@ -28,10 +28,12 @@ const LIFT_HAZARD_INSET := 0.05
 ##   the vehicle.
 ## - "roll" (`sub_40BBB0`): the vehicle `a` a tick along the floor onto the lift; done the tick it would pass `b`,
 ##   a step it doesn't take.
-## - "launch" (`sub_40BA70`): starts the pad's own animation up top (`sub_416470` slot 4, `sub_415360`); here the pad
-##   opens at the hand-over (`Game.deploy`).
+## - "launch" (`sub_40BA70`): sets the panel's slots for the vehicle going out (`sub_416470`: 5 to 9 cleared, 4 to
+##   the vehicle); done at once.
 ## - "fade" (`sub_40BB00`): the lift on up `a` a tick while the view darkens by `b` / 0x10000 a tick; done at black,
-##   and the script with it: the match fades back in (`sub_40C550`, `PlayerView.hide_pool`).
+##   and the script with it: it lets the pad's lift go up top (the lift object's hold at +112, which `sub_437E20`
+##   waits on; here `Game.deploy` at the hand-over) and the match fades back in (`sub_40C550`,
+##   `PlayerView.hide_pool`).
 ## So the upper row's lift climbs empty for 76 ticks first, every vehicle rolls on for 70 ticks (the tank and the
 ## jeep, 35 px) or 72 (the ASV and the helicopter, 36), and the lift rises 24 ticks from the upper row or 60 from
 ## the lower before 15 ticks of fade: the view hands over 184 ticks after the pick for the tank, 186 for the

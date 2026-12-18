@@ -18,6 +18,8 @@
 ##   them breaks; the guest, told of each stage change over the line, runs the same records and ends with the same map.
 ## - The guest's jeep goes down the lift on the host: the guest's view fades to black from about the 55th tick, as the
 ##   host's would (`Game.LOWER_FADE_TICK`), then its motor pool comes in from black and lights (`MotorPool.is_lit`).
+##   Up and down, the guest's own pad shows the lift as the host's does (`Game._update_hatch`): the deck level under
+##   its jeep and the hatch's halves slid aside for it on every tick, the pad shut with no deck in between and after.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/guest_prediction_test.gd
 extends "res://tests/test_base.gd"
 
@@ -60,15 +62,26 @@ func _going_down() -> void:
 	_host.troops.set_physics_process(false)
 	_host.hazards.set_physics_process(false)
 	_host.deploy(seat_h, "jeep")
+	var cell := _guest.world.cell_at(seat_g.pad.x, seat_g.pad.y)
+	var pad: Dictionary = (_guest.terrain.get("_pads") as Dictionary)[_guest.world.idx(cell.x, cell.y)]
+	var up := 0
+	var up_shown := 0
 	var waited := 0
 	while waited < 60 * 10 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0
 			and seat_h.vehicle.rising <= 0.0):
 		await physics_frame
 		waited += 1
+		if seat_g.vehicle and seat_g.vehicle.rising > 0.0:
+			up += 1
+			up_shown += int(_on_lift_deck(pad, seat_g.vehicle))
 	if seat_g.vehicle == null:
 		_check(false, "going down: the guest has its jeep")
 		await _leave()
 		return
+	_check(up > 60 and up_shown == up, "coming up: the guest's pad has the deck under its jeep and the hatch aside for it on every tick (%d of %d)" % [up_shown, up])
+	_check(_pad_shut(pad), "coming up: once up, the guest's pad is the shut hatch, no deck")
+	var down := 0
+	var down_shown := 0
 	_host._return_to_pool(seat_h)
 	var dark_at := -1
 	var pool_at := -1
@@ -77,6 +90,9 @@ func _going_down() -> void:
 	var pool := seat_g.view.pool
 	for i in range(1, 160):
 		await physics_frame
+		if is_instance_valid(seat_g.vehicle) and seat_g.vehicle.lowering > 0.0:
+			down += 1
+			down_shown += int(_on_lift_deck(pad, seat_g.vehicle))
 		if dark_at < 0 and seat_g.view.get("_dark"):
 			dark_at = i
 		if pool_at < 0 and pool.visible:
@@ -88,7 +104,22 @@ func _going_down() -> void:
 	_check(dark_at >= Game.LOWER_FADE_TICK and dark_at <= Game.LOWER_FADE_TICK + 6 and pool_at > dark_at,
 		"going down: the guest's view fades out from tick %d (at %d), then its pool shows (at %d)" % [Game.LOWER_FADE_TICK, dark_at, pool_at])
 	_check(pool_dark > 0.8 and not lit_at_once and pool.is_lit(), "going down: the guest's pool comes in from black (%.2f) and lights" % pool_dark)
+	_check(down > 40 and down_shown == down, "going down: the guest's pad has the deck under its jeep and the hatch aside for it on every tick (%d of %d)" % [down_shown, down])
+	_check(_pad_shut(pad), "going down: with the jeep in the pool, the guest's pad is the shut hatch, no deck")
 	await _leave()
+
+
+## The pad's deck is level under `v` on the lift, and its hatch's halves stand as far aside as `v` has them.
+func _on_lift_deck(pad: Dictionary, v: Vehicle) -> bool:
+	var deck := pad["deck"] as Node3D
+	var west := (pad["doors"] as Array)[0] as Node3D
+	var aside := ((pad["pos"] as Vector3).x - west.position.x - Models.SHAFT_HALF * 0.5) * MapWorld.PX_PER_WORLD
+	return deck.visible and absf(deck.position.y - 0.2 - v.position.y) < 0.0001 and absf(aside - v.hatch_slide_px()) < 0.001
+
+
+func _pad_shut(pad: Dictionary) -> bool:
+	var west := (pad["doors"] as Array)[0] as Node3D
+	return not (pad["deck"] as Node3D).visible and west.visible and absf((pad["pos"] as Vector3).x - west.position.x - Models.SHAFT_HALF * 0.5) < 0.0001
 
 
 ## Two seconds with nothing getting through either way, the guest's throttle held down all the while.

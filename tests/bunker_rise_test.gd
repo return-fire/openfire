@@ -11,6 +11,11 @@
 ## In the pool's cut each vehicle rolls along its own bay's floor onto the lift standing level with it (the lower row's
 ## jeep and ASV where the lift waits, the upper row's once it has climbed to them), then rides it up; the lift's
 ## hazard blocks keep inside its platform.
+## In the match the pad is the original's lift object: the hatch's two halves slide apart to the sides 0.3 px a tick
+## (`sub_437940`), out of sight after the 60th; the deck, the hatch over again in one piece, carries the vehicle up
+## from a tile down at 0.3 px a tick (`sub_437E20`, `sub_437E50`) and is the shut hatch the tick it is up, the 107th.
+## Going down it sinks with the vehicle and the halves slide back in over it from the 10th tick, to shut on the 70th
+## (`sub_438040`, `sub_437EF0`). The pad is not lit on the lift.
 ## The pool fades in from black and takes no pick until lit, on its 15th tick (`sub_40BC40`). Going down plays nothing
 ## and sinks the vehicle 0.3 px a tick (`sub_438040`, `sub_437EF0`); the match fades out from the 55th tick, the pool
 ## shows on the 69th (`sub_40C500`) with nothing rolling back into a bay, and fades in again.
@@ -132,7 +137,7 @@ func _lift_sounds() -> void:
 		var on_pad := ears.heard.slice(ears.heard.rfind("RAISE") + 1)
 		_check(seat.state == Game.State.DRIVING and ears.heard.count("RAISE") == 1 and on_pad.has("JEEPSTAR") == (kind == "jeep"),
 			"%s: on the pad no second Raise%s (%s)" % [kind, "; the jeep's engine starts" if kind == "jeep" else "", on_pad])
-		await _ticks(int(Vehicle.RISE_TIME * 60.0) + 10)
+		await _ticks(Vehicle.RISE_TICKS + 10)
 		var before := ears.heard.size()
 		var v := seat.vehicle
 		game._return_to_pool(seat)
@@ -215,6 +220,161 @@ func _pool_cut() -> void:
 	await process_frame
 
 
+## How far the pad's hatch halves stand apart from shut, in px each (−1 when the two differ), and whether they show.
+func _hatch(pad: Dictionary) -> Dictionary:
+	var doors: Array = pad["doors"]
+	var shut := Models.SHAFT_HALF * 0.5
+	var west := ((pad["pos"] as Vector3).x - (doors[0] as Node3D).position.x - shut) * MapWorld.PX_PER_WORLD
+	var east := ((doors[1] as Node3D).position.x - (pad["pos"] as Vector3).x - shut) * MapWorld.PX_PER_WORLD
+	var level := (doors[0] as Node3D).position.y == (doors[1] as Node3D).position.y and (doors[0] as Node3D).rotation == Vector3.ZERO
+	return {
+		"px": west if absf(west - east) < 0.0001 and level else -1.0,
+		"shown": (doors[0] as Node3D).visible and (doors[1] as Node3D).visible,
+		"hidden": not (doors[0] as Node3D).visible and not (doors[1] as Node3D).visible,
+		"clipped": (doors[0] as MeshInstance3D).material_override == pad["clip"] and (doors[1] as MeshInstance3D).material_override == pad["clip"],
+		"plain": (doors[0] as MeshInstance3D).material_override == null and (doors[1] as MeshInstance3D).material_override == null,
+	}
+
+
+## Whether `v` on the lift is cut to the gap between the hatch's halves, each `aside_px` from shut: that wide west
+## to east and no wider than the opening, the opening north to south.
+func _between_halves(v: Vehicle, aside_px: float) -> bool:
+	var rect: Vector4 = (v.get("_lift_clip") as ShaderMaterial).get_shader_parameter("clip_rect")
+	var gap := minf(aside_px / MapWorld.PX_PER_WORLD, Models.SHAFT_HALF)
+	return rect.is_equal_approx(Vector4(v.position.x - gap, v.position.z - Models.SHAFT_HALF, v.position.x + gap, v.position.z + Models.SHAFT_HALF))
+
+
+## The lift in a match (`Game._update_hatch`, `TerrainView.set_pad_lift`), against the original's lift object. At
+## rest the pad is shut and shows no deck; the deck is the hatch's two halves in one piece. Up: the deck is level
+## under the vehicle on every tick, from 32 px down at 19660 / 0x10000 px a tick (`sub_437E20`, `sub_437E50`), so up
+## on the 107th; the halves slide apart that much a tick too (`sub_437B80` counts the ticks), shown only over the
+## opening, and are out of sight after the 60th (`sub_437940`: while 19660 × the count is under 1179648); on the
+## tick the lift is up the pad is the shut hatch again and the deck gone. Down: the deck is at the top with the
+## halves out of sight on the first tick, sinks the same rate under the vehicle, and the halves come back on the
+## 10th tick (the count runs down from 70, `sub_438040`), 3 px apart each on the 60th; shut, and no deck, once the
+## vehicle is in the pool. The pad is not lit on the lift either way (nor does a fire button take a vehicle down
+## before the lift is up), and the vehicle shows only between the halves, which the original draws over it
+## (`Vehicle._sync_lift_clip`).
+func _lift_deck() -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.start(_arena(), Game.Mode.HOTSEAT)
+	game.hazards.set_physics_process(false)
+	await process_frame
+	var seat: Game.Seat = game.seats[0]
+	var cell := game.world.cell_at(seat.pad.x, seat.pad.y)
+	var pad: Dictionary = (game.terrain.get("_pads") as Dictionary)[game.world.idx(cell.x, cell.y)]
+	var deck := pad["deck"] as MeshInstance3D
+	var rate := 19660.0 / 65536.0
+	var at_rest := _hatch(pad)
+	_check(not deck.visible and at_rest["shown"] and absf(at_rest["px"]) < 0.0001 and at_rest["plain"], "at rest the pad is shut and shows no deck")
+	var halves := AABB()
+	var faces := 0
+	for side: float in [-1.0, 1.0]:
+		var half := Models.pad_door(seat.team, side)
+		var box := half.get_aabb()
+		box.position.x += side * Models.SHAFT_HALF * 0.5
+		halves = box if side < 0.0 else halves.merge(box)
+		faces += half.get_faces().size()
+	_check(deck.mesh.get_aabb().is_equal_approx(halves) and deck.mesh.get_faces().size() == faces and is_equal_approx(halves.size.x, Models.SHAFT_HALF * 2.0),
+		"the deck is the hatch's two halves in one piece, the opening across (%s)" % deck.mesh.get_aabb())
+	var rect: Vector4 = (pad["clip"] as ShaderMaterial).get_shader_parameter("clip_rect")
+	var mid: Vector3 = pad["pos"]
+	_check(rect.is_equal_approx(Vector4(mid.x - Models.SHAFT_HALF, mid.z - Models.SHAFT_HALF, mid.x + Models.SHAFT_HALF, mid.z + Models.SHAFT_HALF)),
+		"a sliding half is cut to the opening (%s)" % rect)
+
+	game.deploy(seat, "jeep")
+	var v := seat.vehicle
+	await physics_frame  # before the ride's first tick
+	var ticks := 0
+	var level := 0
+	var on_rate := 0
+	var slid := 0
+	var last_seen := 0
+	var lit := 0
+	var between := 0
+	var refused := false
+	var first := {}
+	while ticks < 200:
+		await physics_frame
+		if not is_instance_valid(v) or v.rising == 0.0:
+			break
+		ticks += 1
+		var down_px := -v.position.y * MapWorld.PX_PER_WORLD
+		var h := _hatch(pad)
+		if ticks == 1:
+			first = {"down": down_px, "px": h["px"], "shown": h["shown"]}
+		if deck.visible and absf(deck.position.y - 0.2 - v.position.y) < 0.0001:
+			level += 1
+		if absf(down_px - (32.0 - ticks * rate)) < 0.001:
+			on_rate += 1
+		if absf(h["px"] - ticks * rate) < 0.001 and h["clipped"] and (h["shown"] if ticks <= 60 else h["hidden"]):
+			slid += 1
+		if h["shown"]:
+			last_seen = ticks
+		if pad["lit"]:
+			lit += 1
+		between += int(_between_halves(v, h["px"]))
+		if ticks == 50:
+			refused = not game._pad_request(seat, {"primary": true}) and seat.state == Game.State.DRIVING and v.lowering == 0.0
+			seat.fire_held = false
+	_check(is_instance_valid(v) and refused, "up: a fire button does not take the jeep back down before the lift is up")
+	if not is_instance_valid(v):
+		game.queue_free()
+		await process_frame
+		return
+	_check(first.get("shown", false) and absf(first["px"] - rate) < 0.001 and absf(first["down"] - (32.0 - rate)) < 0.001,
+		"up: at the hand-over the hatch is shut over the deck, a tile down (%.2f px apart, %.1f px down)" % [first.get("px", -1.0), first.get("down", -1.0)])
+	_check(ticks == 106 and level == ticks and on_rate == ticks, "up: the deck is level under the jeep on every tick, 0.3 px a tick (%d and %d of %d)" % [level, on_rate, ticks])
+	_check(slid == ticks and last_seen == 60, "up: the halves slide apart 0.3 px a tick, cut to the opening, in sight until the 60th tick (%d of %d, last %d)" % [slid, ticks, last_seen])
+	_check(lit == 0, "up: the pad is not lit on the lift (%d ticks)" % lit)
+	_check(between == ticks, "up: the jeep shows only between the halves, never past the opening (%d of %d)" % [between, ticks])
+	var up := _hatch(pad)
+	_check(v.rising == 0.0 and v.position.y == 0.0 and not deck.visible and up["shown"] and absf(up["px"]) < 0.0001 and up["plain"],
+		"up: on the 107th tick the lift is up, the pad the shut hatch and the deck gone (%.2f px apart)" % up["px"])
+	_check(not pad["lit"] and v.horizontal_speed == v.move_speed / 2.0, "up: the jeep rolls off at once and the pad does not light under it for a tick (%.1f wu/s)" % v.horizontal_speed)
+
+	await _ticks(30)
+	game._return_to_pool(seat)
+	ticks = 0
+	level = 0
+	on_rate = 0
+	slid = 0
+	lit = 0
+	between = 0
+	var first_seen := 0
+	var at_60 := -1.0
+	while ticks < 200:
+		await physics_frame
+		if seat.state != Game.State.LOWERING:
+			break
+		ticks += 1
+		var down_px := -v.position.y * MapWorld.PX_PER_WORLD
+		var h := _hatch(pad)
+		if deck.visible and absf(deck.position.y - 0.2 - v.position.y) < 0.0001:
+			level += 1
+		if ticks == seat.lower_tick and absf(down_px - ticks * rate) < 0.001:
+			on_rate += 1
+		if absf(h["px"] - (70 - ticks) * rate) < 0.001 and h["clipped"] and (h["shown"] if ticks >= 10 else h["hidden"]):
+			slid += 1
+		if h["shown"] and first_seen == 0:
+			first_seen = ticks
+		if ticks == 60:
+			at_60 = h["px"]
+		if pad["lit"]:
+			lit += 1
+		between += int(_between_halves(v, h["px"]))
+	_check(ticks == Game.LOWER_POOL_TICK - 1 and level == ticks and on_rate == ticks, "down: the deck is level under the jeep on every tick, 0.3 px a tick (%d and %d of %d)" % [level, on_rate, ticks])
+	_check(slid == ticks and first_seen == 10, "down: the halves are out of sight until the 10th tick, then slide in 0.3 px a tick (%d of %d, first %d)" % [slid, ticks, first_seen])
+	_check(absf(at_60 - 3.0) < 0.001, "down: 3 px apart each on the 60th tick (%.2f)" % at_60)
+	_check(lit == 0, "down: the pad is not lit on the lift (%d ticks)" % lit)
+	_check(between == ticks, "down: the jeep shows only between the halves, never past the opening (%d of %d)" % [between, ticks])
+	var below := _hatch(pad)
+	_check(not deck.visible and below["shown"] and absf(below["px"]) < 0.0001 and below["plain"], "down: the pad is shut and the deck gone once the vehicle is in the pool")
+	game.queue_free()
+	await process_frame
+
+
 ## Picks `kind` every tick until the pool would take one; at how many of its levels of light it refused (the ticks
 ## it had shown for before we looked count as refused), or 0 if a pick went through before it was lit.
 func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
@@ -234,6 +394,7 @@ func _initialize() -> void:
 	_plans()
 	await _lift_sounds()
 	await _pool_cut()
+	await _lift_deck()
 	var game := Game.new()
 	root.add_child(game)
 	game.start(_arena(), Game.Mode.HOTSEAT)
@@ -260,7 +421,7 @@ func _initialize() -> void:
 	_check(cam.is_rising() and cam.rotation.x < deg_to_rad(-80.0), "the camera looks straight down at the pad (%.0f°)" % rad_to_deg(-cam.rotation.x))
 	var start_reach := cam.position.distance_to(MapWorld.to_3d(v.x, v.z))
 	_check(start_reach > cam.distance * 1.5, "from much further off than it follows (%.0f against %.0f)" % [start_reach, cam.distance])
-	await _ticks(int(Vehicle.RISE_TIME * 60.0) - 2)
+	await _ticks(Vehicle.RISE_TICKS - 2)
 	_check(v.rising > 0.0 and v.rotor_unfold == 0.0, "still folded while the lift rises")
 	var low_reach := cam.position.distance_to(MapWorld.to_3d(v.x, v.z))
 	_check(low_reach < start_reach * 0.6 and cam.rotation.x > deg_to_rad(-70.0), "by the top the camera has closed in and dropped (%.0f, %.0f°)" % [low_reach, rad_to_deg(-cam.rotation.x)])

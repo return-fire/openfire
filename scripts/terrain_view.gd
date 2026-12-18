@@ -24,7 +24,8 @@ var _props := {}  # cell index -> MeshInstance3D
 var _decks := {}  # cell index -> MeshInstance3D
 var _broken := {}  # destroyed bridge cells that have thrown their planks (once)
 var _stubs := {}  # destroyed bridge cell → its stubs (`_rebuild_stubs`)
-## Bunker lift doors: cell index -> {left, right, open_for (seconds the doors stay open)}.
+## Bunker pads: cell index -> {doors (the hatch's two halves), deck (the lift's), clip, pos, slide, down, team, lit}
+## (`set_pad_lift`, `set_pad_lit`).
 var _pads := {}
 ## Palms and trees that sway in the wind: cell index -> MeshInstance3D.
 var _swaying := {}
@@ -695,14 +696,28 @@ func _refresh_cell(col: int, row: int) -> void:
 		shaft.mesh = Models.bunker_shaft()
 		shaft.position = pos
 		add_child(shaft)
+		# The hatch's two halves and the lift's deck move in the physics tick (`set_pad_lift`), as the vehicle on the
+		# deck does, so they glide between ticks with it.
 		var doors := []
 		for sgn in [-1.0, 1.0]:
 			var d := MeshInstance3D.new()
 			d.mesh = Models.pad_door(team, sgn)
 			d.position = pos + Vector3(sgn * Models.SHAFT_HALF * 0.5, 0.2, 0)
+			d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 			add_child(d)
 			doors.append(d)
-		_pads[i] = {"doors": doors, "pos": pos, "open": 0.0, "hold": 0.0, "team": team, "lit": false}
+		var deck := MeshInstance3D.new()
+		deck.mesh = Models.pad_deck(team)
+		deck.position = pos + Vector3(0, 0.2, 0)
+		deck.visible = false
+		deck.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+		add_child(deck)
+		# A half sliding aside shows only over the opening: the rest of it is under the frame.
+		var clip := ShaderMaterial.new()
+		clip.shader = preload("res://shaders/lift_clip.gdshader")
+		var o := Models.SHAFT_HALF
+		clip.set_shader_parameter("clip_rect", Vector4(pos.x - o, pos.z - o, pos.x + o, pos.z + o))
+		_pads[i] = {"doors": doors, "deck": deck, "clip": clip, "pos": pos, "slide": 0.0, "down": -1.0, "team": team, "lit": false}
 
 	# Gate leaves on intact gates: two half-walls that slide apart.
 	var gate: Dictionary = _booms.get(i, {})
@@ -806,12 +821,42 @@ func _rebuild_stubs(col: int, row: int) -> void:
 	_stubs[i] = holder
 
 
-## Open the lift doors on the bunker pad at world (x, z) for `seconds`, then shut them.
-func open_pad(at: Vector2, seconds: float) -> void:
+## The hatch's halves are out of sight once slid this far apart, in px: `sub_437940` draws them while 0.3 px × the
+## lift's count is under 1179648 / 0x10000.
+const HATCH_GONE_PX := 18.0
+## A part of the lift glides between ticks when it has moved less than this (a tick's travel is 0.04); further, or
+## coming into sight, it is there at once.
+const LIFT_GLIDE := 0.25
+
+
+## The lift of the bunker pad at world (x, z), as the original's lift object draws it: the hatch's two halves slid
+## `slide_px` apart, each to its side under the frame (`sub_437940`), and the deck `down` below the pad with the
+## vehicle on it (`sub_437A10`). No deck for a negative `down`: up, the deck is the shut hatch. Called every tick
+## (`Game._update_hatch`).
+func set_pad_lift(at: Vector2, slide_px: float, down: float) -> void:
 	var c := world.cell_at(at.x, at.y)
 	var p: Dictionary = _pads.get(world.idx(c.x, c.y), {})
-	if not p.is_empty():
-		p["hold"] = seconds + 0.3
+	if p.is_empty() or (p["slide"] == slide_px and p["down"] == down):
+		return
+	p["slide"] = slide_px
+	p["down"] = down
+	var pos: Vector3 = p["pos"]
+	_move_lift_part(p["deck"], pos + Vector3(0, 0.2 - maxf(down, 0.0), 0), down >= 0.0)
+	var doors: Array = p["doors"]
+	var slide := maxf(slide_px, 0.0) / MapWorld.PX_PER_WORLD
+	for d in 2:
+		var sgn := -1.0 if d == 0 else 1.0
+		var door := doors[d] as MeshInstance3D
+		door.material_override = p["clip"] if slide > 0.0 else null
+		_move_lift_part(door, pos + Vector3(sgn * (Models.SHAFT_HALF * 0.5 + slide), 0.2, 0), slide_px < HATCH_GONE_PX)
+
+
+func _move_lift_part(part: Node3D, to: Vector3, shown: bool) -> void:
+	var jump := not part.visible or part.position.distance_squared_to(to) > LIFT_GLIDE * LIFT_GLIDE
+	part.position = to
+	part.visible = shown
+	if shown and jump:
+		part.reset_physics_interpolation()
 
 
 ## Light the bunker pad at world (x, z) (its plates a lighter team shade) while its player can go down, as the
@@ -825,6 +870,7 @@ func set_pad_lit(at: Vector2, lit: bool) -> void:
 	var doors: Array = p["doors"]
 	for d in 2:
 		(doors[d] as MeshInstance3D).mesh = Models.pad_door(p["team"], -1.0 if d == 0 else 1.0, lit)
+	(p["deck"] as MeshInstance3D).mesh = Models.pad_deck(p["team"], lit)
 
 
 ## Raise (true) or lower a gate's barrier. Returns true when that changes what the gate is doing.
@@ -838,19 +884,6 @@ func set_gate_open(cell: Vector2i, open: bool) -> bool:
 
 func _process(dt: float) -> void:
 	_wave += dt
-	for p in _pads.values():
-		p["hold"] = maxf(0.0, p["hold"] - dt)
-		p["open"] = move_toward(p["open"], 1.0 if p["hold"] > 0.0 else 0.0, dt * 2.5)
-		var doors: Array = p["doors"]
-		var pos: Vector3 = p["pos"]
-		# Trapdoors: each half swings down into the shaft about its outer edge.
-		var o: float = p["open"]
-		for d in 2:
-			var sgn := -1.0 if d == 0 else 1.0
-			var door := doors[d] as Node3D
-			var half := Models.SHAFT_HALF * 0.5
-			door.position = pos + Vector3(sgn * (half + o * (half - 0.075)), 0.2 - o * (half + 0.005), 0)
-			door.rotation.z = sgn * o * PI / 2
 	for b in _booms.values():
 		# `GATE_SLIDE_SEC` 0.5 each way; the leaves part by 15/16 of a half tile.
 		var was: float = b["angle"]

@@ -268,11 +268,16 @@ func is_airborne() -> bool:
 	return kind == "helicopter" and altitude > 1.0
 
 
+## The bunker lift moves 0.3 px a tick, up (`sub_437E50`) and down (`sub_437EF0`): 19660 / 0x10000.
+const LIFT_PX_PER_TICK := 19660.0 / 65536.0
+## Up, its deck starts a tile below the pad (`sub_437E20`: z −32 px) …
+const RISE_DEPTH := 32.0 / MapWorld.PX_PER_WORLD
+## … so it is up on the 107th tick (32 px at 0.3 a tick is 106.7).
+const RISE_TICKS := 107
+const RISE_TIME := RISE_DEPTH * MapWorld.PX_PER_WORLD / LIFT_PX_PER_TICK / 60.0
 ## Jeep leaves the bunker at half its top speed (`launchJeepFromBunker`).
 ## Seconds left of the ride up out of the bunker; controls are held until the lift arrives.
 var rising := 0.0
-const RISE_TIME := 98.0 / 60.0  # the original's jeep launch lock (98 ticks)
-const RISE_DEPTH := 2.6
 
 
 func launch_from_bunker() -> void:
@@ -286,9 +291,43 @@ func launch_from_bunker() -> void:
 var _pending_launch := false
 ## Seconds left of the ride down into the bunker (`Game.LOWER_POOL_TICK` sends it below before this reaches 0).
 var lowering := 0.0
-## Down the lift the vehicle sinks 0.3 px a tick (`sub_437EF0`: 19660 / 0x10000), over the 70 ticks `sub_438040` gives it.
-const LOWER_TIME := 70.0 / 60.0
-const LOWER_PX_PER_TICK := 19660.0 / 65536.0
+## Down the lift the vehicle sinks over the 70 ticks `sub_438040` gives it (the hatch's count, shut at 0).
+const LOWER_TICKS := 70
+const LOWER_TIME := LOWER_TICKS / 60.0
+
+
+## Riding the bunker lift, up or down.
+func on_lift() -> bool:
+	return (rising > 0.0 or lowering > 0.0) and not is_destroyed()
+
+
+## Shown on the middle of the lift at once, as the original puts it on its lift object: it doesn't glide there from
+## where it stood on the pad over the next tick.
+func center_on_lift() -> void:
+	_sync_visual()
+	reset_physics_interpolation()
+
+
+## How far below the pad the lift has it, in px: 0 once it is up.
+func lift_drop_px() -> float:
+	var ticks := rising * 60.0
+	if lowering > 0.0:
+		ticks += (LOWER_TIME - lowering) * 60.0
+	return ticks * LIFT_PX_PER_TICK
+
+
+## The same in world units.
+func lift_drop() -> float:
+	return lift_drop_px() / MapWorld.PX_PER_WORLD
+
+
+## How far each half of the pad's hatch stands aside while the lift has the vehicle, in px. The halves slide 0.3 px
+## a tick, as the lift moves (`sub_437940`: 19660 × the lift's count): apart from shut on the way up (`sub_437B80`
+## counts up from 0 on every tick of `sub_437E50`), and shut again 70 ticks into the way down (`sub_438040` sets
+## the count to 70, `sub_437EF0` counts it down).
+func hatch_slide_px() -> float:
+	var shut_px := LOWER_TICKS * LIFT_PX_PER_TICK if lowering > 0.0 else RISE_DEPTH * MapWorld.PX_PER_WORLD
+	return shut_px - lift_drop_px()
 
 
 # ── per-frame ─────────────────────────────────────────────────────────────────
@@ -308,9 +347,12 @@ func tick(dt: float, input: Dictionary) -> void:
 	if rising > 0.0:
 		rising = maxf(0.0, rising - dt)
 		if rising == 0.0 and _pending_launch:
-			# The jeep leaves the pad at half its top speed once its engine has started.
+			# The jeep leaves the pad at half its top speed once its engine has started: that is its speed from this
+			# tick on, before it has moved, so the pad doesn't light under it for a tick (`Game._can_go_down`).
 			_pending_launch = false
 			drive_speed = move_speed / 2.0
+			vel = Vector2(sin(heading), cos(heading)) * drive_speed
+			horizontal_speed = drive_speed
 		if kind == "helicopter":
 			_update_rotor(dt)
 		_sync_visual()
@@ -895,9 +937,7 @@ func sound_at() -> Vector3:
 
 
 func _sync_visual() -> void:
-	var y := altitude - _sink_px / MapWorld.PX_PER_WORLD - ease(rising / RISE_TIME, 2.0) * RISE_DEPTH
-	if lowering > 0.0:
-		y -= (LOWER_TIME - lowering) * 60.0 * LOWER_PX_PER_TICK / MapWorld.PX_PER_WORLD
+	var y := altitude - _sink_px / MapWorld.PX_PER_WORLD - lift_drop()
 	if kind != "helicopter" and world.water_level(x, z) > 0 and _sink_px == 0.0:
 		y = TerrainView.WATER_Y + 0.05  # floating / wading
 	position = MapWorld.to_3d(x + net_offset.x, z + net_offset.y, y)
@@ -1020,24 +1060,26 @@ var _lift_clipped := false
 
 
 ## While the vehicle rides the bunker lift (up or down), clip it to the shaft opening round it, like the original's
-## pit: nothing hangs over the ground round the pad until it is all the way up.
+## pit: nothing hangs over the ground round the pad until it is all the way up. And to the gap between the hatch's
+## halves, which the original draws over the vehicle: nothing tall stands up through a half sliding across it.
 func _sync_lift_clip() -> void:
-	var on_lift := (rising > 0.0 or lowering > 0.0) and not is_destroyed()
-	if on_lift:
+	var riding := on_lift()
+	if riding:
 		if _lift_clip == null:
 			_lift_clip = ShaderMaterial.new()
 			_lift_clip.shader = preload("res://shaders/lift_clip.gdshader")
 		var h := Models.SHAFT_HALF
-		_lift_clip.set_shader_parameter("clip_rect", Vector4(position.x - h, position.z - h, position.x + h, position.z + h))
-	if on_lift == _lift_clipped:
+		var gap := clampf(hatch_slide_px() / MapWorld.PX_PER_WORLD, 0.0, h)
+		_lift_clip.set_shader_parameter("clip_rect", Vector4(position.x - gap, position.z - h, position.x + gap, position.z + h))
+	if riding == _lift_clipped:
 		return
-	_lift_clipped = on_lift
+	_lift_clipped = riding
 	for c in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := c as MeshInstance3D
 		if mi.name == "Blur":
-			mi.visible = not on_lift
+			mi.visible = not riding
 		else:
-			mi.material_override = _lift_clip if on_lift else (Models._lamp_mat if mi.name == "Lamps" else null)
+			mi.material_override = _lift_clip if riding else (Models._lamp_mat if mi.name == "Lamps" else null)
 
 
 static var _lift_clip_kept: ShaderMaterial
