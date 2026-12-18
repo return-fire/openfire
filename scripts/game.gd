@@ -506,10 +506,12 @@ func _begin_launch(seat: Seat, kind: String) -> void:
 		return
 	seat.state = State.LAUNCHING
 	seat.launch_kind = kind
-	seat.launch_timer = MotorPool.LAUNCH_TIME
+	seat.launch_timer = MotorPool.launch_time(kind)
 	if seat.view:
 		seat.view.pool.play_launch(kind)
-	_sfx_seat(seat, "PRERAIS")
+	# The bay's lift script (`sub_40B980` steps): the upper row's starts PreRaise at full rate as the empty lift climbs
+	# to it, then (both rows) PreRaise at 0.75 as the vehicle rolls on.
+	_sfx_seat(seat, "PRERAIS_CLIMB" if MotorPool.climb_time(kind) > 0.0 else "PRERAIS")
 
 
 func deploy(seat: Seat, kind: String) -> void:
@@ -732,8 +734,11 @@ func _physics_process(dt: float) -> void:
 				pool_action(seat, "pick", pick)
 			continue
 		if seat.state == State.LAUNCHING:
-			# The bay's lift script (`sub_40B980`): PreRaise while the vehicle rolls on (`_begin_launch`), then Raise as
-			# the lift starts up, on through the rise to the pad.
+			# The bay's lift script (`sub_40B980`): after the upper row's climb (`_begin_launch`), PreRaise while the
+			# vehicle rolls on, then Raise as the lift starts up, on through the rise to the pad.
+			var rolls_at := MotorPool.LAUNCH_TIME
+			if seat.launch_timer > rolls_at and seat.launch_timer - dt <= rolls_at:
+				_sfx_seat(seat, "PRERAIS")
 			var rises_at := MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME
 			if seat.launch_timer > rises_at and seat.launch_timer - dt <= rises_at:
 				_sfx_seat(seat, "RAISE")

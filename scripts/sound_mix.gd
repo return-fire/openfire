@@ -40,7 +40,7 @@ const SILENT := -10000
 ## loops (+11 bit 0)]. One file can serve several records: Click is GClick and HeliClick, Servo is the ASV's Reload
 ## and the Servo, Missle is Missle (ASV and turret missiles) and LargeMissle (helicopter and submarine missiles, weapon
 ## table `0x453610` +0x30). On PC every record plays at its file's own rate (`sub_42CF00` sets only volume and pan; the
-## record's rate never reaches DirectSound), the bunker lift's two apart (`Audio.RATED`).
+## record's rate never reaches DirectSound), the bunker lift's sounds apart (`Audio.RATED`).
 const RECORDS := {
 	"BUTTON": ["BUTTON", 0x1111, 150, 140, 10, false],
 	"BOOM": ["BOOM", 0x1777, 199, 150, 60, false],
@@ -66,6 +66,7 @@ const RECORDS := {
 	"LAUGH": ["LAUGH", 0x2ccc, 200, 200, 10, false],
 	"RAISE": ["RAISE", 0xccc, 150, 140, 60, false],
 	"PRERAIS": ["PRERAIS", 0xccc, 150, 140, 60, false],
+	"PRERAIS_CLIMB": ["PRERAIS", 0xccc, 150, 140, 60, false],  # the same record, at the upper row's climb rate (`Audio.RATED`)
 	"SERVO": ["SERVO", 0x1555, 200, 150, 30, false],
 	"SPLASH": ["SPLASH", 0x1111, 180, 150, 20, false],
 	"METALHIT": ["METALHI", 0xeee, 180, 150, 20, false],

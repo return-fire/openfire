@@ -4,8 +4,9 @@
 ## folds them again before the pad takes it down (`sub_41D730`, `sub_41D840`). The camera starts straight down over
 ## the pad from far off, closes in low on the lift as it rises, stays a while, then eases back out to the follow
 ## (`sub_437D80`, `sub_437DD0`, `sub_419C30`). A guest sees the host's blades as the host has them. The lift's
-## sounds (`sub_40B980`): PreRaise as the vehicle rolls on, Raise as the lift starts up (not when the vehicle reaches
-## the pad), the jeep's engine start on the pad; going down plays nothing (`sub_438040`).
+## sounds (`sub_40B980`): for the upper row's tank, PreRaise at full rate as the empty lift climbs to it from its rest
+## at the lower row, then (both rows) PreRaise as the vehicle rolls on, Raise as the lift starts up (not when the vehicle
+## reaches the pad), the jeep's engine start on the pad; going down plays nothing (`sub_438040`).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/bunker_rise_test.gd
 extends "res://tests/test_base.gd"
 
@@ -49,8 +50,14 @@ func _lift_sounds() -> void:
 		await process_frame
 		var seat: Game.Seat = game.seats[0]
 		game.pool_action(seat, "pick", Game.KINDS.find(kind))
+		var climb := int(round(MotorPool.climb_time(kind) * 60.0))
+		_check(climb == (76 if kind == "tank" else 0), "%s: the empty lift climbs to it for %d ticks" % [kind, climb])
+		if climb > 0:
+			await _ticks(climb - 5)
+			_check(ears.heard == ["PRERAIS_CLIMB"], "%s: PreRaise at full rate while the empty lift climbs to the upper row (%s)" % [kind, ears.heard])
+			await _ticks(5)
 		await _ticks(5)
-		_check(ears.heard.has("PRERAIS") and not ears.heard.has("RAISE"), "%s: PreRaise as it rolls onto the lift (%s)" % [kind, ears.heard])
+		_check(ears.heard.slice(1 if climb > 0 else 0) == ["PRERAIS"], "%s: PreRaise as it rolls onto the lift (%s)" % [kind, ears.heard])
 		await _ticks(int(MotorPool.ROLL_TIME * 60.0))
 		_check(ears.heard.count("RAISE") == 1 and seat.state == Game.State.LAUNCHING, "%s: Raise as the lift starts up, still in the bunker" % kind)
 		await _ticks(int((MotorPool.LAUNCH_TIME - MotorPool.ROLL_TIME) * 60.0) + 5)

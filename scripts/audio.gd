@@ -197,10 +197,12 @@ static func _read_wav(bytes: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
-## The sounds the original does play at a set rate, and cuts short: the bunker lift's (`sub_40B980`, 11000 Hz × the
-## lift script's factor through `sub_42D940`): PreRaise at 0.75 (8250 Hz) stopped after 46 ticks, Raise at 0.85
-## (9350 Hz) after 240. [pitch against the file's own 11025 Hz, seconds].
-const RATED := {"PRERAIS": [8250.0 / 11025.0, 46.0 / 60.0], "RAISE": [9350.0 / 11025.0, 240.0 / 60.0]}
+## The sounds the original does play at a set rate, and cuts short, by record (`SoundMix.RECORDS`): the bunker lift's
+## (`sub_40B980`, 11000 Hz × the lift script's factor through `sub_42D940`): PreRaise at 1.0 (11000 Hz) stopped after
+## 66 ticks while the empty lift climbs to the upper row, PreRaise at 0.75 (8250 Hz) after 46 as the vehicle rolls on,
+## Raise at 0.85 (9350 Hz) after 240. [pitch against the file's own 11025 Hz, seconds].
+const RATED := {"PRERAIS_CLIMB": [11000.0 / 11025.0, 66.0 / 60.0], "PRERAIS": [8250.0 / 11025.0, 46.0 / 60.0],
+	"RAISE": [9350.0 / 11025.0, 240.0 / 60.0]}
 ## Quieter than this is silence here (DirectSound goes down to −100 dB).
 const FLOOR_DB := -80.0
 
@@ -320,7 +322,7 @@ func _begin(v: SoundMix.Voice) -> bool:
 	if s == null or free < 0:
 		_stop(v)
 		return false
-	var pitch: float = RATED[v.file][0] if RATED.has(v.file) else _rate.get(v, 1.0)
+	var pitch: float = RATED[v.record][0] if RATED.has(v.record) else _rate.get(v, 1.0)
 	var pair: Array = _pairs[free]
 	for side in 2:
 		var p: AudioStreamPlayer = pair[side]
@@ -328,7 +330,7 @@ func _begin(v: SoundMix.Voice) -> bool:
 		p.pitch_scale = pitch
 		p.volume_db = FLOOR_DB
 		p.play()
-	_playing[v] = [free, mix.clock, RATED[v.file][1] if RATED.has(v.file) else 0.0]
+	_playing[v] = [free, mix.clock, RATED[v.record][1] if RATED.has(v.record) else 0.0]
 	return true
 
 

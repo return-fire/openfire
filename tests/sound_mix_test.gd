@@ -225,7 +225,8 @@ func _gate_shut() -> void:
 
 
 ## `Audio` with its players (made to play here, though a headless run is silent): a near explosion takes a pair, each
-## side on its own copy at the mix's volume; one too far is dropped; an engine loop is held at its rate, then stopped.
+## side on its own copy at the mix's volume; one too far is dropped; an engine loop is held at its rate, then stopped;
+## the lift's PreRaise plays at the rate and for the time its record asks.
 func _audio() -> void:
 	if not FileAccess.file_exists(GamePaths.sound_dir().path_join("wav/BOOM.wav")) or not Progress.setting("sound", true):
 		print("(no sound files here, or sound is off: Audio's players weren't checked)")
@@ -255,6 +256,13 @@ func _audio() -> void:
 	a.hold("engine:0", "")
 	a._process(1.0 / 60.0)
 	_check(tread != null and tread.ended and not a._playing.has(tread) and not a.is_holding("engine:0"), "…and stops when asked")
+	# The bunker lift's PreRaise, one record at two rates: full (11000 Hz) as the empty lift climbs, 0.75 as it rolls on.
+	for c in [["PRERAIS_CLIMB", 11000.0 / 11025.0, 66.0 / 60.0], ["PRERAIS", 8250.0 / 11025.0, 46.0 / 60.0]]:
+		a.play(c[0])
+		var lift: SoundMix.Voice = a.mix.voices.back() if not a.mix.voices.is_empty() else null
+		var played: bool = lift != null and lift.record == c[0] and a._playing.has(lift)
+		_check(played and lift.file == "PRERAIS" and is_equal_approx(a._pairs[a._playing[lift][0]][0].pitch_scale, c[1])
+			and is_equal_approx(float(a._playing[lift][2]), c[2]), "%s plays PreRaise at %.3f, cut after %.2f s" % [c[0], c[1], c[2]])
 	for w in a._playing.keys():
 		a._stop(w)
 	await Audio.let_go(self)

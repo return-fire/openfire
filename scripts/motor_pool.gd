@@ -15,6 +15,11 @@ const SHAFT_BOTTOM := -12.4
 const LAUNCH_TIME := 1.9
 ## Launching: the vehicle rolls onto the lift for this long, then the lift rises (the Raise sound starts there).
 const ROLL_TIME := 0.7
+## The lift waits at the lower row, the jeep's and the ASV's floor, whatever bay is picked (`sub_40C400` puts it 110 px
+## down). For the helicopter and the tank on the upper row it first climbs there empty, at the original's steady 0.5 px
+## a tick from 110 to 72 px (their bay scripts' `sub_40BC00` step: 76 ticks), before the vehicle rolls on.
+const REST_Y := -11.4
+const CLIMB_TIME := 76.0 / 60.0
 const RETURN_TIME := 1.6
 ## Rock strata, top to bottom (the reference cutaway): topsoil, ochre clay, banded sandstone, grey shale, dark rock.
 const EARTH := [Color(0.42, 0.3, 0.2), Color(0.55, 0.42, 0.24), Color(0.5, 0.34, 0.22), Color(0.6, 0.48, 0.3), Color(0.38, 0.36, 0.34), Color(0.3, 0.27, 0.25)]
@@ -207,6 +212,7 @@ func _build_shaft() -> void:
 		p.box(Vector3(-SHAFT_HALF + 0.3 + i * 0.52, 0.01, -0.2), Vector3(0.26, 0.03, 0.3), Models.HAZARD if i % 2 == 0 else Models.DARK)
 	p.box(Vector3(0, -0.6, -6.6), Vector3(0.8, 0.8, 0.6), STEEL)
 	_lift.add_child(p.instance("Platform"))
+	_lift.position = Vector3(0, REST_Y, 0)
 	_stage.add_child(_lift)
 
 
@@ -480,6 +486,17 @@ func play_launch(kind: String) -> void:
 	_anim = {"type": "launch", "kind": kind, "t": 0.0}
 
 
+## How long the empty lift climbs to `kind`'s bay before it rolls on: the upper row's (the helicopter's and the
+## tank's scripts, `0x449B10` and `0x449BC8`), none for the lower.
+static func climb_time(kind: String) -> float:
+	return CLIMB_TIME if kind in ["helicopter", "tank"] else 0.0
+
+
+## From the pick until the vehicle is on the pad: the climb (upper row), the roll and the rise.
+static func launch_time(kind: String) -> float:
+	return climb_time(kind) + LAUNCH_TIME
+
+
 func play_return(kind: String) -> void:
 	_anim = {"type": "return", "kind": kind, "t": 0.0}
 	var v: Node3D = _vehicles[kind]
@@ -492,6 +509,7 @@ func set_active(active: bool) -> void:
 	if not active:
 		_anim = {}
 		_reset_vehicles()
+		_lift.position = Vector3(0, REST_Y, 0)  # back at rest when the pool next shows
 
 
 func _reset_vehicles() -> void:
@@ -526,21 +544,24 @@ func _process(dt: float) -> void:
 			for i in leds.size():
 				var lit: bool = on and i % 3 == phase
 				((leds[i] as MeshInstance3D).mesh.material as StandardMaterial3D).albedo_color = Color(1.0, 0.15, 0.1) if lit else Color(0.3, 0.05, 0.05)
-	_animate(dt, sel_kind)
+	_animate(dt)
 
 
-## Lift parks at the chosen bay's level; launch/return animations move the vehicle along floor → lift → surface.
-func _animate(dt: float, sel_kind: String) -> void:
-	var bay: Vector2 = BAYS[sel_kind]
+## The lift waits at the lower row (`REST_Y`); launch/return animations move the vehicle along floor → lift → surface.
+func _animate(dt: float) -> void:
 	if _anim.is_empty():
-		_lift.position = _lift.position.lerp(Vector3(0, bay.y, 0), 1.0 - exp(-5.0 * dt))
+		_lift.position = _lift.position.lerp(Vector3(0, REST_Y, 0), 1.0 - exp(-5.0 * dt))
 		return
 	var kind: String = _anim["kind"]
 	var b: Vector2 = BAYS[kind]
 	var v: Node3D = _vehicles[kind]
 	_anim["t"] += dt
-	var t: float = _anim["t"]
-	if _anim["type"] == "launch":
+	var climb := climb_time(kind) if _anim["type"] == "launch" else 0.0
+	var t: float = _anim["t"] - climb
+	if t < 0.0:
+		# The empty lift climbs to the upper row at a steady speed; the vehicle waits in its bay.
+		_lift.position = Vector3(0, lerpf(REST_Y, b.y, _anim["t"] / climb), 0)
+	elif _anim["type"] == "launch":
 		var drive := clampf(t / 0.6, 0.0, 1.0)
 		var rise := clampf((t - ROLL_TIME) / (LAUNCH_TIME - ROLL_TIME), 0.0, 1.0)
 		var y := lerpf(b.y, 1.2, ease(rise, -2.0))
