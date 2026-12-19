@@ -3,6 +3,11 @@
 ## that holds the radar plate (hinged on the left) and the gauge plate (fuel and ammo wells, LEDs, the jeep beacon).
 ## Armour is the radar's damage dot. The jeep has no radar: its plate shows the dash dial from its console art
 ## (tile 1944) instead. Everything is drawn here; no original art.
+##
+## It stays lit and in place between the match and the motor pool, as the original's does: only the view above it
+## fades. In the pool the bay shows the pool's screen (`PoolScreen`); as the lift starts up with a vehicle its plates
+## slide up over that, dark and empty, and once it is up on its pad the radar comes on and the gauges fill. Back in the
+## pool the radar goes dark and the plates drop out of the way.
 class_name BottomBar
 extends Control
 
@@ -21,6 +26,18 @@ const CONSOLE_TOP := 22.0
 const CONSOLE_H := 86.0
 const CONSOLE_W := 452.0
 const HOUSING_PAD := 24.0
+## The plates' slide in the original's px (its bay is 55 high), a tick: up as a vehicle leaves (`sub_415360`), down as
+## the pool takes over (`sub_415440`). Steady, both ways.
+const SLIDE_PX := 55.0
+const SLIDE_UP := 0.8
+const SLIDE_DOWN := 1.1
+## A gauge moves to its level at 0.6 px a tick (`sub_415550`, `sub_415720`; the jeep's grenades 0.6 of one,
+## `sub_415F50`), along the original's bar, this many px long.
+const GAUGE_RATE := 0.6
+const GAUGE_PX := {
+	"tank": {"fuel": 39.0, "ammo": 39.0}, "jeep": {"fuel": 35.0, "ammo": 16.0},
+	"asv": {"fuel": 44.0, "ammo": 44.0, "ammo2": 44.0}, "helicopter": {"fuel": 24.0, "ammo": 48.0, "ammo2": 25.0},
+}
 
 var radar := Minimap.new()
 var _dial := JeepDial.new()
@@ -35,7 +52,20 @@ var _camo: ArrayMesh
 var _camo_size := Vector2.ZERO
 ## The radar and gauge plates; they slide up out of the console bay when a vehicle leaves the bunker.
 var _plates: HBoxContainer
-var _slide: Tween
+## How far down the plates are (0 up, `SLIDE_PX` out of sight) and whether they are to be up.
+var _down := SLIDE_PX
+var _up := false
+## The motor pool's screen, behind the plates.
+var screen := PoolScreen.new()
+## Whose dashboard the plates show, whether it is on (its vehicle up on the pad), and each gauge's level as shown and
+## as it should be.
+var _dash := ""
+var _on := false
+var _shown := {}
+var _want := {}
+## The helicopter's weapon not in use is dimmed: the gauge's key.
+var _dimmed := ""
+var _team := 0
 
 
 func setup(world: MapWorld, compact: bool) -> void:
@@ -54,6 +84,8 @@ func setup(world: MapWorld, compact: bool) -> void:
 	_console.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_console.clip_contents = true
 	add_child(_console)
+	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_console.add_child(screen)
 	var row := HBoxContainer.new()
 	_plates = row
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -140,6 +172,7 @@ func setup(world: MapWorld, compact: bool) -> void:
 	_grenades.visible = false
 	rows.add_child(_grenades)
 	row.add_child(gauges)
+	_switch_off()
 
 
 func _margins(l: float, t: float, r: float, b: float) -> StyleBoxEmpty:
@@ -151,36 +184,62 @@ func _margins(l: float, t: float, r: float, b: float) -> StyleBoxEmpty:
 	return sb
 
 
+## The dashboard for `kind`, its gauges empty and its radar dark until it is up (`update_vehicle`).
+func _set_dash(kind: String, team: int) -> void:
+	if _dash == kind and _team == team:
+		return
+	_dash = kind
+	_team = team
+	_name.text = MotorPool.NAMES[kind]
+	var jeep := kind == "jeep"
+	radar.visible = not jeep
+	_dial.visible = jeep
+	# The jeep shows its grenades one by one (16 slots, 8 × 2) instead of a bar, as the original does.
+	(_rows["ammo"]["row"] as Control).visible = not jeep
+	_grenades.visible = jeep
+	_grenades.team = team
+	(_rows["ammo2"]["row"] as Control).visible = (GAUGE_PX[kind] as Dictionary).has("ammo2")
+
+
+## Dark and empty: the radar off, the gauges at nothing, the lamps out.
+func _switch_off() -> void:
+	_on = false
+	radar.modulate.a = 0.0
+	_dial.target = 0.0
+	for key in _rows:
+		_shown[key] = 0.0
+		_want[key] = 0.0
+	for led in _leds:
+		led.set_lit(led.color, false)
+	set_beacon("off")
+	if _dash != "":
+		_draw_gauges()
+
+
 func update_vehicle(v: Vehicle) -> void:
+	_set_dash(v.kind, v.team)
+	var up := v.rising <= 0.0
+	if not up:
+		if _on or _shown.is_empty():
+			_switch_off()
+		return
+	if not _on:
+		_on = true
+		radar.modulate.a = 1.0
 	var name_text: String = MotorPool.NAMES[v.kind]
 	if v.kind == "helicopter":
 		name_text += "  " + ("MISSILES" if v.heli_missiles else "SHELLS")
 	elif v.kind == "jeep" and v.tires_inflated:
 		name_text += "  FLOATS"
 	_name.text = name_text
-	radar.visible = v.kind != "jeep"
-	_dial.visible = v.kind == "jeep"
 	if v.kind == "jeep":
 		_dial.target = clampf(v.horizontal_speed / maxf(v.move_speed * 1.2, 0.001), 0.0, 1.0)  # 1.2: the road's cap
-	# The round each weapon fires (Projectiles weapon keys; "mine" for the ASV's mines).
-	var labels := {"jeep": ["grenade", ""], "helicopter": ["heliShell", "heliMissile"], "tank": ["tankShell", ""], "asv": ["asvMissile", "mine"]}
-	var l: Array = labels[v.kind]
-	_set_gauge("fuel", "fuel", v.fuel / maxf(v.max_fuel, 0.001), _fuel_color(v.fuel / maxf(v.max_fuel, 0.001)))
-	var a1 := v.ammo / maxf(float(v.stats["primaryAmmoMax"]), 1.0)
-	_set_gauge("ammo", l[0], a1, _ammo_color(a1, v.kind == "helicopter" and v.heli_missiles), v.team)
-	# The jeep shows its grenades one by one (16 slots, 8 × 2) instead of a bar, as the original does.
-	var jeep := v.kind == "jeep"
-	(_rows["ammo"]["row"] as Control).visible = not jeep
-	_grenades.visible = jeep
-	if jeep and (_grenades.count != int(ceil(v.ammo)) or _grenades.team != v.team):
-		_grenades.count = int(ceil(v.ammo))
-		_grenades.team = v.team
-		_grenades.queue_redraw()
+	_dimmed = ("ammo" if v.heli_missiles else "ammo2") if v.kind == "helicopter" else ""
+	_want["fuel"] = v.fuel / maxf(v.max_fuel, 0.001)
+	_want["ammo"] = v.ammo / maxf(float(v.stats["primaryAmmoMax"]), 1.0)
 	var max2 := float(v.stats["secondaryAmmoMax"])
 	(_rows["ammo2"]["row"] as Control).visible = max2 > 0.0
-	if max2 > 0.0:
-		var a2 := v.ammo2 / max2
-		_set_gauge("ammo2", l[1], a2, _ammo_color(a2, v.kind == "helicopter" and not v.heli_missiles), v.team)
+	_want["ammo2"] = v.ammo2 / max2 if max2 > 0.0 else 0.0
 	# Damage dot (`bottomHudChrome.ts`): shown for 73 ticks after a hit, bigger the less armour is left.
 	radar.damage_frame = -1
 	if v.hit_age < Vehicle.DAMAGE_DOT_SEC:
@@ -191,6 +250,39 @@ func update_vehicle(v: Vehicle) -> void:
 	_leds[1].set_lit(Color(1.0, 0.2, 0.12), v.fuel < v.max_fuel / 8.0 and blink)
 	_leds[2].set_lit(Color(1.0, 0.8, 0.2), v.kind == "helicopter" and v.heli_missiles)
 	radar.center = Vector2(v.x, v.z)
+
+
+func _process(dt: float) -> void:
+	_tick(dt * 60.0)
+
+
+## `ticks` of the plates' slide and of the gauges moving to their levels.
+func _tick(ticks: float) -> void:
+	_down = move_toward(_down, 0.0 if _up else SLIDE_PX, (SLIDE_UP if _up else SLIDE_DOWN) * ticks)
+	_plates.position.y = _down / SLIDE_PX * (_console.size.y + 2.0)
+	_plates.visible = _down < SLIDE_PX
+	screen.visible = _down > 0.0
+	if _on:
+		var px: Dictionary = GAUGE_PX[_dash]
+		for key in _want:
+			_shown[key] = move_toward(_shown.get(key, 0.0), _want[key], GAUGE_RATE * ticks / float(px.get(key, 44.0)))
+		_draw_gauges()
+
+
+func _draw_gauges() -> void:
+	# The round each weapon fires (Projectiles weapon keys; "mine" for the ASV's mines).
+	var labels := {"jeep": ["grenade", ""], "helicopter": ["heliShell", "heliMissile"], "tank": ["tankShell", ""], "asv": ["asvMissile", "mine"]}
+	var l: Array = labels[_dash]
+	_set_gauge("fuel", "fuel", _shown["fuel"], _fuel_color(_shown["fuel"]))
+	if _dash == "jeep":
+		var n := int(ceil(_shown["ammo"] * 16.0 - 0.001))
+		if _grenades.count != n:
+			_grenades.count = n
+			_grenades.queue_redraw()
+	else:
+		_set_gauge("ammo", l[0], _shown["ammo"], _ammo_color(_shown["ammo"], _dimmed == "ammo"), _team)
+	if l[1] != "":
+		_set_gauge("ammo2", l[1], _shown["ammo2"], _ammo_color(_shown["ammo2"], _dimmed == "ammo2"), _team)
 
 
 ## `icon`: what the row's model shows: "fuel" (a jerrycan) or the weapon key of the round.
@@ -363,27 +455,32 @@ static func _hash(i: int, j: int, k: int) -> float:
 	return float((x ^ (x >> 16)) & 0xffff) / 65535.0
 
 
-## Empties the console bay (the plates wait below it), e.g. while the motor pool is up.
+## The motor pool takes over: the radar goes dark at once and the plates drop out of the way of its screen, their
+## gauges as they were.
 func retract() -> void:
-	if _slide:
-		_slide.kill()
-	_plates.position.y = _console.size.y + 20.0 * _s
+	_up = false
+	_on = false
+	radar.modulate.a = 0.0
+	set_beacon("off")
 
 
-## Slides the plates up into the bay, as the web remake's HUD does when a vehicle leaves the bunker
-## (0.55 s, a fast ease-out from just below).
-func play_enter() -> void:
-	if _slide:
-		_slide.kill()
-	if _plates.position.y <= 0.0:
-		_plates.position.y = _console.size.y + 20.0 * _s
-	_slide = create_tween()
-	_slide.tween_property(_plates, "position:y", 0.0, 0.55).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+## `kind`'s plates slide up over the pool's screen, dark and empty, as the lift starts up with it (`sub_40BA70`).
+func raise(kind: String, team: int) -> void:
+	if _up:
+		return
+	_set_dash(kind, team)
+	_switch_off()
+	_up = true
 
 
-## Jeep dash beacon state: "off", "flag", "flag_locked" or "bunker".
+## Whether the plates are up, or on their way.
+func is_raised() -> bool:
+	return _up
+
+
+## Jeep dash beacon state: "off", "flag", "flag_locked" or "bunker". Out while the dashboard is (`_on`).
 func set_beacon(state: String) -> void:
-	_beacon.state = state
+	_beacon.state = state if _on else "off"
 	_beacon.queue_redraw()
 
 

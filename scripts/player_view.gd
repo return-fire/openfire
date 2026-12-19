@@ -60,9 +60,10 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	bar.setup(world, not solo)
 	minimap = bar.radar
 
-	# The fade over the match as the pool goes, the whole view as the original fades its screen.
+	# The fade over the match as the pool comes and goes: the view only, the console stays lit as in the original.
 	_fade.color = Color(0, 0, 0, 0)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.offset_bottom = -bar.custom_minimum_size.y
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_fade)
 	# The death wash is a full-rect sibling drawn after the column, so it blacks out the 3D view and the console
@@ -70,12 +71,16 @@ func setup(p_slot: int, p_team: int, world: MapWorld, stats: Dictionary, map_nam
 	add_child(death)
 	death.setup(team)
 	add_child(pool)
-	pool.setup(slot, team, stats, world, map_name, bindings, solo)
+	pool.setup(slot, team, stats, world, solo)
+	pool.offset_bottom = -bar.custom_minimum_size.y
+	pool.launched.connect(func(kind: String) -> void: bar.raise(kind, team))
+	bar.screen.team = team
+	bar.screen.stats = stats
 	pool.visibility_changed.connect(_pool_shown)
 	_pool_shown()
 
 
-## The pool covers this whole view at once (it fades in from black, not over the match), so the match underneath stops
+## The pool covers the whole 3D view at once (it fades in from black, not over the match), so the match underneath stops
 ## rendering while it is up: 4–15 ms of GPU a frame back, per player in hotseat. It renders again on the frame the pool
 ## goes.
 func _pool_shown() -> void:
@@ -88,12 +93,12 @@ func show_pool(lives: Dictionary, sel: int, message: String) -> void:
 		pool.set_active(true)
 		bar.retract()
 	pool.refresh(lives, sel, message)
+	bar.screen.show_vehicle(MotorPool.KINDS[sel], int(lives.get(MotorPool.KINDS[sel], 0)))
 
 
 func hide_pool() -> void:
 	if pool.visible:
 		pool.set_active(false)
-		bar.play_enter()
 		_fade_in()
 
 
@@ -128,6 +133,7 @@ func _fade_in() -> void:
 
 func update_vehicle(v: Vehicle) -> void:
 	if v != null:
+		bar.raise(v.kind, v.team)  # already up from the lift, unless it came without one
 		bar.update_vehicle(v)
 
 
