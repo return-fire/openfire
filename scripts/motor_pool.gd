@@ -28,8 +28,8 @@ const LIFT_HAZARD_INSET := 0.05
 ##   the vehicle.
 ## - "roll" (`sub_40BBB0`): the vehicle `a` a tick along the floor onto the lift; done the tick it would pass `b`,
 ##   a step it doesn't take.
-## - "launch" (`sub_40BA70`): sets the panel's slots for the vehicle going out (`sub_416470`: 5 to 9 cleared, 4 to
-##   the vehicle); done at once.
+## - "launch" (`sub_40BA70`): the vehicle's dashboard starts up over the console's screen, dark and empty
+##   (`sub_416470`: slots 5 to 9 cleared, 4 to the vehicle; `launched`, `BottomBar.raise`); done at once.
 ## - "fade" (`sub_40BB00`): the lift on up `a` a tick while the view darkens by `b` / 0x10000 a tick; done at black,
 ##   and the script with it: it lets the pad's lift go up top (the lift object's hold at +112, which `sub_437E20`
 ##   waits on; here `Game.deploy` at the hand-over) and the match fades back in (`sub_40C550`,
@@ -86,11 +86,7 @@ var _clouds: Array[Node3D] = []
 var _environment: Environment
 var _sun: DirectionalLight3D
 var _lives := {}
-var _stats := {}
 var _sel := 0
-## The kind and team the ammo icons were last built for (`refresh`).
-var _ammo_kind := ""
-var _ammo_team := -1
 var _time := 0.0
 ## Running launch: {type: "launch", kind, t}
 var _anim: Dictionary = {}
@@ -99,17 +95,12 @@ var _fade := ColorRect.new()
 ## How lit the pool is as it fades in (0 black to 1).
 var _light := 0.0
 
-var _panel_name: Label
-var _panel_lives: Label
-var _panel_ammo: HBoxContainer
 var _message: Label
-var minimap := Minimap.new()
 
 
-func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_name: String, bindings: Dictionary, solo: bool) -> void:
+func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, solo: bool) -> void:
 	slot = p_slot
 	team = p_team
-	_stats = stats
 	theme = UiTheme.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -121,8 +112,8 @@ func setup(p_slot: int, p_team: int, stats: Dictionary, world: MapWorld, map_nam
 	_viewport.msaa_3d = Viewport.MSAA_4X
 	_viewport.add_child(_stage)
 	_build_scene(stats)
-	_build_panel(stats, world, map_name, bindings, solo)
-	# The end of a launch fades the whole pool out, panel and all (`sub_40BB00`).
+	_build_overlays(world, solo)
+	# The end of a launch fades the cut out (`sub_40BB00`), not the console below it.
 	_fade.color = Color.BLACK  # unlit (`_light`)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -399,52 +390,7 @@ func _build_clouds() -> void:
 # ── control panel ─────────────────────────────────────────────────────────────
 
 
-func _build_panel(_stats: Dictionary, world: MapWorld, map_name: String, _bindings: Dictionary, solo: bool) -> void:
-	var holder := MarginContainer.new()
-	holder.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	holder.add_theme_constant_override("margin_bottom", 14)
-	holder.add_theme_constant_override("margin_left", 14)
-	holder.add_theme_constant_override("margin_right", 14)
-	add_child(holder)
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var sb := UiTheme.box(Color(0.3, 0.32, 0.4, 0.97), Color(0.62, 0.65, 0.75), 2, 6, 14)
-	sb.shadow_color = Color(0, 0, 0, 0.5)
-	sb.shadow_size = 8
-	panel.add_theme_stylebox_override("panel", sb)
-	holder.add_child(panel)
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", UiTheme.box(Color(0.12, 0.13, 0.2), Color(0.05, 0.05, 0.08), 2, 14, 12))
-	panel.add_child(inner)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 22 if solo else 14)
-	inner.add_child(row)
-
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 0)
-	var who := "%s · %s team" % [map_name, TeamPalette.team_name(team)] if not solo else map_name
-	left.add_child(UiTheme.label(who, 13, Color(0.6, 0.64, 0.8)))
-	_panel_name = UiTheme.label("", 24, Color(0.55, 0.75, 1.0))
-	left.add_child(_panel_name)
-	# Ammo the vehicle comes out with: a small turning model of each round, with its count.
-	_panel_ammo = HBoxContainer.new()
-	_panel_ammo.add_theme_constant_override("separation", 6)
-	left.add_child(_panel_ammo)
-	left.custom_minimum_size = Vector2(190 if solo else 150, 0)
-	row.add_child(left)
-
-	_panel_lives = UiTheme.label("0", 54 if solo else 44, Color(1.0, 0.18, 0.12), 4)
-	_panel_lives.add_theme_color_override("font_outline_color", Color(0.25, 0.0, 0.0))
-	_panel_lives.custom_minimum_size = Vector2(56, 0)
-	_panel_lives.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(_panel_lives)
-
-	var mm := 96.0 if solo else 78.0
-	minimap.custom_minimum_size = Vector2(mm, mm)
-	row.add_child(minimap)
-	minimap.build(world)
-
+func _build_overlays(world: MapWorld, solo: bool) -> void:
 	_build_map_overlay(world)
 	_message = UiTheme.label("", 20 if solo else 16, Color(1, 0.92, 0.6), 6)
 	_message.visible = false  # no on-screen text, as in the original
@@ -488,8 +434,6 @@ func is_lit() -> bool:
 ## Markers for the overview map (bunkers, flags), set by the view each frame.
 func set_map_markers(m: Array) -> void:
 	_map.markers = m
-	minimap.markers = m
-	minimap.refresh()  # redrawn when the markers change or a found flag blinks
 	if _map_overlay.visible:
 		_map.queue_redraw()
 
@@ -497,57 +441,29 @@ func set_map_markers(m: Array) -> void:
 # ── state ─────────────────────────────────────────────────────────────────────
 
 
-## The round each vehicle's weapons fire (Projectiles weapon keys; "mine" for the ASV's mines), by stats label.
-const AMMO_MODELS := {
-	"jeep": {"Grenades": "grenade"},
-	"tank": {"Shells": "tankShell"},
-	"helicopter": {"Shells": "heliShell", "Missiles": "heliMissile"},
-	"asv": {"Missiles": "asvMissile", "Mines": "mine"},
-}
-
-
 func refresh(lives: Dictionary, sel: int, message: String) -> void:
 	_lives = lives
 	_sel = sel
-	var kind: String = KINDS[sel]
-	_panel_name.text = NAMES[kind]
-	_panel_lives.text = str(lives.get(kind, 0))
 	_message.text = message
 	for k in KINDS:
 		var n: int = lives.get(k, 0)
 		var animating: bool = not _anim.is_empty() and _anim["kind"] == k
 		(_vehicles[k] as Node3D).visible = n > 0 or animating
-	# The ammo icons are 3D viewports: rebuild them only when the selected kind changes, not every tick.
-	if _ammo_kind == kind and _ammo_team == team:
-		return
-	_ammo_kind = kind
-	_ammo_team = team
-	for c in _panel_ammo.get_children():
-		c.queue_free()
-	var st: Dictionary = _stats.get(kind, {})
-	for pre in ["primary", "secondary"]:
-		var label = st.get(pre + "AmmoLabel")
-		if label == null:
-			continue
-		var weapon: String = AMMO_MODELS.get(kind, {}).get(str(label), "tankShell")
-		var icon := AmmoModel.new(weapon, team)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		icon.tooltip_text = str(label)
-		_panel_ammo.add_child(icon)
-		var n := UiTheme.label(str(int(st[pre + "AmmoMax"])), 15, Color(0.85, 0.88, 0.95))
-		n.custom_minimum_size = Vector2(34, 0)
-		_panel_ammo.add_child(n)
 
 
 func play_launch(kind: String) -> void:
 	_anim = {"type": "launch", "kind": kind, "t": 0.0}
 
 
+## The script's "launch" step is reached (`sub_40BA70`): the console brings up `kind`'s dashboard.
+signal launched(kind: String)
+
+
 static var _plans := {}
 
 
 ## `kind`'s launch, tick by tick as `sub_40C1B0` runs its script (`SCRIPTS`), tick 1 the first after the pick:
-## "ticks", the one the view hands over in; "sounds", tick → record; and after each tick (index 0 before the first)
+## "ticks", the one the view hands over in; "sounds", tick → record; "launch", the one its dashboard starts up in; and after each tick (index 0 before the first)
 ## the lift's px down ("lift"), the vehicle's px along the floor ("roll", to "roll_to") and the view's light ("level",
 ## 1 lit to 0 black); "floor", how far down the bay's floor is: where the lift stands when the roll starts (the lower
 ## row's bays roll on at once, with the lift where it waits; the upper row's after it has climbed to them).
@@ -558,7 +474,7 @@ static func launch_plan(kind: String) -> Dictionary:
 	var lift := REST_PX
 	var roll := 0.0
 	var level := 0x10000
-	var plan := {"lift": [lift], "roll": [roll], "level": [1.0], "sounds": {}, "roll_to": 0.0, "floor": lift}
+	var plan := {"lift": [lift], "roll": [roll], "level": [1.0], "sounds": {}, "launch": 0, "roll_to": 0.0, "floor": lift}
 	var i := 0
 	var tick := 0
 	var ended := false
@@ -571,6 +487,8 @@ static func launch_plan(kind: String) -> Dictionary:
 			match s[0]:
 				"sound":
 					plan["sounds"][tick] = s[1]
+				"launch":
+					plan["launch"] = tick
 				"climb", "rise":
 					done = lift - s[1] <= s[2]
 					lift = s[2] if done else lift - s[1]
@@ -674,6 +592,9 @@ func _animate(dt: float) -> void:
 	_anim["t"] += dt
 	var plan := launch_plan(kind)
 	var tick: float = _anim["t"] * 60.0
+	if tick >= plan["launch"] and not _anim.has("launched"):
+		_anim["launched"] = true
+		launched.emit(kind)
 	var lift := _plan_at(plan, "lift", tick)
 	var along := _plan_at(plan, "roll", tick) / float(plan["roll_to"])
 	_lift.position = Vector3(0, _px_to_y(lift), 0)
@@ -691,9 +612,8 @@ func _fit_camera() -> void:
 		return
 	_fitted = sz
 	var aspect := float(sz.x) / float(sz.y)
-	# Leave room at the bottom for the control panel.
-	var focus := Vector3(0, -7.4, 0)
-	var need_h := 22.0
+	var focus := Vector3(0, -5.2, 0)
+	var need_h := 18.6
 	var need_w := 24.0
 	var half := tan(deg_to_rad(_camera.fov) * 0.5)
 	var dist := maxf(need_h / (2.0 * half), need_w / (2.0 * half * aspect))
