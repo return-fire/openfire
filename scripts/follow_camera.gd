@@ -77,13 +77,15 @@ const RISE_LOOK_PITCH := 24.0
 const RISE_LOOK_HEIGHT := 10.0 / MapWorld.PX_PER_WORLD
 const RISE_LOOK_DISTANCE := {"tank": -170.0, "jeep": -170.0, "asv": -170.0, "helicopter": -100.0}
 const RISE_HOLD_TICKS := {"tank": 60.0, "jeep": 90.0, "asv": 60.0, "helicopter": 180.0}
-## Going down into the bunker: the vehicle goes off the map as the lift takes it, and the view turns to a fixed look at
-## where it stood (`sub_41A320`): 10 px above the ground, not sinking with the deck, at pitch 62 (87°, all but straight
-## down) and distance −120. It is still on its way there when the view has faded out: pitch about 52 and 89 px in, as
-## logged live in DxWnd (2026-12-18).
-const LOWER_LOOK_HEIGHT := 10.0 / MapWorld.PX_PER_WORLD
-const LOWER_LOOK_PITCH := 62.0
-const LOWER_LOOK_DISTANCE := -120.0
+## A vehicle going off the map, down the lift, shot or drowned: the view turns to a fixed look at where it was
+## (`sub_41A320`), 10 px above its height then, at pitch 62 (87°, all but straight down) and distance −120. It does not
+## follow the lift down, a wreck rolling on or a helicopter falling. Logged live in DxWnd (2026-12-18 and 19): down the
+## lift it is at pitch 52 and 89 px in when the view has faded out; from a kill it has 120 ticks (a helicopter 200).
+const LEAVE_LOOK_HEIGHT := 10.0 / MapWorld.PX_PER_WORLD
+const LEAVE_LOOK_PITCH := 62.0
+const LEAVE_LOOK_DISTANCE := -120.0
+## Then, as the skull screen starts, home to the player's bunker (`sub_40C5B0`): on the ground, pitch 24, distance 0.
+const HOME_LOOK_PITCH := 24.0
 const FOCAL_PX := OriginalCamera.FOCAL_PX
 const REST_PITCH := OriginalCamera.PITCH_SLOW
 ## `unk_449950` +72 and +84: the original camera's distance and pitch rates (speed-up, brake, top speed; a tick).
@@ -97,9 +99,12 @@ var _rise_distance := Vector2.ZERO
 var _rise_pitch := Vector2.ZERO
 var _rise_hold := 0.0
 var _rise_y := 0.0
-## Looking down at the lift as it takes the vehicle below (`LOWER_LOOK_PITCH`), until the next vehicle: Open Fire's
-## style eases there with the rise framing's distance, pitch and height.
-var _lower := false
+## Looking at where the vehicle was lost or went below (`LEAVE_LOOK_PITCH`), until the next vehicle: the point looked
+## at, and the distance and pitch to ease to (Open Fire's style with the rise framing's `_rise_distance` and so on).
+var _leave := false
+var _leave_at := Vector3.ZERO
+var _leave_distance := 0.0
+var _leave_pitch := 0.0
 
 
 ## The style a match camera uses now: `forced`, else the player's pick (Open Fire's unless they chose the original).
@@ -158,9 +163,9 @@ func is_original() -> bool:
 	return _original
 
 
-## Whether the camera is looking down at the lift taking a vehicle into the bunker (and since, in the motor pool).
-func is_lowering() -> bool:
-	return _lower
+## Whether the camera is on the spot where its vehicle was lost or went below (and since, until the next vehicle).
+func is_leaving() -> bool:
+	return _leave
 
 
 ## The original camera's state, for tests.
@@ -183,7 +188,7 @@ func ear_px() -> Vector3:
 
 func _begin_rise(v: Vehicle) -> void:
 	_rise = true
-	_lower = false
+	_leave = false
 	_rise_distance = Vector2(RISE_SNAP_DISTANCE, 0.0)
 	_rise_pitch = Vector2(RISE_SNAP_PITCH, 0.0)
 	_rise_hold = RISE_HOLD_TICKS.get(v.kind, 60.0)
@@ -196,24 +201,41 @@ func _begin_rise(v: Vehicle) -> void:
 	_place()
 
 
-## Start or end the look down at the lift. It takes over from the flag look and from a rise not yet eased out (the
-## original keeps one look-at a player, the latest), and stays while there is no vehicle, behind the motor pool.
-func _update_lower() -> void:
+## Start or end the look at where a vehicle was lost. It takes over from the flag look and from a rise not yet eased
+## out (the original keeps one look-at a player, the latest), and stays until the next vehicle; behind the motor
+## pool, with no vehicle, the camera stands still.
+func _update_leave() -> void:
 	if target == null or not is_instance_valid(target):
 		return
-	var down := target.lowering > 0.0
-	if down and not _lower:
+	var gone := target.lowering > 0.0 or target.is_destroyed()
+	if gone and not _leave:
+		_leave_at = MapWorld.to_3d(target.x, target.z, (0.0 if target.lowering > 0.0 else target.position.y) + LEAVE_LOOK_HEIGHT)
+		_leave_distance = LEAVE_LOOK_DISTANCE
+		_leave_pitch = LEAVE_LOOK_PITCH
 		_look_left = 0.0
 		if not _rise:
-			_rise_distance = Vector2.ZERO
-			_rise_pitch = Vector2(REST_PITCH, 0.0)
+			# From the framing on screen: at rest, or as far into the flag look as it is (as `_place` has it).
+			var b := smoothstep(0.0, 1.0, _look_blend)
+			_rise_distance = Vector2(FOCAL_PX * (FLAG_LOOK_DISTANCE_SCALE - 1.0) * b, 0.0)
+			_rise_pitch = Vector2(REST_PITCH - FLAG_LOOK_PITCH_DROP * b * 256.0 / 360.0, 0.0)
 			_rise_y = 0.0
 		_rise = false
-	_lower = down
+	_leave = gone
+
+
+## As the skull screen starts, the view turns home from the loss to the player's own bunker at `pad` (`sub_40C5B0`).
+func look_home(pad: Vector2) -> void:
+	_update_leave()
+	if not _leave:
+		return
+	_look_left = 0.0
+	_leave_at = MapWorld.to_3d(pad.x, pad.y)
+	_leave_distance = 0.0
+	_leave_pitch = HOME_LOOK_PITCH
 
 
 func _process(dt: float) -> void:
-	_update_lower()
+	_update_leave()
 	_look_left = maxf(_look_left - dt, 0.0)
 	_look_blend = move_toward(_look_blend, 1.0 if _look_left > 0.0 else 0.0, dt * 1.6)
 	_use_style(_wants_original())
@@ -221,16 +243,19 @@ func _process(dt: float) -> void:
 		_frame_original(dt)
 	elif _look_left > 0.0 and not hold:
 		_focus = _focus.lerp(_look_at, 1.0 - exp(-follow_rate * dt))
+	elif _leave and not hold and target and is_instance_valid(target):
+		_step_leave(dt)
+		_lead = _lead.lerp(Vector3.ZERO, 1.0 - exp(-2.0 * dt))
+		_focus = _focus.lerp(Vector3(_leave_at.x, _rise_y, _leave_at.z) + _lead, 1.0 - exp(-follow_rate * dt))
+		zoom = lerpf(zoom, 1.0, 1.0 - exp(-1.5 * dt))
 	elif target and is_instance_valid(target) and not hold:
 		var want_lead := Vector3(target.vel.x, 0, -target.vel.y) * lead_seconds
 		_lead = _lead.lerp(want_lead, 1.0 - exp(-2.0 * dt))
 		# Where the vehicle is drawn: between physics ticks with physics interpolation, so the camera glides with it.
 		var drawn := target.get_global_transform_interpolated().origin
-		if _lower:
-			_step_lower(dt)
-		elif _rise:
+		if _rise:
 			_step_rise(dt, drawn.y)
-		var p := Vector3(drawn.x, _rise_y if _rise or _lower else 0.0, drawn.z) + _lead
+		var p := Vector3(drawn.x, _rise_y if _rise else 0.0, drawn.z) + _lead
 		_focus = _focus.lerp(p, 1.0 - exp(-follow_rate * dt))
 		var want_zoom := 1.18 if target.kind == "helicopter" and target.altitude > 1.0 else 1.0
 		zoom = lerpf(zoom, want_zoom, 1.0 - exp(-1.5 * dt))
@@ -240,9 +265,10 @@ func _process(dt: float) -> void:
 
 
 ## The original style's follow (`sub_40A580`) runs once a tick, as its speed latch counts ticks. Not while a look-at
-## has the camera (the flag look, the lift both ways): in the original only the first of its controllers runs.
+## has the camera (the flag look, the lift rise, a lost vehicle): in the original only the first of its controllers runs.
 func _physics_process(_dt: float) -> void:
-	if not _original or hold or _look_left > 0.0 or _rise or target == null or not is_instance_valid(target) or target.lowering > 0.0:
+	_update_leave()
+	if not _original or hold or _look_left > 0.0 or _rise or _leave or target == null or not is_instance_valid(target):
 		return
 	_orig.follow_tick(target.kind, target.drive_speed / Vehicle.PX_PER_TICK, air_threat_px2)
 
@@ -271,8 +297,8 @@ func _use_style(original: bool) -> void:
 		fov = FOV
 
 
-## A frame of the original style: the flag look, the lift up or down or the follow, all through the original's camera,
-## stepped by this frame's share of a tick so it glides between physics ticks. Nothing to follow (in the motor pool),
+## A frame of the original style: the flag look, the lift rise, a lost vehicle or the follow, all through the
+## original's camera, stepped by this frame's share of a tick so it glides between physics ticks. Nothing to follow (in the motor pool),
 ## it stands still, as the original's field camera doesn't tick there.
 func _frame_original(dt: float) -> void:
 	if hold:
@@ -280,13 +306,13 @@ func _frame_original(dt: float) -> void:
 	var ticks := dt * 60.0
 	if _look_left > 0.0:
 		_orig.look_at(_look_px, FLAG_LOOK_HEIGHT * MapWorld.PX_PER_WORLD, FLAG_LOOK_DISTANCE, FLAG_LOOK_PITCH)
+	elif _leave and target and is_instance_valid(target):
+		_orig.look_at(_px(_leave_at), _leave_at.y * MapWorld.PX_PER_WORLD, _leave_distance, _leave_pitch)
 	elif target and is_instance_valid(target):
 		var drawn := target.get_global_transform_interpolated().origin
 		var at := _px(drawn)
 		var h := drawn.y * MapWorld.PX_PER_WORLD  # up the lift from below, or the helicopter's height
-		if _lower:
-			_orig.look_at(at, LOWER_LOOK_HEIGHT * MapWorld.PX_PER_WORLD, LOWER_LOOK_DISTANCE, LOWER_LOOK_PITCH)
-		elif _rise:
+		if _rise:
 			if target.rising <= 0.0:
 				_rise_hold -= ticks
 			if _rise_hold > 0.0:
@@ -294,7 +320,7 @@ func _frame_original(dt: float) -> void:
 				_orig.look_at(at, RISE_LOOK_HEIGHT * MapWorld.PX_PER_WORLD + h, d, RISE_LOOK_PITCH)
 			else:
 				_rise = false
-		if not _rise and not _lower:
+		if not _rise:
 			_orig.aim = at
 			_orig.height = h
 	else:
@@ -318,11 +344,11 @@ func _step_rise(dt: float, deck_y: float) -> void:
 		_rise = false
 
 
-## One frame of the look down at the lift, at the original's own rates.
-func _step_lower(dt: float) -> void:
-	_rise_distance = _step_axis(_rise_distance, LOWER_LOOK_DISTANCE, DISTANCE_RATE, dt * 60.0)
-	_rise_pitch = _step_axis(_rise_pitch, LOWER_LOOK_PITCH, PITCH_RATE, dt * 60.0)
-	_rise_y = lerpf(_rise_y, LOWER_LOOK_HEIGHT, 1.0 - exp(-4.0 * dt))
+## One frame of the look at where a vehicle was lost, or home from it, at the original's own rates.
+func _step_leave(dt: float) -> void:
+	_rise_distance = _step_axis(_rise_distance, _leave_distance, DISTANCE_RATE, dt * 60.0)
+	_rise_pitch = _step_axis(_rise_pitch, _leave_pitch, PITCH_RATE, dt * 60.0)
+	_rise_y = lerpf(_rise_y, _leave_at.y, 1.0 - exp(-4.0 * dt))
 
 
 ## `sub_40B590`: one axis of the original camera ([value, speed]) toward `goal`, `ticks` on.
@@ -347,7 +373,7 @@ func _place() -> void:
 	var b := smoothstep(0.0, 1.0, _look_blend)
 	var p := deg_to_rad(pitch_deg - FLAG_LOOK_PITCH_DROP * b)
 	var d := distance * zoom * lerpf(1.0, FLAG_LOOK_DISTANCE_SCALE, b)
-	if _rise or _lower:
+	if _rise or _leave:
 		p = deg_to_rad(_pitch_for(_rise_pitch.x))
 		d = distance * zoom * (FOCAL_PX + _rise_distance.x) / FOCAL_PX
 	position = _focus + Vector3(0, sin(p) * d, cos(p) * d) + jolt

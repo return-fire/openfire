@@ -1707,12 +1707,15 @@ func _tick_death(seat: Seat, dt: float) -> void:
 		_enter_pool(seat, "Vehicle lost. Choose another.")
 
 
-## Skull screen and laugh at their moments (also driven on the online client from the host's clock).
+## Skull screen (the view turning home behind it) and laugh at their moments (also driven on the online client from
+## the host's clock).
 func _death_presentation(seat: Seat, before: float, now: float) -> void:
 	var seq_start := DEATH_SEQ_START_HELI if seat.dead_kind == "helicopter" else DEATH_SEQ_START
 	if before < seq_start and now >= seq_start and seat.view:
 		var total: int = seat.start_lives.get(seat.dead_kind, 0)
 		seat.view.death.show_death(seat.dead_kind, total, total - int(seat.lives.get(seat.dead_kind, 0)))
+		if seat.has_pad:
+			seat.view.camera.look_home(seat.pad)
 	if before < seq_start + DEATH_LAUGH and now >= seq_start + DEATH_LAUGH:
 		if seat.view:
 			seat.view.death.laugh()
