@@ -774,8 +774,9 @@ func _drive_ground(dt: float) -> Dictionary:
 			return {"throttle": -1.0, "steer": 0.0, "turret": _turret_input()}
 		_breach = Vector2i(-1, -1)
 	if _breach.x >= 0 and world.cell_center(_breach.x, _breach.y).distance_to(here) < (6.5 if v.kind != "jeep" else 5.0):
-		hold = true
-		dest = world.cell_center(_breach.x, _breach.y)
+		# (A grenade goes for what the jeep has run into, not for what is ahead: it drives up against it first.)
+		hold = v.kind != "jeep" or v.touched_cell == _breach
+		dest = world.cell_center(_breach.x, _breach.y) if v.kind != "jeep" else world.cell_box_center(_breach.x, _breach.y)
 	if _goal == Goal.HOME and seat.pad_armed and here.distance_to(seat.pad) < 8.0:
 		return _park_on_pad(here)
 	if _goal == Goal.GUARD and here.distance_to(_goal_pos) < MapWorld.TILE:
@@ -1319,8 +1320,9 @@ func _weapons(input: Dictionary, dt: float) -> void:
 	var button := "secondary" if air else "primary"  # secondary alone fires the anti-air round
 	match v.kind:
 		"jeep":
-			# Grenades find their own target (an enemy within 7.65 wu, else a structure ahead); just keep tapping.
-			if dist < RANGE["jeep"] and _pulse:
+			# Grenades find their own target (an enemy within 7.65 wu, else what the jeep last ran into:
+			# `Game._grenade_target`); just keep tapping.
+			if dist < RANGE["jeep"] and _pulse and (_target or v.touched_cell == _shoot_cell):
 				input["primary"] = true
 		"tank", "asv":
 			var err := absf(angle_difference(v.heading + v.turret_yaw, atan2(to.x, to.y)))
