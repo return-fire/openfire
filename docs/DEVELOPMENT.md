@@ -351,6 +351,7 @@ touches gameplay.
 | `map_editor_test.gd`      | painting, box fill, undo/redo, picking, save → reload, test drive from an unsaved map                     |
 | `achievements_test.gd`    | counters unlock at their goals, wins unlock the right ones                                                 |
 | `depot_test.gd`           | a depot fills a vehicle stopped on its pad side only; destroyed under one filling there, it goes on until it drives off; every depot pad is reachable on every map |
+| `ai_jeep_test.gd`         | the computer's jeep brakes while it still turns to its next waypoint; after a jeep is lost within a gun tower's reach no other is sent until that tower falls |
 | `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag                              |
 | `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
 | `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |
