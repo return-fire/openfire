@@ -94,9 +94,6 @@ class Seat:
 	var stuck := 0.0
 	var unstick := 0.0
 	var refill_clock := 0.0
-	## Physics frame from which this seat's vehicle has its engine loop (`ENGINE`): the jeep's idle starts 98 ticks
-	## after its start sound (`sub_41C390`).
-	var engine_frame := 0
 	var fire_held := false
 	var gamepad := -1  # gamepad device for this player, −1 none
 	var drop_held := false
@@ -544,10 +541,6 @@ func deploy(seat: Seat, kind: String) -> void:
 	if seat.view:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
-	if kind == "jeep":
-		_sfx_all("JEEPSTAR", v.sound_at())  # its engine starting; the lift's Raise is already playing (from the bunker)
-	# The jeep's engine catches 98 ticks after its start (`sub_41C370`), nine before the lift is up and it rolls off.
-	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
 	if not is_inside_tree():
 		return
 	_after(Vehicle.RISE_TIME * 0.7, func() -> void:
@@ -847,8 +840,10 @@ func _can_go_down(seat: Seat) -> bool:
 	var v := seat.vehicle
 	if not seat.has_pad or v == null or v.is_destroyed() or v.is_landing() or seat.state != State.DRIVING:
 		return false
-	if v.rising > 0.0:
-		return false  # not until the lift is up: the original has no vehicle before then (`sub_437B80` → `sub_419C30`)
+	if v.rising > 0.0 or v.leaving > 0:
+		# Not until the lift is up: the original has no vehicle before then (`sub_437B80` → `sub_419C30`). Nor before it
+		# answers its controls: its first state runs instead of the pad's test (`sub_41A3F0`), or drives it off the pad.
+		return false
 	var d := Vector2(v.x, v.z).distance_to(seat.pad)
 	if v.kind == "helicopter":
 		return d < 3.0 and v.altitude >= Vehicle.HELI_CRUISE_ALTITUDE
@@ -1567,22 +1562,20 @@ var _hum_right := Vector3.ZERO
 
 
 ## The loops (`Audio.hold`), each frame while `on` (they fall silent when the match is decided, `_win`): every
-## vehicle's engine where it is, the tank's and the ASV's tread and the jeep's idle (`sub_41D8C0`; the jeep's from 98
-## ticks after its start sound) or the helicopter's rotor (`sub_41D320`, its rate `sub_41D910`), heard by every ear by
+## vehicle's engine where it is (from when it runs, `Vehicle.engine_on`), the tank's and the ASV's tread and the jeep's
+## idle (`sub_41D8C0`) or the helicopter's rotor (`sub_41D320`, its rate `sub_41D910`), heard by every ear by
 ## its distance; and while any drone flies, their hum (`sub_433400`): one sound, each ear hearing it from the drone
 ## nearest its own view (`sub_432DA0`, below).
 func _hold_loops(on: bool) -> void:
 	for seat in seats:
 		var v := seat.vehicle
 		var key := "engine:%d" % seat.slot
-		if not on or v == null or v.is_destroyed():
+		if not on or v == null or v.is_destroyed() or not v.engine_on():
 			audio.hold(key, "")
 		elif v.kind == "helicopter":
 			audio.hold(key, "HELI", v.sound_at(), v.rotor_pitch())
-		elif ENGINE.has(v.kind) and _frame >= seat.engine_frame:
-			audio.hold(key, ENGINE[v.kind][0], v.sound_at(), engine_pitch(v))
 		else:
-			audio.hold(key, "")
+			audio.hold(key, ENGINE[v.kind][0], v.sound_at(), engine_pitch(v))
 	if not on or hazards._drones.is_empty():
 		audio.hold("drones", "")
 		return
@@ -2039,12 +2032,12 @@ func _client_frame(dt: float) -> void:
 
 
 ## Whether the guest drives this vehicle of its own ahead of the host: out and under its controls, with the host
-## heard from in the last half second. Not on the lift, not a helicopter taking off or landing (those run by
-## themselves: nothing to be ahead with), not a wreck.
+## heard from in the last half second. Not on the lift, leaving the pad by itself (`Vehicle.leaving`), or a helicopter
+## taking off or landing (those run by themselves: nothing to be ahead with), not a wreck.
 func _predictable(seat: Seat, vs: Dictionary) -> bool:
 	if not predict_guest or seat.state != State.DRIVING or result >= 0 or _snapshot_age > SILENCE_TICKS:
 		return false
-	if float(vs["h"]) <= 0.0 or vs["dr"] or float(vs.get("ri", 0.0)) > 0.0 or float(vs.get("lw", 0.0)) > 0.0:
+	if float(vs["h"]) <= 0.0 or vs["dr"] or float(vs.get("ri", 0.0)) > 0.0 or float(vs.get("lw", 0.0)) > 0.0 or int(vs.get("le", 0)) > 0:
 		return false
 	return vs["k"] != "helicopter" or (vs["p"] as Vector4).w >= Vehicle.HELI_CRUISE_ALTITUDE
 

@@ -277,20 +277,32 @@ const RISE_DEPTH := 32.0 / MapWorld.PX_PER_WORLD
 ## … so it is up on the 107th tick (32 px at 0.3 a tick is 106.7).
 const RISE_TICKS := 107
 const RISE_TIME := RISE_DEPTH * MapWorld.PX_PER_WORLD / LIFT_PX_PER_TICK / 60.0
-## Jeep leaves the bunker at half its top speed (`launchJeepFromBunker`).
-## Seconds left of the ride up out of the bunker; controls are held until the lift arrives.
+## Seconds left of the ride up out of the bunker; controls are held until it is up. On that same tick the original's
+## lift makes the vehicle (`sub_437B80` → `sub_419C30`) and that starts its first state (measured in the running game).
 var rising := 0.0
+
+## Ticks a vehicle's first state keeps it from its controls once it is up (type data +20). The jeep stands on the pad
+## while its engine starts: `sub_41C370` sets a timer 98 ticks ahead on the tick the lift is up, and when that is done
+## `sub_41C390` starts the engine's loop and gives it half its top speed, so it moves on the 99th. The tank and the ASV don't
+## wait: they drive straight ahead by themselves for 15 ticks (`sub_41BE80`, `sub_41C1B0`). (The helicopter's is
+## `_heli_takeoff`.)
+const LEAVE_TICKS := {"jeep": 98, "tank": 15, "asv": 15}
+## How many of those are left.
+var leaving := 0
 
 
 func launch_from_bunker() -> void:
 	rising = RISE_TIME
-	_pending_launch = kind == "jeep"
 	if kind == "helicopter":
 		rotor_unfold = 0.0  # it comes up with its blades folded; they spread on the pad (`_update_rotor`)
 		_sync_visual()
 
 
-var _pending_launch := false
+## Whether its engine's sound runs: not before the lift has made it, and the jeep's only once it has started.
+func engine_on() -> bool:
+	return rising <= 0.0 and (kind != "jeep" or leaving == 0)
+
+
 ## Seconds left of the ride down into the bunker (`Game.LOWER_POOL_TICK` sends it below before this reaches 0).
 var lowering := 0.0
 ## Down the lift the vehicle sinks over the 70 ticks `sub_438040` gives it (the hatch's count, shut at 0).
@@ -348,17 +360,25 @@ func tick(dt: float, input: Dictionary) -> void:
 		return
 	if rising > 0.0:
 		rising = maxf(0.0, rising - dt)
-		if rising == 0.0 and _pending_launch:
-			# The jeep leaves the pad at half its top speed once its engine has started: that is its speed from this
-			# tick on, before it has moved, so the pad doesn't light under it for a tick (`Game._can_go_down`).
-			_pending_launch = false
-			drive_speed = move_speed / 2.0
-			vel = Vector2(sin(heading), cos(heading)) * drive_speed
-			horizontal_speed = drive_speed
+		if rising == 0.0:
+			leaving = LEAVE_TICKS.get(kind, 0)
+			if kind == "jeep":
+				sfx.emit("JEEPSTAR", sound_at())
 		if kind == "helicopter":
 			_update_rotor(dt)
 		_sync_visual()
 		return
+	if leaving > 0:
+		if kind == "jeep":
+			leaving -= 1
+			if leaving == 0:
+				drive_speed = move_speed / 2.0
+				vel = Vector2(sin(heading), cos(heading)) * drive_speed
+				horizontal_speed = drive_speed
+			_sync_visual()
+			return
+		leaving -= 1
+		input = {"throttle": 1.0}
 	var prev := Vector2(x, z)
 	if not predicting:
 		hit_age += dt  # (a guest's own vehicle: `show_state` counts it, once a tick)
@@ -1147,7 +1167,7 @@ func get_state() -> Dictionary:
 		"k": kind, "t": team, "id": deploy_id,
 		"p": Vector4(x, z, heading, altitude), "tu": turret_yaw, "v": vel, "ds": drive_speed,
 		"h": health, "f": fuel, "a": ammo, "a2": ammo2, "sk": _sink_px, "sw": _skim_frame if skimming else -1.0, "rs": _rotor_speed,
-		"fl": carrying_flag, "ti": tires_inflated, "hm": heli_missiles, "dr": drowned, "hy": _heli_yaw_rate, "lw": lowering, "ri": rising,
+		"fl": carrying_flag, "ti": tires_inflated, "hm": heli_missiles, "dr": drowned, "hy": _heli_yaw_rate, "lw": lowering, "ri": rising, "le": leaving,
 		"lp": launcher_pitch, "fo": carrying_own_flag,
 		# What a guest needs besides to carry its own vehicle on from here (`set_state`): the helicopter's eased
 		# velocity and hover drift (`v` is only what it moved last tick), and how far the jeep's floats have filled.
@@ -1180,6 +1200,8 @@ func apply_state(s: Dictionary, dt: float, host_tick: int = -1, ahead: float = 0
 	if ahead > 0.0 and not is_destroyed():
 		if rising > 0.0:
 			rising = maxf(0.0, rising - ahead * dt)
+			if rising == 0.0:
+				leaving = LEAVE_TICKS.get(kind, 0)  # (the host hasn't said so yet: not under its controls)
 		elif lowering > 0.0:
 			lowering = maxf(0.0, lowering - ahead * dt)
 		else:
@@ -1217,6 +1239,7 @@ func set_state(s: Dictionary) -> void:
 	_heli_yaw_rate = s["hy"]
 	lowering = s.get("lw", 0.0)
 	rising = s.get("ri", 0.0)
+	leaving = s.get("le", 0)
 	launcher_pitch = s.get("lp", 0.0)
 	_heli_vel = s.get("hv", vel)
 	_heli_drift = s.get("hd", Vector2.ZERO)

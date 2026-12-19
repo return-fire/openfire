@@ -264,7 +264,7 @@ func drive(dt: float) -> Dictionary:
 	if _aim_clock <= 0.0:
 		_aim_clock = randf_range(0.6, 1.4)
 		_aim_offset = Vector2.from_angle(randf() * TAU) * randf() * AIM_SCATTER[difficulty]
-	if v.rising > 0.0 or v.lowering > 0.0:
+	if v.rising > 0.0 or v.lowering > 0.0 or v.leaving > 0:
 		return {}
 	if v.kind == "helicopter" and v.altitude < Vehicle.HELI_CRUISE_ALTITUDE:
 		return {}  # spin-up and climb run on their own
