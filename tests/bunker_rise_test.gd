@@ -7,7 +7,8 @@
 ## scripts (`MotorPool.SCRIPTS`, run as `sub_40C1B0` does): each bay's hand-over tick, sounds and lift; in a match,
 ## for the upper row's tank PreRaise at full rate as the empty lift climbs to it from its rest at the lower row, then
 ## (both rows) PreRaise as the vehicle rolls on and Raise as the lift starts up, each at its script's tick; the pool
-## black and its lift still down the shaft at the hand-over, the match fading in; the jeep's engine start on the pad.
+## black and its lift still down the shaft at the hand-over, the match fading in; off the pad, the jeep's
+## engine starting for 98 ticks first, the tank and the ASV at once and by themselves.
 ## In the pool's cut each vehicle rolls along its own bay's floor onto the lift standing level with it (the lower row's
 ## jeep and ASV where the lift waits, the upper row's once it has climbed to them), then rides it up; the lift's
 ## hazard blocks keep inside its platform.
@@ -125,8 +126,7 @@ func _lift_sounds() -> void:
 				top = maxf(top, (pool.get("_lift") as Node3D).position.y)
 		var sounds := {}
 		for k in at:
-			if at[k] != "JEEPSTAR":
-				sounds[k % 1000 if k >= 1000 else k] = at[k]
+			sounds[k % 1000 if k >= 1000 else k] = at[k]
 		_check(sounds == plan["sounds"], "%s: the lift's sounds at the script's ticks (%s, expected %s)" % [kind, sounds, plan["sounds"]])
 		_check(t - first + 1 == plan["ticks"], "%s: the vehicle is on the pad at the script's tick %d (at %d)" % [kind, plan["ticks"], t - first + 1])
 		_check(dark > 0.9 and top < -2.0, "%s: by then the pool is black (%.2f) and its lift still well down the shaft (%.1f)" % [kind, dark, top])
@@ -135,9 +135,11 @@ func _lift_sounds() -> void:
 		await _ticks(20)
 		_check(view_fade.color.a == 0.0, "%s: …and is fully lit 15 ticks on (%.2f)" % [kind, view_fade.color.a])
 		var on_pad := ears.heard.slice(ears.heard.rfind("RAISE") + 1)
-		_check(seat.state == Game.State.DRIVING and ears.heard.count("RAISE") == 1 and on_pad.has("JEEPSTAR") == (kind == "jeep"),
-			"%s: on the pad no second Raise%s (%s)" % [kind, "; the jeep's engine starts" if kind == "jeep" else "", on_pad])
+		_check(seat.state == Game.State.DRIVING and ears.heard.count("RAISE") == 1 and on_pad.is_empty(),
+			"%s: on the lift no second Raise, nor an engine yet (%s)" % [kind, on_pad])
 		await _ticks(Vehicle.RISE_TICKS + 10)
+		_check(ears.heard.slice(ears.heard.rfind("RAISE") + 1).count("JEEPSTAR") == (1 if kind == "jeep" else 0),
+			"%s: up, %s" % [kind, "its engine starts" if kind == "jeep" else "no start sound"])
 		var before := ears.heard.size()
 		var v := seat.vehicle
 		game._return_to_pool(seat)
@@ -332,7 +334,22 @@ func _lift_deck() -> void:
 	var up := _hatch(pad)
 	_check(v.rising == 0.0 and v.position.y == 0.0 and not deck.visible and up["shown"] and absf(up["px"]) < 0.0001 and up["plain"],
 		"up: on the 107th tick the lift is up, the pad the shut hatch and the deck gone (%.2f px apart)" % up["px"])
-	_check(not pad["lit"] and v.horizontal_speed == v.move_speed / 2.0, "up: the jeep rolls off at once and the pad does not light under it for a tick (%.1f wu/s)" % v.horizontal_speed)
+	# Off the pad: 98 ticks standing while its engine starts, then half its top speed (`sub_41C370`, `sub_41C390`).
+	var at := Vector2(v.x, v.z)
+	var stood := 0
+	lit = int(pad["lit"])
+	refused = true
+	game.input_source = func(_s: Game.Seat) -> Dictionary: return {"throttle": 1.0, "primary": stood % 10 == 5}
+	while stood < 300:
+		await physics_frame
+		if Vector2(v.x, v.z) != at:
+			break
+		stood += 1
+		lit += int(pad["lit"])
+		refused = refused and seat.state == Game.State.DRIVING and v.engine_on() == (stood >= 98)
+	game.input_source = Callable()
+	_check(stood == 98 and v.drive_speed >= v.move_speed / 2.0, "up: the jeep stands 98 ticks, then rolls off at half its top speed (%d, %.1f wu/s)" % [stood, v.drive_speed])
+	_check(refused and lit == 0, "up: until then no controls, no pad light (%d ticks), its engine's loop from the last of them" % lit)
 
 	await _ticks(30)
 	game._return_to_pool(seat)
@@ -375,6 +392,42 @@ func _lift_deck() -> void:
 	await process_frame
 
 
+## The tank and the ASV don't wait on the pad: made by the lift, they drive straight on at full throttle for 15 ticks
+## whatever is pressed (`sub_41BE80`, `sub_41C1B0`), then answer.
+func _roll_off(kind: String) -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.start(_arena(), Game.Mode.HOTSEAT)
+	game.hazards.set_physics_process(false)
+	var keys := {"throttle": -1.0, "steer": 1.0, "primary": true}
+	game.input_source = func(_s: Game.Seat) -> Dictionary: return keys
+	await process_frame
+	var seat: Game.Seat = game.seats[0]
+	game.deploy(seat, kind)
+	var v := seat.vehicle
+	var fired := [0]
+	v.fired.connect(func(_s: Dictionary) -> void: fired[0] += 1)
+	var facing := v.heading
+	await physics_frame
+	var waited := 0
+	while waited < 200 and v.drive_speed == 0.0:
+		await physics_frame
+		waited += 1
+	var on := 1
+	var speed := v.drive_speed
+	var rising := true
+	for i in 30:
+		await physics_frame
+		if v.drive_speed <= speed and not is_equal_approx(v.drive_speed, v.move_speed):
+			break
+		rising = rising and v.heading == facing and fired[0] == 0 and seat.state == Game.State.DRIVING
+		speed = v.drive_speed
+		on += 1
+	_check(waited == 108 and on == 15 and rising, "%s: off by itself on the 108th tick, straight on for 15 whatever is pressed (%d, %d)" % [kind, waited, on])
+	game.queue_free()
+	await process_frame
+
+
 ## Picks `kind` every tick until the pool would take one; at how many of its levels of light it refused (the ticks
 ## it had shown for before we looked count as refused), or 0 if a pick went through before it was lit.
 func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
@@ -395,6 +448,8 @@ func _initialize() -> void:
 	await _lift_sounds()
 	await _pool_cut()
 	await _lift_deck()
+	await _roll_off("tank")
+	await _roll_off("asv")
 	var game := Game.new()
 	root.add_child(game)
 	game.start(_arena(), Game.Mode.HOTSEAT)
