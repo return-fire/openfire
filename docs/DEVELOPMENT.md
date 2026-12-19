@@ -355,6 +355,7 @@ touches gameplay.
 | `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |
 | `flag_test.gd`            | a damaged flag house shows the flag, a destroyed one gives it up; the attacker's camera (within 320 px) looks at the flag for 2 s when the real house falls; your jeep carries your own exposed flag elsewhere, no win, no flag music, the lift re-hides it; a flag dropped at sea drifts back to where it was last dry (0.75 wu/s), then stays ashore |
 | `crush_test.gd`           | a tank running over bushes and planters crushes them (crunch, leaves), never blows them up                 |
+| `grenade_test.gd`         | a jeep driven into a palm, bush, house or wall throws at it whichever way it faces, within 7.65 wu; an enemy in reach comes first; nothing touched, 6–7.75 wu ahead; tents and its own side's wrecks don't count |
 | `music_test.gd`           | each vehicle its piece, entry points, Hallelujah and drum roll played once before the next                 |
 | `ceasefire_test.gd`       | no harm across sides until the ceasefire ends, then mines go off; the AI lays mines in it                  |
 | `turret_test.gd`          | turrets hit parked vehicles, mostly miss fast ones, and hit their own cover                                |

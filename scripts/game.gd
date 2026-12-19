@@ -39,7 +39,7 @@ const DEATH_TO_POOL := 280.0 / 60.0
 ## black, on the 69th, the motor pool takes over (`sub_40C400`), fading in in turn (`MotorPool.LIGHT_STEP`).
 const LOWER_FADE_TICK := 55
 const LOWER_POOL_TICK := 69
-const GRENADE_ENEMY_RANGE := 7.65
+const GRENADE_RANGE := 7.65
 const SNAPSHOT_EVERY := 2
 ## Host: the guest's inputs kept waiting at most (`_guest_input`), and how often what has only been waiting is let go.
 const INPUT_BACKLOG := 8
@@ -914,36 +914,38 @@ func _on_fired(spec: Dictionary) -> void:
 	projectiles.spawn(spec)
 
 
-## `pickJeepGrenadeTarget`: an enemy on the ground within 7.65 wu, else the nearest enemy structure ahead,
-## else 6–7.75 wu ahead ±22.5°.
+## Where a jeep's grenade goes (`sub_434C00`), whichever way the jeep faces: an enemy vehicle on the ground within
+## 7.65 wu; else what the jeep last touched (`Vehicle.touched_cell`, `touched_vehicle`), while it stands and is no
+## further off than that, the nearer of the cell and the vehicle. Any cell that stops a jeep counts, its own side's
+## too; of vehicles only the enemy's and their wrecks. With nothing touched in reach, 48 to 62 px ahead (6–7.75 wu),
+## −4 to +3 64ths of a turn off its heading.
 func _grenade_target(spec: Dictionary) -> Vector2:
 	var shooter := spec["shooter"] as Vehicle
-	var o: Vector3 = spec["origin"]
-	var dir: Vector2 = spec["dir"]
 	var here := Vector2(shooter.x, shooter.z)
 	for seat in seats:
 		var e := seat.vehicle
-		if e and e != shooter and e.team != shooter.team and not e.is_destroyed() and e.altitude < 0.625:
-			if here.distance_to(Vector2(e.x, e.z)) <= GRENADE_ENEMY_RANGE:
+		if e and e != shooter and e.team != shooter.team and not e.is_destroyed() and not e.on_lift() and e.altitude < 0.625:
+			if here.distance_to(Vector2(e.x, e.z)) <= GRENADE_RANGE:
 				return Vector2(e.x, e.z)
 	var best := Vector2.INF
-	var best_d := 9.0
-	var c0 := world.cell_at(here.x, here.y)
-	for row in range(c0.y - 3, c0.y + 4):
-		for col in range(c0.x - 3, c0.x + 4):
-			var sc := world.solid_class(col, row)
-			if sc == "" or sc == "rock" or world.cell_owner(col, row) == shooter.team:
-				continue
-			var c := world.cell_center(col, row)
-			var to := c - here
-			var dist := to.length()
-			if dist < best_d and dist > 0.5 and to.normalized().dot(dir) > 0.7:
-				best_d = dist
-				best = c
+	var best_d := GRENADE_RANGE
+	var cell := shooter.touched_cell
+	if cell.x >= 0 and world.cell_stage(cell.x, cell.y) != MapWorld.Stage.DESTROYED:
+		# Plants and rocks stand off their cell's middle, and that is where it goes (the shape's hook, `sub_402840`).
+		var c := world.cell_center(cell.x, cell.y) + world.veg_offset(cell.x, cell.y)
+		if here.distance_to(c) <= best_d:
+			best_d = here.distance_to(c)
+			best = c
+	if is_instance_valid(shooter.touched_vehicle):
+		var v := shooter.touched_vehicle
+		var at := Vector2(v.x, v.z)
+		if v.team != shooter.team and v.is_destroyed() == shooter.touched_wreck and here.distance_to(at) <= best_d:
+			best = at
 	if best != Vector2.INF:
 		return best
-	var yaw := atan2(dir.x, dir.y) + randf_range(-PI / 8, PI / 8)
-	return Vector2(o.x, o.z) + Vector2(sin(yaw), cos(yaw)) * randf_range(6.0, 7.75)
+	var dir: Vector2 = spec["dir"]
+	var yaw := (floorf(atan2(dir.x, dir.y) / TAU * 64.0) + randi() % 8 - 4) / 64.0 * TAU
+	return here + Vector2(sin(yaw), cos(yaw)) * (48 + randi() % 15) / MapWorld.PX_PER_WORLD
 
 
 func _on_destroyed(v: Vehicle, seat: Seat) -> void:

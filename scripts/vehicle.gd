@@ -54,6 +54,8 @@ const WRECK_FALL_MAX := PX_PER_TICK
 const CRUSH_MIN_SPEED := 3.75
 const GROUND_MUZZLE_HEIGHT := 7.0 / 8.0
 const GROUND_MUZZLE_REACH := 12.0 / 8.0
+## The jeep's grenades leave from its middle, 5 px up (its type data +408, `sub_434AA0`).
+const GRENADE_HEIGHT := 5.0 / 8.0
 const HELI_LAUNCHER_SIDE := 9.35 / 8.0
 const HELI_LAUNCHER_FORWARD := 6.8 / 8.0
 const HELI_AG_YAW_SPREAD := (0x20000 / float(0x400000)) * TAU
@@ -419,6 +421,15 @@ func _apply_road_assist(throttle: float, steer: float, dt: float) -> void:
 	heading += clampf(ROAD_ASSIST_GAIN * err * dt * fade, -cap, cap)
 
 
+## What a jeep last touched, which its grenades go for (`Game._grenade_target`): the cell that stopped it
+## (`sub_41ABA0`, its state +164), and the vehicle or wreck (`sub_41ABC0`, +168 and, so that it is still the same
+## object, +172). Nothing clears them but the next touch.
+var touched_cell := Vector2i(-1, -1)
+var touched_vehicle: Vehicle
+## Whether `touched_vehicle` was a wreck by then: a wreck is a new object in the original, to be touched again.
+var touched_wreck := false
+
+
 func _can_move_to(nx: float, nz: float) -> bool:
 	if kind == "helicopter":
 		return altitude >= HELI_CRUISE_ALTITUDE or not _footprint_blocked(nx, nz, "tank", false)
@@ -429,9 +440,15 @@ func _can_move_to(nx: float, nz: float) -> bool:
 		var d := Vector2(nx, nz).distance_to(Vector2(v.x, v.z))
 		# Only block when moving closer, so overlapping vehicles can always separate.
 		if d < radius + v.radius and d < Vector2(x, z).distance_to(Vector2(v.x, v.z)):
+			touched_vehicle = v
+			touched_wreck = v.is_destroyed()
 			return false
-	var crushing := drive_speed > CRUSH_MIN_SPEED
-	return not _footprint_blocked(nx, nz, kind, crushing)
+	var fp: Array = FOOTPRINT[kind]
+	var blocker := world.rect_blocker(nx, nz, heading, fp[0], fp[1], fp[2], kind, team, drive_speed > CRUSH_MIN_SPEED)
+	# A tent stops a slow vehicle in its own handler (`sub_402CD0`), so the touch is never noted.
+	if blocker.x >= 0 and world.solid_class(blocker.x, blocker.y) != "tent":
+		touched_cell = blocker
+	return blocker.x < 0
 
 
 func _footprint_blocked(nx: float, nz: float, as_kind: String, crushing: bool) -> bool:
@@ -794,6 +811,8 @@ func _handle_weapons(input: Dictionary, dt: float = 1.0 / 60.0) -> void:
 func muzzle(spread: float = 0.0) -> Dictionary:
 	var yaw := heading + turret_yaw + spread
 	var f := Vector2(sin(yaw), cos(yaw))
+	if kind == "jeep":
+		return {"origin": Vector3(x, GRENADE_HEIGHT, z), "dir": f}
 	var reach := HELI_LAUNCHER_FORWARD if kind == "helicopter" else GROUND_MUZZLE_REACH
 	var o := Vector2(x, z) + f * reach
 	if kind == "helicopter":
