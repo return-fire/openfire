@@ -581,6 +581,13 @@ static func _corners_meet_polygon(corners: PackedVector2Array, poly: PackedVecto
 ## ahead, `back` behind and `side` to each side (the original's per-vehicle collision polygons), against each
 ## blocking cell's volumes (`sub_414000`).
 func rect_blocked(x: float, z: float, heading: float, front: float, back: float, side: float, kind: String, team: int, crushing: bool) -> bool:
+	return rect_blocker(x, z, heading, front, back, side, kind, team, crushing).x >= 0
+
+
+## The cell that stops that rectangle, or (−1, −1). Of several, the one the original's move test meets first
+## (`sub_426080`, `sub_426270`): the vehicle's own cell, the ones west and east of it, then the row north of it and
+## the row south, each middle, west, east.
+func rect_blocker(x: float, z: float, heading: float, front: float, back: float, side: float, kind: String, team: int, crushing: bool) -> Vector2i:
 	var f := Vector2(sin(heading), cos(heading))
 	var r := Vector2(cos(heading), -sin(heading))
 	var half_len := (front + back) * 0.5
@@ -589,15 +596,23 @@ func rect_blocked(x: float, z: float, heading: float, front: float, back: float,
 	var lo := cell_at(c.x - ext.x, c.y + ext.y)
 	var hi := cell_at(c.x + ext.x, c.y - ext.y)
 	var corners := _rect_corners(c, f, r, half_len, side)
+	var own := cell_at(x, z)
+	var first := Vector2i(-1, -1)
+	var first_rank := 9
 	# One cell further out: a shifted plant or rock reaches into the next cell (the original tests 3 × 3).
 	for row in range(lo.y - 1, hi.y + 2):
 		for col in range(lo.x - 1, hi.x + 2):
 			if not cell_blocks(col, row, kind, team, crushing):
 				continue
+			var rank := (0 if row == own.y else (3 if row < own.y else 6)) + (0 if col == own.x else (1 if col < own.x else 2))
+			if rank >= first_rank:
+				continue
 			for poly in cell_volumes(col, row):
 				if _corners_meet_polygon(corners, poly):
-					return true
-	return false
+					first = Vector2i(col, row)
+					first_rank = rank
+					break
+	return first
 
 
 ## What of a cell a foot soldier's box (`Troops.man_box`, world x, z, as high as `top` px) meets, as the original's move

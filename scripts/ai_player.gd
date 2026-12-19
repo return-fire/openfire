@@ -264,7 +264,7 @@ func drive(dt: float) -> Dictionary:
 	if _aim_clock <= 0.0:
 		_aim_clock = randf_range(0.6, 1.4)
 		_aim_offset = Vector2.from_angle(randf() * TAU) * randf() * AIM_SCATTER[difficulty]
-	if v.rising > 0.0 or v.lowering > 0.0:
+	if v.rising > 0.0 or v.lowering > 0.0 or v.leaving > 0:
 		return {}
 	if v.kind == "helicopter" and v.altitude < Vehicle.HELI_CRUISE_ALTITUDE:
 		return {}  # spin-up and climb run on their own
@@ -275,12 +275,18 @@ func drive(dt: float) -> Dictionary:
 	return input
 
 
+## Where jeeps of ours were destroyed: an enemy turret that reaches such a place covers the way (`_route_guard`).
+var _jeeps_lost_at: Array[Vector2] = []
+
+
 func _new_vehicle(v: Vehicle) -> void:
 	_release_temp_blocks()  # into the grid they were set in, before this vehicle maybe switches grids
 	_vehicle = v
 	v.destroyed.connect(func(dv: Vehicle) -> void:
 		if dv.drowned:
-			_remember_drowning(dv))
+			_remember_drowning(dv)
+		elif dv.kind == "jeep":
+			_jeeps_lost_at.append(Vector2(dv.x, dv.z)))
 	var roll := randf()
 	if v.kind == "jeep":
 		_role = "raid"
@@ -376,8 +382,9 @@ func _jeep_run_safe(team: int) -> bool:
 	return true
 
 
-## The first intact enemy turret covering the jeep's route from our pad to `team`'s flag, or (−1, −1). Cached for a
-## few seconds (it plans a whole route).
+## The first intact enemy turret covering the jeep's route from our pad to `team`'s flag, or (−1, −1): first any that
+## reaches a place where we lost a jeep, so that fighters deal with it and the next jeep isn't sent into the same fire.
+## Cached for a few seconds (it plans a whole route).
 func _route_guard(team: int) -> Vector2i:
 	var now := _clock
 	if team == _route_guard_team and now < _route_guard_clock and (_route_guard_cache.x < 0 or world.cell_stage(_route_guard_cache.x, _route_guard_cache.y) == MapWorld.Stage.INTACT):
@@ -391,6 +398,11 @@ func _route_guard(team: int) -> Vector2i:
 	var turrets: Array = world.turrets.filter(func(c: Vector2i) -> bool:
 		var owner := world.cell_owner(c.x, c.y)
 		return owner >= 0 and owner != seat.team and world.cell_stage(c.x, c.y) == MapWorld.Stage.INTACT)
+	for at in _jeeps_lost_at:
+		for t in turrets:
+			if world.cell_center(t.x, t.y).distance_to(at) < Turrets.RANGE:
+				_route_guard_cache = t
+				return t
 	for i in range(0, route.size(), 2):
 		var p := world.cell_center(route[i].x, route[i].y)
 		for t in turrets:
@@ -774,8 +786,9 @@ func _drive_ground(dt: float) -> Dictionary:
 			return {"throttle": -1.0, "steer": 0.0, "turret": _turret_input()}
 		_breach = Vector2i(-1, -1)
 	if _breach.x >= 0 and world.cell_center(_breach.x, _breach.y).distance_to(here) < (6.5 if v.kind != "jeep" else 5.0):
-		hold = true
-		dest = world.cell_center(_breach.x, _breach.y)
+		# (A grenade goes for what the jeep has run into, not for what is ahead: it drives up against it first.)
+		hold = v.kind != "jeep" or v.touched_cell == _breach
+		dest = world.cell_center(_breach.x, _breach.y) if v.kind != "jeep" else world.cell_box_center(_breach.x, _breach.y)
 	if _goal == Goal.HOME and seat.pad_armed and here.distance_to(seat.pad) < 8.0:
 		return _park_on_pad(here)
 	if _goal == Goal.GUARD and here.distance_to(_goal_pos) < MapWorld.TILE:
@@ -838,6 +851,8 @@ func _drive_ground(dt: float) -> Dictionary:
 	# Ease off before a sharp turn (onto a bridge, round a corner) so we don't overshoot into the water or a wall.
 	if not hold and throttle > 0.0 and dest != Vector2.INF:
 		var limit := _corner_speed(here, dest)
+		if v.kind == "jeep" and absf(err) > 0.5:
+			limit = minf(limit, JEEP_TURN_SPEED)  # still swinging round: at speed it would run wide into a house
 		if v.drive_speed > limit + 1.5:
 			throttle = -1.0  # brake (the jeep would drive on with the throttle merely released while steering)
 		elif v.drive_speed > limit:
@@ -993,6 +1008,10 @@ func _park_on_pad(here: Vector2) -> Dictionary:
 		return {"throttle": 0.0, "steer": clampf(err * 2.5, -1.0, 1.0)}
 	throttle = clampf(d / 4.0, 0.35, 1.0) if v.drive_speed < 4.0 else 0.0
 	return {"throttle": throttle, "steer": clampf(err * 2.5, -1.0, 1.0)}
+
+
+## The jeep's speed while it is turning to its next waypoint (as slow as `_corner_speed` takes a dry bend).
+const JEEP_TURN_SPEED := 5.5
 
 
 ## Top speed for the bend at the coming waypoint: full on the straight, slower the sharper the turn and the closer it
@@ -1319,8 +1338,9 @@ func _weapons(input: Dictionary, dt: float) -> void:
 	var button := "secondary" if air else "primary"  # secondary alone fires the anti-air round
 	match v.kind:
 		"jeep":
-			# Grenades find their own target (an enemy within 7.65 wu, else a structure ahead); just keep tapping.
-			if dist < RANGE["jeep"] and _pulse:
+			# Grenades find their own target (an enemy within 7.65 wu, else what the jeep last ran into:
+			# `Game._grenade_target`); just keep tapping.
+			if dist < RANGE["jeep"] and _pulse and (_target or v.touched_cell == _shoot_cell):
 				input["primary"] = true
 		"tank", "asv":
 			var err := absf(angle_difference(v.heading + v.turret_yaw, atan2(to.x, to.y)))

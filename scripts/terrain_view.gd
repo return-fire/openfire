@@ -732,12 +732,16 @@ func _refresh_cell(col: int, row: int) -> void:
 		for s in [-1.0, 1.0]:
 			var leaf := MeshInstance3D.new()
 			leaf.mesh = Models.gate_leaf(maxf(h, 2.0), maxi(world.cell_owner(col, row), 0))
-			leaf.position = Vector3(s * 1.0, 0, 0)
+			leaf.position = Vector3(s * 2.0, 0, 0)  # from the tile's edge
 			leaf.rotation.y = PI if s > 0.0 else 0.0  # each leaf's long (outer) end into its own neighbour
 			holder.add_child(leaf)
 			leaves.append(leaf)
+		var lamps := MeshInstance3D.new()
+		lamps.mesh = Models.gate_lamps()
+		lamps.visible = false
+		holder.add_child(lamps)
 		add_child(holder)
-		_booms[i] = {"node": holder, "leaves": leaves, "open": false, "angle": 0.0}
+		_booms[i] = {"node": holder, "leaves": leaves, "lamps": lamps, "open": false, "angle": 0.0}
 	elif not wants_gate and not gate.is_empty():
 		(gate["node"] as Node).queue_free()
 		_booms.erase(i)
@@ -873,6 +877,10 @@ func set_pad_lit(at: Vector2, lit: bool) -> void:
 	(p["deck"] as MeshInstance3D).mesh = Models.pad_deck(p["team"], lit)
 
 
+## How far each leaf of an open gate has drawn in, of its 16 px (`sub_418F70`).
+const GATE_SLIDE_PX := 15.0
+
+
 ## Raise (true) or lower a gate's barrier. Returns true when that changes what the gate is doing.
 func set_gate_open(cell: Vector2i, open: bool) -> bool:
 	var b: Dictionary = _booms.get(world.idx(cell.x, cell.y), {})
@@ -885,14 +893,18 @@ func set_gate_open(cell: Vector2i, open: bool) -> bool:
 func _process(dt: float) -> void:
 	_wave += dt
 	for b in _booms.values():
-		# `GATE_SLIDE_SEC` 0.5 each way; the leaves part by 15/16 of a half tile.
+		# 0.5 px a tick (`sub_418F70`), so half a second each way. Each leaf draws in to its post, its inner edge moving
+		# and its outer staying (`sub_437170`: the face gets narrower, nothing comes out behind the post), and the lamps
+		# on the posts are lit until the gate is shut.
 		var was: float = b["angle"]
 		b["angle"] = move_toward(b["angle"], 1.0 if b["open"] else 0.0, dt / 0.5)
 		if was > 0.0 and b["angle"] == 0.0:
 			gate_shut.emit((b["node"] as Node3D).position)
 		var leaves: Array = b["leaves"]
-		(leaves[0] as Node3D).position.x = -1.0 - b["angle"] * 1.875
-		(leaves[1] as Node3D).position.x = 1.0 + b["angle"] * 1.875
+		var width: float = 1.0 - b["angle"] * GATE_SLIDE_PX / 16.0
+		for leaf: Node3D in leaves:
+			leaf.scale.x = width
+		(b["lamps"] as Node3D).visible = b["angle"] > 0.0
 	_sway_near_cameras()
 	if world and (_warm_next < MapWorld.COLS * MapWorld.ROWS or not _warm_todo.is_empty()):
 		_warm_looks()

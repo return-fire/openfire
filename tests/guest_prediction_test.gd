@@ -139,7 +139,7 @@ func _silence() -> void:
 	_host.hazards.set_physics_process(false)
 	_host.deploy(seat_h, "tank")
 	var waited := 0
-	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0):
+	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0 and seat_g.vehicle.leaving == 0):
 		await physics_frame
 		waited += 1
 	if seat_g.vehicle == null:
@@ -253,13 +253,13 @@ func _drive(kind: String, predict: bool) -> void:
 	_host.troops.set_physics_process(false)
 	_host.hazards.set_physics_process(false)
 	_host.deploy(seat_h, kind)
-	# Up the lift (a helicopter: and up to its height), until the guest has the controls. On the way the guest's camera
+	# Up the lift and off the pad (a helicopter: and up to its height), until the guest has the controls. On the way the guest's camera
 	# frames the lift as the host's does, and a helicopter's blades come up folded and spread (`bunker_rise_test`).
 	var waited := 0
 	var framed := false
 	var folded := false
 	while waited < 60 * 20 and not (seat_g.vehicle and seat_g.state == Game.State.DRIVING and seat_g.vehicle.rising <= 0.0
-			and (kind != "helicopter" or seat_g.vehicle.altitude >= Vehicle.HELI_CRUISE_ALTITUDE)):
+			and seat_g.vehicle.leaving == 0 and (kind != "helicopter" or seat_g.vehicle.altitude >= Vehicle.HELI_CRUISE_ALTITUDE)):
 		await physics_frame
 		waited += 1
 		if seat_g.vehicle and seat_g.vehicle.rising > 0.0:

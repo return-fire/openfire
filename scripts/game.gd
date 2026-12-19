@@ -39,7 +39,7 @@ const DEATH_TO_POOL := 280.0 / 60.0
 ## black, on the 69th, the motor pool takes over (`sub_40C400`), fading in in turn (`MotorPool.LIGHT_STEP`).
 const LOWER_FADE_TICK := 55
 const LOWER_POOL_TICK := 69
-const GRENADE_ENEMY_RANGE := 7.65
+const GRENADE_RANGE := 7.65
 const SNAPSHOT_EVERY := 2
 ## Host: the guest's inputs kept waiting at most (`_guest_input`), and how often what has only been waiting is let go.
 const INPUT_BACKLOG := 8
@@ -94,9 +94,6 @@ class Seat:
 	var stuck := 0.0
 	var unstick := 0.0
 	var refill_clock := 0.0
-	## Physics frame from which this seat's vehicle has its engine loop (`ENGINE`): the jeep's idle starts 98 ticks
-	## after its start sound (`sub_41C390`).
-	var engine_frame := 0
 	var fire_held := false
 	var gamepad := -1  # gamepad device for this player, −1 none
 	var drop_held := false
@@ -544,10 +541,6 @@ func deploy(seat: Seat, kind: String) -> void:
 	if seat.view:
 		seat.view.hide_pool()
 		seat.view.camera.target = v
-	if kind == "jeep":
-		_sfx_all("JEEPSTAR", v.sound_at())  # its engine starting; the lift's Raise is already playing (from the bunker)
-	# The jeep's engine catches 98 ticks after its start (`sub_41C370`), nine before the lift is up and it rolls off.
-	seat.engine_frame = _frame + (98 if kind == "jeep" else 0)
 	if not is_inside_tree():
 		return
 	_after(Vehicle.RISE_TIME * 0.7, func() -> void:
@@ -847,8 +840,10 @@ func _can_go_down(seat: Seat) -> bool:
 	var v := seat.vehicle
 	if not seat.has_pad or v == null or v.is_destroyed() or v.is_landing() or seat.state != State.DRIVING:
 		return false
-	if v.rising > 0.0:
-		return false  # not until the lift is up: the original has no vehicle before then (`sub_437B80` → `sub_419C30`)
+	if v.rising > 0.0 or v.leaving > 0:
+		# Not until the lift is up: the original has no vehicle before then (`sub_437B80` → `sub_419C30`). Nor before it
+		# answers its controls: its first state runs instead of the pad's test (`sub_41A3F0`), or drives it off the pad.
+		return false
 	var d := Vector2(v.x, v.z).distance_to(seat.pad)
 	if v.kind == "helicopter":
 		return d < 3.0 and v.altitude >= Vehicle.HELI_CRUISE_ALTITUDE
@@ -914,36 +909,38 @@ func _on_fired(spec: Dictionary) -> void:
 	projectiles.spawn(spec)
 
 
-## `pickJeepGrenadeTarget`: an enemy on the ground within 7.65 wu, else the nearest enemy structure ahead,
-## else 6–7.75 wu ahead ±22.5°.
+## Where a jeep's grenade goes (`sub_434C00`), whichever way the jeep faces: an enemy vehicle on the ground within
+## 7.65 wu; else what the jeep last touched (`Vehicle.touched_cell`, `touched_vehicle`), while it stands and is no
+## further off than that, the nearer of the cell and the vehicle. Any cell that stops a jeep counts, its own side's
+## too; of vehicles only the enemy's and their wrecks. With nothing touched in reach, 48 to 62 px ahead (6–7.75 wu),
+## −4 to +3 64ths of a turn off its heading.
 func _grenade_target(spec: Dictionary) -> Vector2:
 	var shooter := spec["shooter"] as Vehicle
-	var o: Vector3 = spec["origin"]
-	var dir: Vector2 = spec["dir"]
 	var here := Vector2(shooter.x, shooter.z)
 	for seat in seats:
 		var e := seat.vehicle
-		if e and e != shooter and e.team != shooter.team and not e.is_destroyed() and e.altitude < 0.625:
-			if here.distance_to(Vector2(e.x, e.z)) <= GRENADE_ENEMY_RANGE:
+		if e and e != shooter and e.team != shooter.team and not e.is_destroyed() and not e.on_lift() and e.altitude < 0.625:
+			if here.distance_to(Vector2(e.x, e.z)) <= GRENADE_RANGE:
 				return Vector2(e.x, e.z)
 	var best := Vector2.INF
-	var best_d := 9.0
-	var c0 := world.cell_at(here.x, here.y)
-	for row in range(c0.y - 3, c0.y + 4):
-		for col in range(c0.x - 3, c0.x + 4):
-			var sc := world.solid_class(col, row)
-			if sc == "" or sc == "rock" or world.cell_owner(col, row) == shooter.team:
-				continue
-			var c := world.cell_center(col, row)
-			var to := c - here
-			var dist := to.length()
-			if dist < best_d and dist > 0.5 and to.normalized().dot(dir) > 0.7:
-				best_d = dist
-				best = c
+	var best_d := GRENADE_RANGE
+	var cell := shooter.touched_cell
+	if cell.x >= 0 and world.cell_stage(cell.x, cell.y) != MapWorld.Stage.DESTROYED:
+		# Plants and rocks stand off their cell's middle, and that is where it goes (the shape's hook, `sub_402840`).
+		var c := world.cell_center(cell.x, cell.y) + world.veg_offset(cell.x, cell.y)
+		if here.distance_to(c) <= best_d:
+			best_d = here.distance_to(c)
+			best = c
+	if is_instance_valid(shooter.touched_vehicle):
+		var v := shooter.touched_vehicle
+		var at := Vector2(v.x, v.z)
+		if v.team != shooter.team and v.is_destroyed() == shooter.touched_wreck and here.distance_to(at) <= best_d:
+			best = at
 	if best != Vector2.INF:
 		return best
-	var yaw := atan2(dir.x, dir.y) + randf_range(-PI / 8, PI / 8)
-	return Vector2(o.x, o.z) + Vector2(sin(yaw), cos(yaw)) * randf_range(6.0, 7.75)
+	var dir: Vector2 = spec["dir"]
+	var yaw := (floorf(atan2(dir.x, dir.y) / TAU * 64.0) + randi() % 8 - 4) / 64.0 * TAU
+	return here + Vector2(sin(yaw), cos(yaw)) * (48 + randi() % 15) / MapWorld.PX_PER_WORLD
 
 
 func _on_destroyed(v: Vehicle, seat: Seat) -> void:
@@ -1251,19 +1248,45 @@ func _place_flag_nodes() -> void:
 				var bob := sin(Time.get_ticks_msec() / 400.0 + team) * 0.06 if afloat else 0.0
 				node.position = MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + bob if afloat else 0.0)
 				node.rotation.y += 0.01
+				_mount_flag(flag, false)
 			"carried":
 				var carrier: Seat = seats[flag["carrier"]] if flag["carrier"] >= 0 and flag["carrier"] < seats.size() else null
 				node.visible = carrier != null and carrier.vehicle != null
 				if node.visible:
-					# Mounted on the jeep's rear, no foot, cloth streaming back.
+					# On the jeep's right rear corner, low, the cloth streaming back.
 					var v := carrier.vehicle
-					var back := Vector2(sin(v.heading), cos(v.heading)) * -0.95
-					node.position = MapWorld.to_3d(v.x + back.x, v.z + back.y, v.position.y + 0.55)
+					var ahead := Vector2(sin(v.heading), cos(v.heading))
+					var at := Vector2(v.x, v.z) + (Vector2(ahead.y, -ahead.x) * FLAG_MOUNT.x - ahead * FLAG_MOUNT.y) * Models.VEHICLE_SCALE
+					node.position = MapWorld.to_3d(at.x, at.y, v.position.y + FLAG_MOUNT_Y)
 					# The cloth runs along the node's +x; turn that to the jeep's rear, −(sin h, cos h) on the map.
-					node.rotation.y = -v.heading - PI / 2
+					node.rotation.y = rotate_toward(node.rotation.y, -_flag_heading(v.heading) - PI / 2, FLAG_TURN)
 					_flag_part(flag, "Foot").visible = false
+					_mount_flag(flag, true)
 			_:
 				node.visible = false
+
+
+## Where a jeep carries a flag: right and back of its middle (`dword_447F00`: 3.75, 6.75 px), before the model's scale,
+## and how high the (shortened) pole starts.
+const FLAG_MOUNT := Vector2(3.75, 6.75) / MapWorld.PX_PER_WORLD
+const FLAG_MOUNT_Y := 0.4
+## How far its cloth turns after the jeep in a tick (`sub_4195A0`: 19660 of 0x400000).
+const FLAG_TURN := 19660.0 / 0x400000 * TAU
+
+
+## Cut down for the jeep's corner (the original's cloth there is 2.5–10.5 px up, with no pole to speak of), or at its
+## full height again.
+func _mount_flag(flag: Dictionary, carried: bool) -> void:
+	_flag_part(flag, "Pole").scale.y = 0.42 if carried else 1.0
+	_flag_part(flag, "Cloth").position.y = 0.75 if carried else 2.5
+
+
+## A carried flag's heading: its jeep's, but never within 25° of north or south, where the cloth would be seen on
+## edge (`sub_4195A0`: kept in 291271–1805880 and 2388423–3903033 of 0x400000).
+static func _flag_heading(heading: float) -> float:
+	var h := fposmod(heading, TAU)
+	var off := deg_to_rad(25.0)
+	return clampf(h, off, PI - off) if h < PI else clampf(h, PI + off, TAU - off)
 
 
 func _make_flag(team: int) -> Node3D:
@@ -1565,22 +1588,20 @@ var _hum_right := Vector3.ZERO
 
 
 ## The loops (`Audio.hold`), each frame while `on` (they fall silent when the match is decided, `_win`): every
-## vehicle's engine where it is, the tank's and the ASV's tread and the jeep's idle (`sub_41D8C0`; the jeep's from 98
-## ticks after its start sound) or the helicopter's rotor (`sub_41D320`, its rate `sub_41D910`), heard by every ear by
+## vehicle's engine where it is (from when it runs, `Vehicle.engine_on`), the tank's and the ASV's tread and the jeep's
+## idle (`sub_41D8C0`) or the helicopter's rotor (`sub_41D320`, its rate `sub_41D910`), heard by every ear by
 ## its distance; and while any drone flies, their hum (`sub_433400`): one sound, each ear hearing it from the drone
 ## nearest its own view (`sub_432DA0`, below).
 func _hold_loops(on: bool) -> void:
 	for seat in seats:
 		var v := seat.vehicle
 		var key := "engine:%d" % seat.slot
-		if not on or v == null or v.is_destroyed():
+		if not on or v == null or v.is_destroyed() or not v.engine_on():
 			audio.hold(key, "")
 		elif v.kind == "helicopter":
 			audio.hold(key, "HELI", v.sound_at(), v.rotor_pitch())
-		elif ENGINE.has(v.kind) and _frame >= seat.engine_frame:
-			audio.hold(key, ENGINE[v.kind][0], v.sound_at(), engine_pitch(v))
 		else:
-			audio.hold(key, "")
+			audio.hold(key, ENGINE[v.kind][0], v.sound_at(), engine_pitch(v))
 	if not on or hazards._drones.is_empty():
 		audio.hold("drones", "")
 		return
@@ -2037,12 +2058,12 @@ func _client_frame(dt: float) -> void:
 
 
 ## Whether the guest drives this vehicle of its own ahead of the host: out and under its controls, with the host
-## heard from in the last half second. Not on the lift, not a helicopter taking off or landing (those run by
-## themselves: nothing to be ahead with), not a wreck.
+## heard from in the last half second. Not on the lift, leaving the pad by itself (`Vehicle.leaving`), or a helicopter
+## taking off or landing (those run by themselves: nothing to be ahead with), not a wreck.
 func _predictable(seat: Seat, vs: Dictionary) -> bool:
 	if not predict_guest or seat.state != State.DRIVING or result >= 0 or _snapshot_age > SILENCE_TICKS:
 		return false
-	if float(vs["h"]) <= 0.0 or vs["dr"] or float(vs.get("ri", 0.0)) > 0.0 or float(vs.get("lw", 0.0)) > 0.0:
+	if float(vs["h"]) <= 0.0 or vs["dr"] or float(vs.get("ri", 0.0)) > 0.0 or float(vs.get("lw", 0.0)) > 0.0 or int(vs.get("le", 0)) > 0:
 		return false
 	return vs["k"] != "helicopter" or (vs["p"] as Vector4).w >= Vehicle.HELI_CRUISE_ALTITUDE
 
