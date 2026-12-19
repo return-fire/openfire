@@ -1,6 +1,8 @@
 ## The computer's jeep (issue #55: it lost all eight at one spot). Wide of its way at speed it ran on into a house
 ## under a gun tower, and the next ones after it: it slows down while it swings round to its next waypoint, and a tower
 ## that reaches a place where a jeep was lost covers the way until it falls, so no other is sent before that.
+## And home with the flag past a rock beside its pad (issue #63: it drove straight at the pad, the rock in the way, and stood
+## there pushing for the rest of the match).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/ai_jeep_test.gd
 extends "res://tests/test_base.gd"
 
@@ -58,4 +60,43 @@ func _initialize() -> void:
 	_check(ai._jeep_run_safe(0), "until the tower falls")
 	game.queue_free()
 	await process_frame
+	await _home_past_a_rock()
 	_finish()
+
+
+func _home_past_a_rock() -> void:
+	var arena := RfmMap.blank()
+	arena.multiplayer = true
+	arena.map_name = "Arena"
+	arena.set_tile(20, 64, 57)
+	arena.set_tile(55, 69, 77)
+	# Two rocks. (What the map's tiles add up to places them in their cells: one tile more or less moves both.)
+	arena.set_tile(54, 68, 126)
+	arena.set_tile(55, 68, 125)
+	var game := Game.new()
+	root.add_child(game)
+	game.start({"id": "custom:arena", "name": "Arena", "playerMode": "2player", "level": 0, "path": "", "rfm": arena}, Game.Mode.VS_CPU)
+	game.hazards.set_physics_process(false)
+	await process_frame
+	var seat: Game.Seat = game.seats[1]
+	game.deploy(seat, "jeep")
+	var v := seat.vehicle
+	v.rising = 0.0
+	v.leaving = 0
+	seat.state = Game.State.DRIVING
+	seat.pad_armed = true
+	v.x = seat.pad.x + 0.4  # behind the rock
+	v.z = seat.pad.y + 8.0
+	v.heading = PI
+	game.flags[0]["state"] = "carried"
+	game.flags[0]["carrier"] = 1
+	v.carrying_flag = true
+	seat.ai._new_vehicle(v)
+	_check(not seat.ai._clear_to_pad(seat.ai._here()), "a rock is in its straight way to the pad")
+	var ticks := 0
+	while game.result < 0 and ticks < 1200:
+		await physics_frame
+		ticks += 1
+	_check(game.result == seat.team, "the jeep brings the flag home round it (%.1f s)" % (ticks / 60.0))
+	game.queue_free()
+	await process_frame
