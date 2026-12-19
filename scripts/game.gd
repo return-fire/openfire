@@ -1248,19 +1248,45 @@ func _place_flag_nodes() -> void:
 				var bob := sin(Time.get_ticks_msec() / 400.0 + team) * 0.06 if afloat else 0.0
 				node.position = MapWorld.to_3d(p.x, p.y, TerrainView.WATER_Y + bob if afloat else 0.0)
 				node.rotation.y += 0.01
+				_mount_flag(flag, false)
 			"carried":
 				var carrier: Seat = seats[flag["carrier"]] if flag["carrier"] >= 0 and flag["carrier"] < seats.size() else null
 				node.visible = carrier != null and carrier.vehicle != null
 				if node.visible:
-					# Mounted on the jeep's rear, no foot, cloth streaming back.
+					# On the jeep's right rear corner, low, the cloth streaming back.
 					var v := carrier.vehicle
-					var back := Vector2(sin(v.heading), cos(v.heading)) * -0.95
-					node.position = MapWorld.to_3d(v.x + back.x, v.z + back.y, v.position.y + 0.55)
+					var ahead := Vector2(sin(v.heading), cos(v.heading))
+					var at := Vector2(v.x, v.z) + (Vector2(ahead.y, -ahead.x) * FLAG_MOUNT.x - ahead * FLAG_MOUNT.y) * Models.VEHICLE_SCALE
+					node.position = MapWorld.to_3d(at.x, at.y, v.position.y + FLAG_MOUNT_Y)
 					# The cloth runs along the node's +x; turn that to the jeep's rear, −(sin h, cos h) on the map.
-					node.rotation.y = -v.heading - PI / 2
+					node.rotation.y = rotate_toward(node.rotation.y, -_flag_heading(v.heading) - PI / 2, FLAG_TURN)
 					_flag_part(flag, "Foot").visible = false
+					_mount_flag(flag, true)
 			_:
 				node.visible = false
+
+
+## Where a jeep carries a flag: right and back of its middle (`dword_447F00`: 3.75, 6.75 px), before the model's scale,
+## and how high the (shortened) pole starts.
+const FLAG_MOUNT := Vector2(3.75, 6.75) / MapWorld.PX_PER_WORLD
+const FLAG_MOUNT_Y := 0.4
+## How far its cloth turns after the jeep in a tick (`sub_4195A0`: 19660 of 0x400000).
+const FLAG_TURN := 19660.0 / 0x400000 * TAU
+
+
+## Cut down for the jeep's corner (the original's cloth there is 2.5–10.5 px up, with no pole to speak of), or at its
+## full height again.
+func _mount_flag(flag: Dictionary, carried: bool) -> void:
+	_flag_part(flag, "Pole").scale.y = 0.42 if carried else 1.0
+	_flag_part(flag, "Cloth").position.y = 0.75 if carried else 2.5
+
+
+## A carried flag's heading: its jeep's, but never within 25° of north or south, where the cloth would be seen on
+## edge (`sub_4195A0`: kept in 291271–1805880 and 2388423–3903033 of 0x400000).
+static func _flag_heading(heading: float) -> float:
+	var h := fposmod(heading, TAU)
+	var off := deg_to_rad(25.0)
+	return clampf(h, off, PI - off) if h < PI else clampf(h, PI + off, TAU - off)
 
 
 func _make_flag(team: int) -> Node3D:
