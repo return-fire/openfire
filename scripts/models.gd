@@ -400,7 +400,8 @@ static func _jeep(root: Node3D, paint: Color, team: int) -> void:
 		[Vector3(-0.32, 0.56, -1.0), Vector3(0.13, 0.12, 0.04), Color("bff4ff")], [Vector3(0.32, 0.56, -1.0), Vector3(0.13, 0.12, 0.04), Color("bff4ff")],
 		[Vector3(-0.42, 0.5, 1.065), Vector3(0.1, 0.1, 0.03), RED], [Vector3(0.42, 0.5, 1.065), Vector3(0.1, 0.1, 0.03), RED],
 	])
-	# Wheels (scaled together when the tyres inflate); the front pair sit in steering pivots.
+	# Wheels, each on an arm that swings it out and flat as the floats fill (`set_floats`); the front pair sit in
+	# steering pivots.
 	var wheels := Node3D.new()
 	wheels.name = "Wheels"
 	root.add_child(wheels)
@@ -409,11 +410,55 @@ static func _jeep(root: Node3D, paint: Color, team: int) -> void:
 	for sx in [-1.0, 1.0]:
 		var pivot := Node3D.new()
 		pivot.name = "SteerL" if sx < 0 else "SteerR"
-		pivot.position = Vector3(sx * 0.6, 0.3, -0.62)
-		wheels.add_child(pivot)
-		_wheel_node(pivot, Vector3.ZERO, 0.3, 0.22, tyre, hub, 10, sx)
-		_wheel_node(wheels, Vector3(sx * 0.6, 0.3, 0.68), 0.3, 0.22, tyre, hub, 10, sx)
+		for z: float in [-0.62, 0.68]:
+			var arm := Node3D.new()
+			arm.position = Vector3(sx * 0.6, 0.3, z)
+			arm.set_meta("rest", arm.position)
+			wheels.add_child(arm)
+			if z < 0.0:
+				arm.add_child(pivot)
+			_wheel_node(pivot if z < 0.0 else arm, Vector3.ZERO, 0.3, 0.22, tyre, hub, 10, sx)
+	var floats := MeshKit.new()
+	for c in FLOAT_AT:
+		floats.cylinder(Vector3(c.x, 0, c.y), FLOAT_RADIUS, FLOAT_RADIUS * 0.86, 0.16, 12, tyre.lightened(0.04), Basis.IDENTITY, tyre.lightened(0.1))
+		floats.cylinder(Vector3(c.x, 0.15, c.y), FLOAT_RADIUS * 0.5, FLOAT_RADIUS * 0.5, 0.03, 10, tyre.darkened(0.35))
+	var rings := floats.instance("Floats")
+	rings.visible = false
+	root.add_child(rings)
 	root.set_meta("deck", 0.62)
+
+
+## The jeep's floats, as the original draws them filling (`sub_4036B0`): the wheels swing out from under the hull until
+## they lie flat and draw in again, `dword_447818`'s nine steps of 1/8 a side each: the wheel's top and bottom, [x out,
+## z up] px. Over half full the floats show: one square (cel 2074, ±12 px, `dword_4475E0`) with a ring in each corner,
+## as large as they are full.
+const FLOAT_STEPS := [
+	[4.5, 8.0, 4.5, 0.0], [3.75, 7.0, 6.0, 0.0], [3.0, 5.0, 7.5, 0.0], [3.0, 3.0, 8.25, 0.5], [2.25, 2.0, 8.25, 1.0],
+	[2.25, 1.0, 8.25, 1.0], [1.5, 1.0, 7.5, 1.0], [1.125, 1.0, 7.125, 1.0], [0.75, 1.0, 6.75, 1.0],
+]
+const FLOATS_SHOW := 0.5
+const FLOAT_RADIUS := 5.0 / 8.0
+const FLOAT_AT := [Vector2(-0.875, -0.875), Vector2(0.875, -0.875), Vector2(-0.875, 0.875), Vector2(0.875, 0.875)]
+
+
+## Shows a jeep's floats `fill` full (0 in, 1 out).
+static func set_floats(jeep: Node3D, fill: float) -> void:
+	var at := clampf(fill, 0.0, 1.0) * (FLOAT_STEPS.size() - 1)
+	var from: Array = FLOAT_STEPS[int(at)]
+	var to: Array = FLOAT_STEPS[mini(int(at) + 1, FLOAT_STEPS.size() - 1)]
+	var top := Vector2(from[0], from[1]).lerp(Vector2(to[0], to[1]), at - int(at))
+	var bottom := Vector2(from[2], from[3]).lerp(Vector2(to[2], to[3]), at - int(at))
+	var moved := ((top + bottom) * 0.5 - Vector2(4.5, 4.0)) / 8.0  # from where it stands at rest
+	var tilt := atan2(bottom.x - top.x, top.y - bottom.y)
+	for arm: Node3D in jeep.get_node("Wheels").get_children():
+		var rest: Vector3 = arm.get_meta("rest")
+		var out := signf(rest.x)
+		arm.position = rest + Vector3(out * moved.x, moved.y, 0)
+		arm.rotation.z = out * tilt
+	var rings := jeep.get_node("Floats") as Node3D
+	rings.visible = fill >= FLOATS_SHOW
+	if rings.visible:
+		rings.scale = Vector3(fill, fill, fill)
 
 
 ## One track run, `h` tall and `w` wide, centred `x` out from the centre line on side `s` (−1 left, +1 right): a dark
@@ -1404,7 +1449,8 @@ static func _gate(k: MeshKit, along_x: bool, _h: float, _paint: Color) -> void:
 ## One gate leaf after the original's (cel 859, 16 px wide, 16 px tall, 3 px thick): a dark steel door with two
 ## team-coloured panels and a lock bar on its inner (+x) edge, half a tile along local x. It reaches
 ## `GATE_LEAF_REACH` past the tile edge on its outer (−x) end, into the post's slot, so a shut gate meets it without
-## a gap; the right leaf is turned round.
+## a gap; the right leaf is turned round. Its origin is at the tile edge, so that it can draw in there
+## (`TerrainView.GATE_SLIDE_PX`).
 const GATE_LEAF_REACH := 0.6
 
 
@@ -1415,6 +1461,7 @@ static func gate_leaf(h: float, team: int) -> Mesh:
 		var brick := TeamPalette.body(team)
 		var length := 1.98 + GATE_LEAF_REACH
 		var thick := 3.0 * PX
+		k.xf = Transform3D(Basis.IDENTITY, Vector3(1.0, 0, 0))
 		k.box(Vector3(-GATE_LEAF_REACH * 0.5, h * 0.5, 0), Vector3(length, h, thick), Color("525252"), Basis.IDENTITY, VENT)
 		# Texel rect on the 16 × 16 face → a slab on both faces.
 		var on_face := func(r: Rect2, color: Color, proud: float) -> void:
@@ -1429,6 +1476,18 @@ static func gate_leaf(h: float, team: int) -> Mesh:
 			on_face.call(Rect2(13.2, y, 1.6, 1), STONE_LIGHT, 0.05)
 		_cache[key] = k.commit()
 	return _cache[key]
+
+
+## The lamps on the tops of a gate's two posts, lit blue while it is open (the original swaps the top's cel 857 for
+## 858, `sub_437170`).
+static func gate_lamps() -> Mesh:
+	if not _cache.has("gate_lamps"):
+		var k := MeshKit.new()
+		for s: float in [-1.0, 1.0]:
+			k.box(Vector3(s * 2.5, 19.0 * PX + 0.02, 0), Vector3(0.62, 0.05, 0.72), Color("2470b0"))
+			k.box(Vector3(s * 2.5, 19.0 * PX + 0.05, 0), Vector3(0.3, 0.05, 0.36), Color("50e8ff"))
+		_cache["gate_lamps"] = k.commit()
+	return _cache["gate_lamps"]
 
 
 ## The gun tower's top (BNO_TOWER, 24 px) and the seat of its rotating head (the original's turret head, 24.5 px).
@@ -2633,16 +2692,20 @@ static func pad_deck(team: int, lit: bool = false) -> Mesh:
 static func _hatch_half(k: MeshKit, team: int, side: float, lit: bool) -> void:
 	# One flat plate in the team's colour (half the opening, `SHAFT_HALF` × twice that; no seams, which read as
 	# planks in brown), inner edge at local +x for the left half, −x for the right, darker along its outer edges
-	# where the frame shades it. A slightly darker shade of the team colour, lighter (`lit`) while the player can
-	# go down.
-	var paint := team_color(team).lightened(0.25) if lit else team_color(team).darkened(0.12)
+	# where the frame shades it. A slightly darker shade of the team colour; while the player can go down (`lit`) a
+	# light falls on the middle of it, fading to that shade at the frame, and the lock plate shines.
+	var paint := team_color(team).darkened(0.12)
 	var inner := -side
 	var h := SHAFT_HALF
 	k.box(Vector3(0, 0.02, 0), Vector3(h, 0.1, h * 2.0), paint.darkened(0.3))
 	k.box(Vector3(inner * 0.06, 0.025, 0), Vector3(h - 0.12, 0.1, h * 2.0 - 0.2), paint)
+	if lit:
+		for i in 4:
+			var size := Vector2(h - 0.2, h * 2.0 - 0.36) * (1.0 - i * 0.13)
+			k.box(Vector3(inner * (h - size.x) * 0.5, 0.025 + (i + 1) * 0.004, 0), Vector3(size.x, 0.1, size.y), paint.lerp(Color("c8aa78"), (i + 1) * 0.17))
 	# The lock plate (14 × 9 px, `PAD_SCALE` times), each half carrying its pieces (pad coordinates shifted to
 	# this half's), bolted at the corners; the right half carries the dark line of the seam.
-	var steel := Color(0.38, 0.38, 0.39)
+	var steel := Color(0.62, 0.62, 0.63) if lit else Color(0.38, 0.38, 0.39)
 	var sc := PAD_SCALE
 	var dx := -side * h * 0.5
 	for r in (LOCK_PLATE_LEFT if side < 0.0 else LOCK_PLATE_RIGHT):

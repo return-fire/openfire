@@ -195,7 +195,7 @@ var _rotor: Node3D
 var _tail_rotor: Node3D
 ## The rotor blur's material and the jeep's wheel set, looked up once at setup (`_sync_visual` runs every tick).
 var _blur_mat: StandardMaterial3D
-var _wheel_set: Node3D
+var _shown_floats := 0.0
 
 
 func setup(p_kind: String, p_team: int, p_world: MapWorld, p_stats: Dictionary, spawn: Vector2) -> void:
@@ -224,7 +224,6 @@ func setup(p_kind: String, p_team: int, p_world: MapWorld, p_stats: Dictionary, 
 	var blur := _rotor.get_node_or_null("Blur") as MeshInstance3D if _rotor else null
 	if blur:
 		_blur_mat = (blur.mesh as CylinderMesh).material as StandardMaterial3D
-	_wheel_set = _model.get_node_or_null("Wheels") as Node3D
 	for w in _model.find_children("*", "Node3D", true, false):
 		if w.has_meta("radius"):
 			_wheels.append(w as Node3D)
@@ -1002,10 +1001,9 @@ func _sync_visual() -> void:
 		var alpha := clampf((_rotor_speed - 1.5) / 2.5, 0.0, 0.32)
 		if _blur_mat.albedo_color.a != alpha:  # the material may be shared: writing the same value would change nothing
 			_blur_mat.albedo_color.a = alpha
-	if kind == "jeep" and _wheel_set:
-		var inflated := Vector3.ONE * (1.0 + tire_inflation * 0.35)
-		if _wheel_set.scale != inflated:
-			_wheel_set.scale = inflated
+	if kind == "jeep" and tire_inflation != _shown_floats and not _wrecked_visual:
+		_shown_floats = tire_inflation
+		Models.set_floats(_model, tire_inflation)
 	var dl := 0 if health >= max_health * 0.5 else (1 if health >= max_health * 0.25 else 2)
 	if dl > _damage_level and not is_destroyed():
 		_add_battle_damage(dl)
