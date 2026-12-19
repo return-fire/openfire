@@ -6,6 +6,7 @@
 ## - Win: against a player who never leaves the motor pool, the AI finds the flag (raiding turrets and flag houses),
 ##   fetches it in a jeep and brings it home, on small maps within a few minutes (turrets and all left on).
 ##   Godot --headless --path . --fixed-fps 60 -s tests/ai_test.gd
+## It prints its random seed; run a failed one again with `-- <seed>`.
 extends SceneTree
 
 const MAPS := ["2player_l1_rfmap101", "2player_l1_rfmap102", "2player_l2_rfmap103", "2player_l2_rfmap105"]
@@ -16,6 +17,10 @@ const WIN_MINUTES := 8.0
 func _initialize() -> void:
 	if preload("res://tests/needs_original.gd").skip(self):
 		return
+	var args := OS.get_cmdline_user_args()
+	var seeded := int(args[0]) if not args.is_empty() else randi()
+	print("seed %d" % seeded)
+	seed(seeded)
 	var entries: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/maps.json"))["maps"]
 	var failures: Array[String] = []
 	for id in MAPS:

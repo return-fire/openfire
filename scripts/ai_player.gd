@@ -789,8 +789,10 @@ func _drive_ground(dt: float) -> Dictionary:
 		# (A grenade goes for what the jeep has run into, not for what is ahead: it drives up against it first.)
 		hold = v.kind != "jeep" or v.touched_cell == _breach
 		dest = world.cell_center(_breach.x, _breach.y) if v.kind != "jeep" else world.cell_box_center(_breach.x, _breach.y)
-	if _goal == Goal.HOME and seat.pad_armed and here.distance_to(seat.pad) < 8.0:
-		return _park_on_pad(here)
+	if _goal == Goal.HOME and seat.pad_armed and here.distance_to(seat.pad) < 8.0 and _clear_to_pad(here):
+		var parking := _park_on_pad(here)
+		_watch_stuck(here, parking["throttle"], parking["steer"], dt)
+		return parking
 	if _goal == Goal.GUARD and here.distance_to(_goal_pos) < MapWorld.TILE:
 		hold = true
 	if _goal == Goal.EXPOSE and _expose.x >= 0 and world.cell_center(_expose.x, _expose.y).distance_to(here) < RANGE[v.kind] * 0.9 \
@@ -866,8 +868,19 @@ func _drive_ground(dt: float) -> Dictionary:
 		elif floats.get("crawl", false):
 			throttle = 1.0 if v.drive_speed < 2.0 else (0.0 if v.drive_speed < 3.5 else -1.0)
 			steer = clampf(steer, -0.3, 0.3) if v.drive_speed < 1.0 else steer
-	# Pressed against something (driving without moving, or turning on the spot with the hull against a wall, which
-	# the game refuses): back off one way or the other and swing round, then plan again.
+	_watch_stuck(here, throttle, steer, dt)
+	var out := {"throttle": throttle, "steer": steer, "turret": _turret_input(), "strafe": 0.0}
+	if floats.get("toggle", false):
+		out["secondary"] = true
+	if lay or drop:
+		out["tertiary"] = true
+	return out
+
+
+## Pressed against something (driving without moving, or turning on the spot with the hull against a wall, which
+## the game refuses): back off one way or the other and swing round, then plan again.
+func _watch_stuck(here: Vector2, throttle: float, steer: float, dt: float) -> void:
+	var v := _vehicle
 	var turned := absf(angle_difference(_last_heading, v.heading))
 	_last_heading = v.heading
 	var pivot_locked := throttle == 0.0 and absf(steer) > 0.3 and turned < 0.0005
@@ -898,12 +911,6 @@ func _drive_ground(dt: float) -> Dictionary:
 					_block_around(blocker)
 	else:
 		_stuck = 0.0
-	var out := {"throttle": throttle, "steer": steer, "turret": _turret_input(), "strafe": 0.0}
-	if floats.get("toggle", false):
-		out["secondary"] = true
-	if lay or drop:
-		out["tertiary"] = true
-	return out
 
 
 ## Jeep floats (secondary toggles them, `Vehicle._handle_weapons`): blow them up on shallow water before deep water
@@ -990,6 +997,22 @@ func _block_for_jeep(cell: Vector2i) -> void:
 	_apply_cell("jeep", cell.x, cell.y)
 	_repath = 0.0
 	_think = 0.0
+
+
+## Whether our hull fits the whole straight way to the pad. If not (a rock by the pad, say), the planned route goes
+## round it; driven straight at, it would hold us there for good.
+func _clear_to_pad(here: Vector2) -> bool:
+	var to := seat.pad - here
+	var d := to.length()
+	if d < Game.PAD_ENTER_DIST:
+		return true
+	var fp: Array = Vehicle.FOOTPRINT[_vehicle.kind]
+	var heading := atan2(to.x, to.y)
+	for i in ceili(d):
+		var p := here + to * (i / d)
+		if world.rect_blocked(p.x, p.y, heading, fp[0], fp[1], fp[2], _vehicle.kind, seat.team, false):
+			return false
+	return true
 
 
 ## Slow onto our bunker pad, then press fire to ride the lift down.
