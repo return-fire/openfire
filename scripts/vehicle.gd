@@ -283,7 +283,8 @@ var rising := 0.0
 ## Ticks a vehicle's first state keeps it from its controls once it is up (type data +20). The jeep stands on the pad
 ## while its engine starts: `sub_41C370` sets a timer 98 ticks ahead on the tick the lift is up, and when that is done
 ## `sub_41C390` starts the engine's loop and gives it half its top speed, so it moves on the 99th. The tank and the ASV don't
-## wait: they drive straight ahead by themselves for 15 ticks (`sub_41BE80`, `sub_41C1B0`). (The helicopter's is
+## wait: they drive straight ahead by themselves for 15 ticks (`sub_41BE80`, `sub_41C1B0`; the tank also logged live in
+## DxWnd, 2026-12-19: up to 0.75 px a tick on the 15th, then coasting to a stand 16.9 px out on the 45th). (The helicopter's is
 ## `_heli_takeoff`.)
 const LEAVE_TICKS := {"jeep": 98, "tank": 15, "asv": 15}
 ## How many of those are left.

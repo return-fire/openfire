@@ -105,6 +105,9 @@ var _leave := false
 var _leave_at := Vector3.ZERO
 var _leave_distance := 0.0
 var _leave_pitch := 0.0
+## The view is on its way home from there (`look_home`). Open Fire's style pans it with `_orig`'s ground point, at the
+## original's speed: its own follow would cross the map in a lurch.
+var _home := false
 
 
 ## The style a match camera uses now: `forced`, else the player's pick (Open Fire's unless they chose the original).
@@ -220,6 +223,7 @@ func _update_leave() -> void:
 			_rise_pitch = Vector2(REST_PITCH - FLAG_LOOK_PITCH_DROP * b * 256.0 / 360.0, 0.0)
 			_rise_y = 0.0
 		_rise = false
+		_home = false
 	_leave = gone
 
 
@@ -232,6 +236,9 @@ func look_home(pad: Vector2) -> void:
 	_leave_at = MapWorld.to_3d(pad.x, pad.y)
 	_leave_distance = 0.0
 	_leave_pitch = HOME_LOOK_PITCH
+	if not _original:
+		_pan_from_focus()
+	_home = true
 
 
 func _process(dt: float) -> void:
@@ -246,7 +253,11 @@ func _process(dt: float) -> void:
 	elif _leave and not hold and target and is_instance_valid(target):
 		_step_leave(dt)
 		_lead = _lead.lerp(Vector3.ZERO, 1.0 - exp(-2.0 * dt))
-		_focus = _focus.lerp(Vector3(_leave_at.x, _rise_y, _leave_at.z) + _lead, 1.0 - exp(-follow_rate * dt))
+		if _home:
+			_orig.pan(_px(_leave_at), dt * 60.0)
+			_focus = Vector3(_orig.x.x / MapWorld.PX_PER_WORLD, _rise_y, _orig.y.x / MapWorld.PX_PER_WORLD)
+		else:
+			_focus = _focus.lerp(Vector3(_leave_at.x, _rise_y, _leave_at.z) + _lead, 1.0 - exp(-follow_rate * dt))
 		zoom = lerpf(zoom, 1.0, 1.0 - exp(-1.5 * dt))
 	elif target and is_instance_valid(target) and not hold:
 		var want_lead := Vector3(target.vel.x, 0, -target.vel.y) * lead_seconds
@@ -294,7 +305,15 @@ func _use_style(original: bool) -> void:
 		var o := _orig.view_origin(_offset()) / MapWorld.PX_PER_WORLD
 		_focus = Vector3(o.x, 0.0, o.y)
 		_lead = Vector3.ZERO
+		_pan_from_focus()
 		fov = FOV
+
+
+## Stand `_orig`'s ground point where this style's view is, for a pan from there.
+func _pan_from_focus() -> void:
+	var at := _px(_focus)
+	_orig.x = Vector2(at.x, 0.0)
+	_orig.y = Vector2(at.y, 0.0)
 
 
 ## A frame of the original style: the flag look, the lift rise, a lost vehicle or the follow, all through the

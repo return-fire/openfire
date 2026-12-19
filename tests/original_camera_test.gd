@@ -20,6 +20,8 @@ func _initialize() -> void:
 	await _down_the_lift()
 	await _lost()
 	await _lost_smoothly()
+	_home_from_far()
+	await _home_gently()
 	await _far_framings()
 	await _menu()
 	_finish()
@@ -391,6 +393,64 @@ func _lost_smoothly() -> void:
 		_check(worst_tilt < 2.0 and worst_reach < 1.0, "lost %s: the view never jumps (%.2f° and %.2f wu a frame at most)" % [how, worst_tilt, worst_reach])
 		game.queue_free()
 		await process_frame
+	FollowCamera.forced = ""
+
+
+## The turn home from a tank lost 400 px from its pad, as logged live in DxWnd (2026-12-19): the original's view sweeps
+## over the ground, and is about two thirds of the way as the screen goes black. That run drew every third or fourth
+## tick, and its camera steps by the ticks a frame took, so this does too.
+func _home_from_far() -> void:
+	var cam := OriginalCamera.new()
+	cam.jump(Vector2(2363.5, 1811.8), 0.0, -119.0, 62.0)
+	cam.look_at(Vector2(2160, 2160), 0.0, 0.0, 24.0)
+	var live := {15: Vector2(2354.4, 1823.9), 35: Vector2(2317.3, 1875.3), 47: Vector2(2294.1, 1917.4), 60: Vector2(2269.1, 1960.8), 82: Vector2(2228.0, 2024.5)}
+	var worst := 0.0
+	var last := 0
+	for t in [3, 6, 9, 12, 13, 15, 18, 22, 25, 28, 31, 35, 38, 41, 44, 47, 50, 54, 57, 60, 63, 66, 70, 73, 76, 79, 82]:
+		cam.step(t - last)
+		last = t
+		if live.has(t):
+			worst = maxf(worst, Vector2(cam.x.x, cam.y.x).distance_to(live[t]))
+	_check(worst < 7.0, "home from 400 px off as logged (within %.1f px, under two ticks' way)" % worst)
+
+
+## Open Fire's camera sweeps home no faster than the original's (4 px a tick an axis), starting from a stand.
+func _home_gently() -> void:
+	FollowCamera.forced = FollowCamera.STYLE_OPEN_FIRE
+	var game := Game.new()
+	root.add_child(game)
+	game.start(_arena(), Game.Mode.HOTSEAT)
+	game.hazards.set_physics_process(false)
+	game.turrets.set_physics_process(false)
+	game.input_source = func(_seat: Game.Seat) -> Dictionary: return {}
+	await process_frame
+	var seat: Game.Seat = game.seats[0]
+	game.deploy(seat, "tank")
+	var cam: FollowCamera = seat.view.camera
+	await _ticks(400)
+	var v := seat.vehicle
+	v.x += 50.0 if v.x < 0.0 else -50.0
+	await _ticks(300)
+	v.take_damage(9999.0, true)
+	var pad := MapWorld.to_3d(seat.pad.x, seat.pad.y)
+	for i in 300:
+		if cam._home:
+			break
+		await process_frame
+	var from := cam._focus.distance_to(pad)
+	var at := cam._focus
+	var fastest := 0.0
+	var first := -1.0
+	for i in 80:
+		await process_frame
+		var step := Vector2(cam._focus.x - at.x, cam._focus.z - at.z).length() * MapWorld.PX_PER_WORLD
+		first = step if first < 0.0 else first
+		fastest = maxf(fastest, step)
+		at = cam._focus
+	var left := at.distance_to(pad)
+	_check(cam._home and from > 45.0 and first < 0.5 and fastest > 2.0 and fastest < 5.7 and left < from * 0.6, "Open Fire's camera home from %.0f wu off: from a stand (%.2f px) at most %.1f px a tick, %.0f wu to go as the screen goes black" % [from, first, fastest, left])
+	game.queue_free()
+	await process_frame
 	FollowCamera.forced = ""
 
 
