@@ -105,14 +105,18 @@ func follow_tick(kind: String, speed: float, threat_px2: float) -> void:
 func step(ticks: float) -> void:
 	pitch = step_axis(pitch, aim_pitch, PITCH_RATE, ticks)
 	# The ground point heads north of the aim by the look-at height's share of the current pitch.
-	var to := Vector2(aim.x, aim.y - cos(pitch_rad()) * height)
+	pan(Vector2(aim.x, aim.y - cos(pitch_rad()) * height), ticks)
+	distance = step_axis(distance, aim_distance, distance_rate, ticks)
+
+
+## The ground point's part of `step`: `ticks` toward `to`, at most 4 px each.
+func pan(to: Vector2, ticks: float) -> void:
 	var gap_x := floorf(x.x - to.x)
 	var gap_y := floorf(y.x - to.y)
 	var reach := floorf(sqrt(gap_x * gap_x + gap_y * gap_y))
 	if reach > 0.0:
 		x = _step_ground(x, to.x, gap_x, gap_x / reach, ticks)
 		y = _step_ground(y, to.y, gap_y, gap_y / reach, ticks)
-	distance = step_axis(distance, aim_distance, distance_rate, ticks)
 
 
 func pitch_rad() -> float:

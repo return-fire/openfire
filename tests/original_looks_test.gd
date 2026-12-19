@@ -78,15 +78,41 @@ func _flag(game: Game, v: Vehicle) -> void:
 		facing += int(absf(node.basis.x.z) <= cos(deg_to_rad(25.0)) + 0.001)
 	_check(mounted == 8, "a carried flag is on the jeep's right rear corner, whichever way it faces (%d of 8)" % mounted)
 	_check(facing == 8, "…its cloth never nearer than 25° to north or south (%d of 8)" % facing)
-	_check(node.get_node("Cloth").position.y < 1.0, "…and low")
+	var cloth := node.get_node("Cloth") as Node3D
+	_check(cloth.position.y < 1.0, "…and low")
+	var hanging := _cloth_length(cloth)
+	v.drive_speed = 1.0
+	for i in 12:
+		game._place_flag_nodes()
+	var half := _cloth_length(cloth)
+	for i in 12:
+		game._place_flag_nodes()
+	var flying := _cloth_length(cloth)
+	_check(hanging < 1.0 and flying > 1.4 and half > hanging and half < flying, "its cloth hangs short on a parked jeep (%.2f wu) and is out in 24 ticks as it drives (%.2f, %.2f)" % [hanging, half, flying])
+	v.drive_speed = -1.0
+	for i in 36:
+		game._place_flag_nodes()
+	_check(absf(_cloth_length(cloth) - hanging) < 0.01, "…and furls again in reverse")
+	v.drive_speed = 0.0
 	flag["state"] = "ground"
 	flag["pos"] = at
 	game._place_flag_nodes()
 	_check(node.get_node("Cloth").position.y == 2.5 and node.get_node("Pole").scale.y == 1.0, "dropped, it is back at its full height")
+	_check(cloth.scale == Vector3.ONE and flag["fly"] == 1.0, "…and flying, at its own size")
 	flag["state"] = "hidden"
 	flag["carrier"] = -1
 	v.carrying_flag = false
 	await process_frame
+
+
+## How far a flag's cloth reaches from its pole, along the way it streams.
+func _cloth_length(cloth: Node3D) -> float:
+	var seg := cloth.get_child(0) as Node3D
+	var at := cloth.transform * seg.transform
+	while seg.get_child_count() > 1:
+		seg = seg.get_child(1) as Node3D
+		at = at * seg.transform
+	return (at * Vector3(0.26, 0, 0)).x - cloth.position.x
 
 
 func _gate(game: Game) -> void:

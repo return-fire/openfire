@@ -428,6 +428,33 @@ func _roll_off(kind: String) -> void:
 	await process_frame
 
 
+## Left alone, the tank rolls off as logged live in DxWnd (2026-12-19): 0.75 px a tick after 15 ticks, then coasting to a
+## stand 16.87 px from the middle of the pad, 45 ticks after the lift is up.
+func _coast_off() -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.start(_arena(), Game.Mode.HOTSEAT)
+	game.hazards.set_physics_process(false)
+	game.input_source = func(_s: Game.Seat) -> Dictionary: return {}
+	await process_frame
+	var seat: Game.Seat = game.seats[0]
+	game.deploy(seat, "tank")
+	var v := seat.vehicle
+	while v.rising > 0.0:
+		await physics_frame
+	var from := Vector2(v.x, v.z)
+	var fastest := 0.0
+	var ticks := 0
+	while ticks == 0 or (v.drive_speed > 0.0 and ticks < 100):
+		await physics_frame
+		ticks += 1
+		fastest = maxf(fastest, v.drive_speed / Vehicle.PX_PER_TICK)
+	var off := Vector2(v.x, v.z).distance_to(from) * MapWorld.PX_PER_WORLD
+	_check(ticks == 45 and absf(fastest - 0.75) < 0.01 and absf(off - 16.87) < 0.1, "the tank left alone rolls off as logged: %.2f px a tick, %.2f px, still on the %dth tick" % [fastest, off, ticks])
+	game.queue_free()
+	await process_frame
+
+
 ## Picks `kind` every tick until the pool would take one; at how many of its levels of light it refused (the ticks
 ## it had shown for before we looked count as refused), or 0 if a pick went through before it was lit.
 func _refused_until_lit(game: Game, seat: Game.Seat, kind: String) -> int:
@@ -450,6 +477,7 @@ func _initialize() -> void:
 	await _lift_deck()
 	await _roll_off("tank")
 	await _roll_off("asv")
+	await _coast_off()
 	var game := Game.new()
 	root.add_child(game)
 	game.start(_arena(), Game.Mode.HOTSEAT)

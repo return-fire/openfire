@@ -1261,6 +1261,8 @@ func _place_flag_nodes() -> void:
 					# The cloth runs along the node's +x; turn that to the jeep's rear, −(sin h, cos h) on the map.
 					node.rotation.y = rotate_toward(node.rotation.y, -_flag_heading(v.heading) - PI / 2, FLAG_TURN)
 					_flag_part(flag, "Foot").visible = false
+					var flying := v.drive_speed > 0.0
+					flag["fly"] = move_toward(_flag_fly(flag), 1.0 if flying else 0.0, FLAG_UNFURL if flying else FLAG_FURL)
 					_mount_flag(flag, true)
 			_:
 				node.visible = false
@@ -1272,13 +1274,30 @@ const FLAG_MOUNT := Vector2(3.75, 6.75) / MapWorld.PX_PER_WORLD
 const FLAG_MOUNT_Y := 0.4
 ## How far its cloth turns after the jeep in a tick (`sub_4195A0`: 19660 of 0x400000).
 const FLAG_TURN := 19660.0 / 0x400000 * TAU
+## A carried flag's cloth (length, height) against the one on the ground, and how short it hangs. It flies only while its
+## jeep drives forward (`sub_4195A0`: the speed above 0), unfurling over cels 0–4 at 1/6 a tick; otherwise it runs on
+## through its last cels to 0, 18 to 54 ticks. Measured beside the running original (DxWnd, 2026-12-19): 0.58 of the
+## jeep's length flying, 0.27 hanging.
+const FLAG_CARRIED := Vector2(1.37, 0.89)
+const FLAG_HANG_LENGTH := 0.55
+const FLAG_UNFURL := 1.0 / 24.0
+const FLAG_FURL := 1.0 / 36.0
 
 
 ## Cut down for the jeep's corner (the original's cloth there is 2.5–10.5 px up, with no pole to speak of), or at its
 ## full height again.
 func _mount_flag(flag: Dictionary, carried: bool) -> void:
 	_flag_part(flag, "Pole").scale.y = 0.42 if carried else 1.0
-	_flag_part(flag, "Cloth").position.y = 0.75 if carried else 2.5
+	var cloth := _flag_part(flag, "Cloth")
+	cloth.position.y = 0.75 if carried else 2.5
+	if not carried:
+		flag["fly"] = 1.0
+	cloth.scale = Vector3(FLAG_CARRIED.x * lerpf(FLAG_HANG_LENGTH, 1.0, _flag_fly(flag)), FLAG_CARRIED.y, 1.0) if carried else Vector3.ONE
+
+
+## How far a flag's cloth is out: 1 flying, 0 hanging in folds. One on the ground always flies.
+static func _flag_fly(flag: Dictionary) -> float:
+	return flag.get("fly", 1.0)
 
 
 ## A carried flag's heading: its jeep's, but never within 25° of north or south, where the cloth would be seen on
@@ -1328,14 +1347,17 @@ func _flag_part(flag: Dictionary, part: String) -> Node3D:
 	return flag[part]
 
 
-## Wave every flag's cloth (called each frame).
+## Wave every flag's cloth (called each frame); one that isn't flying hangs still, in folds and sagging from the pole.
 func _wave_flags() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for flag in flags:
 		var seg := _flag_part(flag, "Cloth").get_child(0) as Node3D
 		var i := 0
 		while seg:
-			seg.rotation.y = sin(t * 6.0 - i * 0.9) * 0.3
+			var fly := _flag_fly(flag)
+			var fold := (0.6 if i == 0 else 1.2) * (1.0 if i % 2 else -1.0)
+			seg.rotation.y = lerpf(fold, sin(t * 6.0 - i * 0.9) * 0.3, fly)
+			seg.position.y = 0.0 if i == 0 else lerpf(-0.1, 0.0, fly)
 			i += 1
 			seg = seg.get_child(1) as Node3D if seg.get_child_count() > 1 else null
 
