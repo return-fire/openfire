@@ -33,6 +33,8 @@ const RANGE := {"tank": 26.0, "asv": 23.0, "jeep": 7.2, "helicopter": 10.5}
 const SHOT_SPEED := {"tank": 22.5, "asv": 17.25, "helicopter": 22.5, "jeep": 12.0}
 ## Tank / ASV anti-air rounds only reach a cruising helicopter's height this far out (see tests/aa_test.gd).
 const AA_MIN_RANGE := {"tank": 9.0, "asv": 5.0}
+## The ASV's ground missile passes over a tank or a jeep closer than this (see `Projectiles.ASV_DIP`).
+const ASV_MIN_RANGE := 10.0
 ## Helicopter shells leave 40° down from cruise height: they land about 7.4 wu ahead.
 const HELI_STANDOFF := 7.4
 const HELI_AA_STANDOFF := 12.0
@@ -771,8 +773,10 @@ func _drive_ground(dt: float) -> Dictionary:
 	var fights := _goal == Goal.HUNT or (v.kind == "asv" and _goal in [Goal.GUARD, Goal.RAID])
 	if fights and _target and v.kind != "jeep":
 		hold = here.distance_to(Vector2(_target.x, _target.z)) < RANGE[v.kind] * 0.7
-	if _breach.x >= 0 and v.kind != "jeep" and world.solid_class(_breach.x, _breach.y) == "bush":
-		# A bush stops a tank or ASV only when it is too slow to crush it, and missiles fly over one that low:
+	var low := world.solid_class(_breach.x, _breach.y) if _breach.x >= 0 and v.kind != "jeep" else ""
+	if low == "bush" or (low == "tent" and v.kind == "asv"):
+		# A bush stops a tank or ASV only when it is too slow to crush it, and rounds fly over one that low (the
+		# ASV's over a tent too):
 		# back off straight, then drive through it.
 		var bc := world.cell_center(_breach.x, _breach.y)
 		if v.horizontal_speed < 1.0 and bc.distance_to(here) < 5.0:
@@ -849,6 +853,9 @@ func _drive_ground(dt: float) -> Dictionary:
 			steer = _hull_aim(steer)
 		# Anti-air rounds climb for ~2 tiles (the ASV's ~1) before they reach a helicopter's height: too close, back off.
 		if _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE[v.kind]:
+			throttle = -1.0
+		elif _target and v.kind == "asv" and _target.kind != "asv" and not _target.is_airborne() \
+				and here.distance_to(Vector2(_target.x, _target.z)) < ASV_MIN_RANGE:
 			throttle = -1.0
 	elif absf(err) > 1.0:
 		throttle = 0.0  # pivot first
@@ -1186,6 +1193,8 @@ func _note_stuck(here: Vector2) -> void:
 			var to := world.cell_center(c.x, c.y) - here
 			var d := to.length()
 			if _vehicle.kind == "asv":
+				if world.solid_class(c.x, c.y) in ["bush", "tent"]:
+					continue  # its missiles fly over those
 				d = absf(angle_difference(_vehicle.heading, atan2(to.x, to.y)))  # it can only shoot ahead
 			if d < best_d:
 				best_d = d

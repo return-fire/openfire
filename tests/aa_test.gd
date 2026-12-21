@@ -50,6 +50,9 @@ func _initialize() -> void:
 	asv.heading = 0.0
 	asv.fired.connect(func(spec: Dictionary) -> void: proj.spawn(spec))
 	_blind_zone(proj, w, stats, asv, "asvMissileAA", 4, 26, failures)
+	# The ASV's ground missile passes over a tank until it has sunk to its 10 px, and always meets another ASV (12 px).
+	_ground_reach(proj, w, stats, asv, "tank", 9, failures)
+	_ground_reach(proj, w, stats, asv, "asv", 1, failures)
 	for f in failures:
 		printerr(f)
 	print("FAIL" if failures else "OK")
@@ -78,3 +81,25 @@ func _blind_zone(proj: Projectiles, w: MapWorld, stats: Dictionary, gun: Vehicle
 	print("%s hits a cruising heli at %s wu" % [weapon, hit_at])
 	if hit_at != Array(range(near, far + 1), TYPE_INT, "", null):
 		failures.append("%s should hit a cruising heli from %d to %d wu, hit at %s" % [weapon, near, far, hit_at])
+
+
+## The ASV's ground missile at a parked `kind` straight ahead at each whole distance up to 24 wu: it hits from `near` wu on.
+func _ground_reach(proj: Projectiles, w: MapWorld, stats: Dictionary, asv: Vehicle, kind: String, near: int, failures: Array[String]) -> void:
+	var hit_at: Array[int] = []
+	for dist in range(3, 25):
+		var other := Vehicle.new()
+		root.add_child(other)
+		other.setup(kind, 1, w, stats[kind], Vector2(asv.x, asv.z + dist))
+		proj.vehicles = [asv, other]
+		var hits := [0]
+		other.hit.connect(func(_d: float) -> void: hits[0] += 1)
+		asv._fire({"weapon": "asvMissile"})
+		for i in 100:
+			proj._physics_process(DT)
+		if hits[0] > 0:
+			hit_at.append(dist)
+		other.queue_free()
+		proj._shots.clear()
+	print("asvMissile hits a parked %s at %s wu" % [kind, hit_at])
+	if hit_at != Array(range(maxi(near, 3), 25), TYPE_INT, "", null):
+		failures.append("asvMissile should hit a parked %s from %d wu on, hit at %s" % [kind, near, hit_at])

@@ -20,6 +20,10 @@ const AA_PITCH := deg_to_rad(40.0)
 ## The original's rotation table has 64 directions, and an anti-air round flies in the one at or above its pitch
 ## (`dword_48B730[9 * (pitch >> 16)]`): 45° or 39.4° up at first, not 40°, and up to 5.6° steeper all the way as it levels.
 const AA_PITCH_STEP := TAU / 64.0
+## The ASV's ground missile sinks this little (weapon 8). The launcher tips four times as much (20316 = 1.74°,
+## `dword_44DEE0`): `sub_4339D0` leaves out the × 4 that `sub_4032E0` turns the angle with. So it starts 10.5 px up, over
+## the 10 px of a tank, a jeep, a tent or a landed helicopter, and only comes down to them after about 9 wu.
+const ASV_DIP := 20316.0 / 0x1000000 * TAU
 const AA_MAX_Y := 55.0 / 8.0
 const GRENADE_LOB := deg_to_rad(67.5)
 const GRENADE_GRAVITY := 11.25
@@ -38,7 +42,7 @@ static func units_per_tick_to_rad_per_sec(units: float) -> float:
 const DEFS := {
 	"tankShell": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "ground": true},
 	"tankShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "aa": 0x2666},
-	"asvMissile": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "ground": true, "missile": true},
+	"asvMissile": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "ground": true, "dip": ASV_DIP, "missile": true},
 	"asvMissileAA": {"speed": ASV_MISSILE_SPEED, "life": 90.0 / 60, "damage": 32.0, "class": "missile", "aa": 0x1c28, "missile": true},
 	"heliShell": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "ground": true, "down": true},
 	"heliShellAA": {"speed": SHOT_SPEED, "life": 80.0 / 60, "damage": 16.0, "class": "shell", "air_only": true},
@@ -110,6 +114,8 @@ func spawn(spec: Dictionary) -> void:
 		shot["pitch_decay"] = units_per_tick_to_rad_per_sec(d["aa"])
 	elif d.get("down", false):
 		shot["pitch"] = -AA_PITCH
+	elif d.has("dip"):
+		shot["pitch"] = -d["dip"]
 	elif d.has("dive"):
 		shot["pitch_dive"] = units_per_tick_to_rad_per_sec(d["dive"])
 	if spec.has("visual_from"):

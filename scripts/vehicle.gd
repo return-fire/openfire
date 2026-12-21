@@ -56,11 +56,15 @@ const WRECK_FALL_MAX := PX_PER_TICK
 const CRUSH_MIN_SPEED := 3.75
 const GROUND_MUZZLE_HEIGHT := 7.0 / 8.0
 const GROUND_MUZZLE_REACH := 12.0 / 8.0
-## Where an anti-air round leaves the raised barrel or launcher, [ahead, up] (`sub_4032E0`): the muzzle turned 40° up
-## about its pivot. The tank's is 6.75 px long on a pivot 5.25 px ahead and 7 up. The ASV's tubes are 15 px long and 1 px
-## under a pivot 6 px behind the middle and 12 up; its missile's offset is then turned 45° up once more (weapon 9's flag 1,
-## `sub_434580`), so it starts 25 px up.
-const AA_MUZZLE := {"tank": Vector2(10.42, 11.34) / 8.0, "asv": Vector2(4.34, 25.22) / 8.0}
+## Where these rounds leave the barrel or launcher instead, [ahead, up] (`sub_4032E0`): the muzzle turned with it about
+## its pivot. The tank's is 6.75 px long on a pivot 5.25 px ahead and 7 up. The ASV's tubes are 15 px long and 1 px under a
+## pivot 6 px behind the middle and 12 up: tipped 1.74° down for the ground shot, 40° up for anti-air, whose offset is then
+## turned 45° up once more (weapon 9's flag 1, `sub_434580`), so that missile starts 25 px up.
+const MUZZLES := {
+	"tankShellAA": Vector2(10.42, 11.34) / 8.0,
+	"asvMissile": Vector2(8.96, 10.544) / 8.0,
+	"asvMissileAA": Vector2(4.34, 25.22) / 8.0,
+}
 ## The jeep's grenades leave from its middle, 5 px up (its type data +408, `sub_434AA0`).
 const GRENADE_HEIGHT := 5.0 / 8.0
 const HELI_LAUNCHER_SIDE := 9.35 / 8.0
@@ -853,9 +857,10 @@ func _fire(spec: Dictionary) -> void:
 	var m := muzzle(spec.get("spread", 0.0))
 	spec["origin"] = m["origin"]
 	spec["dir"] = m["dir"]
-	if AA_MUZZLE.has(kind) and str(spec["weapon"]).ends_with("AA"):
-		var at: Vector2 = Vector2(x, z) + m["dir"] * AA_MUZZLE[kind].x
-		spec["origin"] = Vector3(at.x, AA_MUZZLE[kind].y, at.y)
+	if MUZZLES.has(spec["weapon"]):
+		var tip: Vector2 = MUZZLES[spec["weapon"]]
+		var at: Vector2 = Vector2(x, z) + m["dir"] * tip.x
+		spec["origin"] = Vector3(at.x, tip.y, at.y)
 	spec["team"] = team
 	spec["carrier_vel"] = vel if kind == "helicopter" else Vector2.ZERO
 	spec["shooter"] = self
