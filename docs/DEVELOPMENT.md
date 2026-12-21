@@ -358,7 +358,7 @@ touches gameplay.
 | `ai_jeep_test.gd`         | the computer's jeep brakes while it still turns to its next waypoint; after a jeep is lost within a gun tower's reach no other is sent until that tower falls; with the flag it goes round a rock beside its pad instead of pushing against it |
 | `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag (it prints its random seed; `-- <seed>` runs the same match again) |
 | `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
-| `aa_test.gd`              | tank AA waits for the barrel raise and has a blind zone under a helicopter                                 |
+| `aa_test.gd`              | tank AA waits for the barrel raise; a tank shell reaches a cruising helicopter from 8 units ahead, an ASV missile from 4 |
 | `asv_aim_test.gd`         | the turret keys turn the tank's turret but not the ASV's launcher or the helicopter's guns, which point where the vehicle does; the computer turns the whole ASV to aim, and hits |
 | `flag_test.gd`            | a damaged flag house shows the flag, a destroyed one gives it up; the attacker's camera (within 320 px) looks at the flag for 2 s when the real house falls; your jeep carries your own exposed flag elsewhere, no win, no flag music, the lift re-hides it; a flag dropped at sea drifts back to where it was last dry (0.75 wu/s), then stays ashore |
 | `crush_test.gd`           | a tank running over bushes and planters crushes them (crunch, leaves), never blows them up                 |

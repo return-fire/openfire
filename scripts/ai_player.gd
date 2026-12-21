@@ -32,7 +32,7 @@ const DEFEND_RADIUS := 52.0
 const RANGE := {"tank": 26.0, "asv": 23.0, "jeep": 7.2, "helicopter": 10.5}
 const SHOT_SPEED := {"tank": 22.5, "asv": 17.25, "helicopter": 22.5, "jeep": 12.0}
 ## Tank / ASV anti-air rounds only reach a cruising helicopter's height this far out (see tests/aa_test.gd).
-const AA_MIN_RANGE := 12.0
+const AA_MIN_RANGE := {"tank": 9.0, "asv": 5.0}
 ## Helicopter shells leave 40° down from cruise height: they land about 7.4 wu ahead.
 const HELI_STANDOFF := 7.4
 const HELI_AA_STANDOFF := 12.0
@@ -847,8 +847,8 @@ func _drive_ground(dt: float) -> Dictionary:
 		steer = steer if _breach.x >= 0 and absf(err) > 0.2 and _escape.x < 0 else 0.0  # (wedged: the turret aims)
 		if v.kind == "asv":
 			steer = _hull_aim(steer)
-		# Anti-air rounds climb for ~2.5 tiles before they reach a helicopter's height: too close, back off.
-		if _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE:
+		# Anti-air rounds climb for ~2 tiles (the ASV's ~1) before they reach a helicopter's height: too close, back off.
+		if _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE[v.kind]:
 			throttle = -1.0
 	elif absf(err) > 1.0:
 		throttle = 0.0  # pivot first

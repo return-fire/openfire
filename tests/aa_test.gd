@@ -1,8 +1,8 @@
-## Tank anti-air, as the original: the barrel takes ~0.25 s to rise before the first AA shot, and the shell (40° up,
-## easing level, capped at 55 px) has a blind zone under a cruising helicopter: it only reaches the helicopter's
-## height ~10.7 wu out (the step's height span against the heli's altitude…+10 px, `sub_414D20`), and runs out at
-## ~28.6 wu; the round's end point must be inside the helicopter's outline (`Projectiles.round_meets_vehicle`), so it
-## connects from ~11 wu to ~28 wu ahead.
+## Tank and ASV anti-air, as the original: the barrel takes ~0.25 s to rise before the first AA shot, and the round
+## (about 40° up, easing level, capped at 55 px) has a blind zone under a cruising helicopter, whose height it must reach
+## first (the step's height span against the heli's altitude…+10 px, `sub_414D20`), with its end point inside the
+## helicopter's outline (`Projectiles.round_meets_vehicle`). A tank shell starts 11 px up and connects from ~8 wu ahead,
+## an ASV missile starts 25 px up (`Vehicle.AA_MUZZLE`) and connects from ~4 wu; they run out at ~31 and ~26 wu.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/aa_test.gd
 extends SceneTree
 
@@ -43,30 +43,38 @@ func _initialize() -> void:
 		failures.append("the first AA shot should wait for the barrel raise (%.2f s), came after %.2f s" % [Vehicle.LAUNCHER_RAISE_SEC, t])
 	tank._handle_weapons({})
 	proj._shots.clear()
-	# Blind zone: one AA shell at a hovering helicopter straight ahead at each distance.
-	var results := {}
-	for dist in [4.0, 6.0, 10.0, 12.0, 16.0, 22.0, 27.0, 34.0]:
-		var heli := Vehicle.new()
-		root.add_child(heli)
-		heli.setup("helicopter", 1, w, stats["helicopter"], at + Vector2(0, dist))
-		heli.altitude = Vehicle.HELI_CRUISE_ALTITUDE
-		heli.health = 9999.0
-		proj.vehicles = [tank, heli]
-		var hits := [0]
-		heli.hit.connect(func(_d: float) -> void: hits[0] += 1)
-		tank._cooldown = 0.0
-		tank._fire({"weapon": "tankShellAA"})
-		for i in 120:
-			proj._physics_process(DT)
-		results[dist] = hits[0] > 0
-		heli.queue_free()
-		proj._shots.clear()
-	print("hit a cruising heli at: ", results)
-	for dist in results:
-		var want: bool = dist >= 10.7 and dist <= 28.6
-		if results[dist] != want:
-			failures.append("AA shell at %.0f wu: %s (want %s)" % [dist, "hit" if results[dist] else "miss", "hit" if want else "miss"])
+	_blind_zone(proj, w, stats, tank, "tankShellAA", 8, 31, failures)
+	var asv := Vehicle.new()
+	root.add_child(asv)
+	asv.setup("asv", 0, w, stats["asv"], at)
+	asv.heading = 0.0
+	asv.fired.connect(func(spec: Dictionary) -> void: proj.spawn(spec))
+	_blind_zone(proj, w, stats, asv, "asvMissileAA", 4, 26, failures)
 	for f in failures:
 		printerr(f)
 	print("FAIL" if failures else "OK")
 	quit(1 if failures else 0)
+
+
+## One AA round at a hovering helicopter straight ahead at each whole distance: it hits from `near` to `far` wu only.
+func _blind_zone(proj: Projectiles, w: MapWorld, stats: Dictionary, gun: Vehicle, weapon: String, near: int, far: int, failures: Array[String]) -> void:
+	var hit_at: Array[int] = []
+	for dist in range(1, 36):
+		var heli := Vehicle.new()
+		root.add_child(heli)
+		heli.setup("helicopter", 1, w, stats["helicopter"], Vector2(gun.x, gun.z + dist))
+		heli.altitude = Vehicle.HELI_CRUISE_ALTITUDE
+		heli.health = 9999.0
+		proj.vehicles = [gun, heli]
+		var hits := [0]
+		heli.hit.connect(func(_d: float) -> void: hits[0] += 1)
+		gun._fire({"weapon": weapon})
+		for i in 120:
+			proj._physics_process(DT)
+		if hits[0] > 0:
+			hit_at.append(dist)
+		heli.queue_free()
+		proj._shots.clear()
+	print("%s hits a cruising heli at %s wu" % [weapon, hit_at])
+	if hit_at != Array(range(near, far + 1), TYPE_INT, "", null):
+		failures.append("%s should hit a cruising heli from %d to %d wu, hit at %s" % [weapon, near, far, hit_at])

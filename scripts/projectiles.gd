@@ -17,6 +17,9 @@ signal blast_tick(at: Vector2, half: float)
 const SHOT_SPEED := 22.5
 const ASV_MISSILE_SPEED := 17.25
 const AA_PITCH := deg_to_rad(40.0)
+## The original's rotation table has 64 directions, and an anti-air round flies in the one at or above its pitch
+## (`dword_48B730[9 * (pitch >> 16)]`): 45° or 39.4° up at first, not 40°, and up to 5.6° steeper all the way as it levels.
+const AA_PITCH_STEP := TAU / 64.0
 const AA_MAX_Y := 55.0 / 8.0
 const GRENADE_LOB := deg_to_rad(67.5)
 const GRENADE_GRAVITY := 11.25
@@ -168,6 +171,8 @@ func _launch_fx(weapon: String, origin: Vector3, dir: Vector2, flash: bool, exha
 
 func _update_velocity(shot: Dictionary) -> void:
 	var p: float = shot["pitch"]
+	if shot["pitch_decay"] > 0.0:
+		p = ceilf(p / AA_PITCH_STEP - 1e-5) * AA_PITCH_STEP
 	var dir: Vector2 = shot["dir"]
 	var s: float = shot["speed"]
 	var carrier: Vector2 = shot.get("carrier", Vector2.ZERO)
