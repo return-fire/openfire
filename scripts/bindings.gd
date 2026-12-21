@@ -6,24 +6,21 @@ extends RefCounted
 const P1 := {
 	"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D],
 	"turret_left": [KEY_Q], "turret_right": [KEY_E],
-	"heli_left": [KEY_Z], "heli_right": [KEY_X],
 	"primary": [KEY_H], "secondary": [KEY_J], "tertiary": [KEY_K],
 }
 ## Extra keys for player 1 when nobody else shares the keyboard.
 const P1_SOLO := {
 	"forward": [KEY_UP], "back": [KEY_DOWN], "left": [KEY_LEFT], "right": [KEY_RIGHT],
-	"heli_left": [KEY_BRACKETLEFT], "heli_right": [KEY_BRACKETRIGHT],
 	"primary": [KEY_SPACE], "secondary": [KEY_SHIFT], "tertiary": [KEY_CTRL],
 }
 const P2 := {
 	"forward": [KEY_KP_8, KEY_UP], "back": [KEY_KP_5, KEY_DOWN], "left": [KEY_KP_4, KEY_LEFT], "right": [KEY_KP_6, KEY_RIGHT],
 	"turret_left": [KEY_KP_7, KEY_COMMA], "turret_right": [KEY_KP_9, KEY_PERIOD],
-	"heli_left": [KEY_KP_1, KEY_SEMICOLON], "heli_right": [KEY_KP_3, KEY_APOSTROPHE],
 	"primary": [KEY_KP_SUBTRACT, KEY_SLASH], "secondary": [KEY_KP_ADD, KEY_BACKSLASH], "tertiary": [KEY_KP_ENTER, KEY_ENTER],
 }
 
 
-const ACTIONS := ["forward", "back", "left", "right", "turret_left", "turret_right", "heli_left", "heli_right", "primary", "secondary", "tertiary"]
+const ACTIONS := ["forward", "back", "left", "right", "turret_left", "turret_right", "primary", "secondary", "tertiary"]
 
 
 ## Default layout with the player's saved remaps applied: a remap replaces the action's main (first) key.
@@ -111,7 +108,7 @@ static func read(b: Dictionary, heli: bool) -> Dictionary:
 	return {
 		"throttle": axis(b, "back", "forward"),
 		"steer": axis(b, "left", "right"),
-		"turret": axis(b, "heli_left", "heli_right") if heli else qe,
+		"turret": 0.0 if heli else qe,
 		"strafe": qe if heli else 0.0,
 		"primary": held(b, "primary"),
 		"secondary": held(b, "secondary"),
@@ -120,7 +117,7 @@ static func read(b: Dictionary, heli: bool) -> Dictionary:
 
 
 # ── gamepads ──────────────────────────────────────────────────────────────────
-# Left stick / d-pad drive, right stick X turns the turret (heli: strafe), shoulders yaw the helicopter gun.
+# Left stick / d-pad drive, right stick X turns the turret (heli: strafe).
 # A = primary, B = secondary, X or Y = third action.
 
 const DEADZONE := 0.3
@@ -135,7 +132,7 @@ static func _pad_ok(device: int) -> bool:
 static func pad_axis(device: int, neg: JoyButton, pos: JoyButton, axis: JoyAxis, invert: bool = false) -> float:
 	if not _pad_ok(device):
 		return 0.0
-	var v := 0.0 if axis == JOY_AXIS_INVALID else Input.get_joy_axis(device, axis) * (-1.0 if invert else 1.0)
+	var v := Input.get_joy_axis(device, axis) * (-1.0 if invert else 1.0)
 	if absf(v) < DEADZONE:
 		v = 0.0
 	if Input.is_joy_button_pressed(device, pos):
@@ -164,18 +161,12 @@ static func read_with_pad(b: Dictionary, heli: bool, device: int) -> Dictionary:
 	var rx := Input.get_joy_axis(device, JOY_AXIS_RIGHT_X)
 	if absf(rx) < DEADZONE:
 		rx = 0.0
-	var yaw := pad_axis(device, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER, JOY_AXIS_INVALID)
 	if throttle != 0.0:
 		input["throttle"] = throttle
 	if steer != 0.0:
 		input["steer"] = steer
-	if heli:
-		if yaw != 0.0:
-			input["turret"] = yaw
-		if rx != 0.0:
-			input["strafe"] = rx
-	elif rx != 0.0:
-		input["turret"] = rx
+	if rx != 0.0:
+		input["strafe" if heli else "turret"] = rx
 	input["primary"] = input["primary"] or pad_button(device, [JOY_BUTTON_A])
 	input["secondary"] = input["secondary"] or pad_button(device, [JOY_BUTTON_B])
 	input["tertiary"] = input["tertiary"] or pad_button(device, [JOY_BUTTON_X, JOY_BUTTON_Y])

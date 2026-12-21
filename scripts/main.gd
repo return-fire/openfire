@@ -935,7 +935,7 @@ func _keys_table(parent: VBoxContainer) -> void:
 		var names: Array = (item[1] as Array).map(func(a: String) -> String: return _key_name(Bindings.main_key(0, a)))
 		parent.add_child(MenuParts.table_row([MenuParts.line(str(item[0]), 17), MenuParts.keycaps(names)], ratios, false, 5))
 	parent.add_child(_gap(8))
-	parent.add_child(Kit.text("Alone you can also use the arrows, Space / Shift / Ctrl and [ ]. Pads work too: left stick drives, right stick aims, A / B / X fire.", 14, Kit.TEXT_DIM))
+	parent.add_child(Kit.text("Alone you can also use the arrows and Space / Shift / Ctrl. Pads work too: left stick drives, right stick aims, A / B / X fire.", 14, Kit.TEXT_DIM))
 
 
 ## The ceasefire choice on a steel strip (Tournament and hosting): minutes neither side can hurt the other. A `narrow`
@@ -1853,7 +1853,6 @@ var _capture: Dictionary = {}
 const ACTION_NAMES := {
 	"forward": "Forward", "back": "Reverse", "left": "Turn left", "right": "Turn right",
 	"turret_left": "Turret / strafe left", "turret_right": "Turret / strafe right",
-	"heli_left": "Heli gun left", "heli_right": "Heli gun right",
 	"primary": "Primary fire", "secondary": "Secondary fire", "tertiary": "Third action",
 }
 
@@ -1877,7 +1876,7 @@ func _build_controls(v: VBoxContainer) -> void:
 	v.add_child(_gap(8))
 	_status = MenuParts.line("", 16, MenuParts.ALERT)
 	v.add_child(_status)
-	v.add_child(Kit.text("Alone (training, online) player 1 can also use the arrows, Space / Shift / Ctrl and [ ]. Player 2 also has the numpad set.\nPads: left stick or d-pad drive · right stick turret (heli: strafe) · LB / RB heli gun · A / B / X fire · Start pause; motor pool: d-pad, A deploys, B map.", 14, Kit.TEXT_DIM))
+	v.add_child(Kit.text("Alone (training, online) player 1 can also use the arrows and Space / Shift / Ctrl. Player 2 also has the numpad set.\nPads: left stick or d-pad drive · right stick turret (heli: strafe) · A / B / X fire · Start pause; motor pool: d-pad, A deploys, B map.", 14, Kit.TEXT_DIM))
 
 
 func _input(event: InputEvent) -> void:

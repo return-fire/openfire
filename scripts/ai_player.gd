@@ -767,7 +767,9 @@ func _drive_ground(dt: float) -> Dictionary:
 		else:
 			_breach = _escape
 	var hold := false
-	if _goal == Goal.HUNT and _target and v.kind != "jeep":
+	# (An ASV also stops to fight on its way to guard or raid: it can't aim while it drives somewhere else.)
+	var fights := _goal == Goal.HUNT or (v.kind == "asv" and _goal in [Goal.GUARD, Goal.RAID])
+	if fights and _target and v.kind != "jeep":
 		hold = here.distance_to(Vector2(_target.x, _target.z)) < RANGE[v.kind] * 0.7
 	if _breach.x >= 0 and v.kind != "jeep" and world.solid_class(_breach.x, _breach.y) == "bush":
 		# A bush stops a tank or ASV only when it is too slow to crush it, and missiles fly over one that low:
@@ -843,6 +845,8 @@ func _drive_ground(dt: float) -> Dictionary:
 	elif hold:
 		throttle = 0.0
 		steer = steer if _breach.x >= 0 and absf(err) > 0.2 and _escape.x < 0 else 0.0  # (wedged: the turret aims)
+		if v.kind == "asv":
+			steer = _hull_aim(steer)
 		# Anti-air rounds climb for ~2.5 tiles before they reach a helicopter's height: too close, back off.
 		if _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE:
 			throttle = -1.0
@@ -1179,7 +1183,10 @@ func _note_stuck(here: Vector2) -> void:
 			var c := c0 + Vector2i(dx, dy)
 			if not world.cell_blocks(c.x, c.y, _vehicle.kind, seat.team, false) or is_inf(base_cost(_grid_key(_vehicle.kind), c.x, c.y)):
 				continue
-			var d := world.cell_center(c.x, c.y).distance_to(here)
+			var to := world.cell_center(c.x, c.y) - here
+			var d := to.length()
+			if _vehicle.kind == "asv":
+				d = absf(angle_difference(_vehicle.heading, atan2(to.x, to.y)))  # it can only shoot ahead
 			if d < best_d:
 				best_d = d
 				best = c
@@ -1333,7 +1340,7 @@ func _aim_point() -> Vector2:
 
 func _turret_input() -> float:
 	var v := _vehicle
-	if v.kind == "jeep" or v.kind == "helicopter":
+	if v.kind != "tank":
 		return 0.0
 	var p := _aim_point()
 	var want := v.heading
@@ -1341,6 +1348,16 @@ func _turret_input() -> float:
 		var to := p - _here()
 		want = atan2(to.x, to.y)
 	return clampf(angle_difference(v.heading + v.turret_yaw, want) * 4.0, -1.0, 1.0)
+
+
+## Steering that brings an ASV's hull, and with it its fixed launcher, onto what it is shooting at; `otherwise` when
+## there is nothing within reach.
+func _hull_aim(otherwise: float) -> float:
+	var p := _aim_point()
+	var to := p - _here()
+	if p == Vector2.INF or to.length() > RANGE["asv"]:
+		return otherwise
+	return clampf(angle_difference(_vehicle.heading, atan2(to.x, to.y)) * 4.0, -1.0, 1.0)
 
 
 func _weapons(input: Dictionary, dt: float) -> void:

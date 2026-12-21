@@ -85,7 +85,8 @@ You start in the motor pool. Pick a vehicle and it rides the lift up to your bun
 - **Jeep:** fast, throws grenades, and inflates floats to cross water (J). Only a jeep can carry a flag.
 - **Tank:** slow and tough, with a turret you turn with Q and E (K centres it).
 - **Helicopter:** flies over everything; K switches between shells and missiles. It refuels only in the motor pool.
-- **ASV:** amphibious, lays mines (K). Once armed, a mine goes off under any vehicle, yours included.
+- **ASV:** amphibious, fires missiles straight ahead (turn the whole vehicle to aim), lays mines (K). Once
+  armed, a mine goes off under any vehicle, yours included.
 
 Stop on any intact fuel or ammo depot pad to refill. To swap vehicles, stop on your bunker pad and press a fire button.
 A jeep bringing the enemy flag home wins just by driving onto the pad. Two-player games can start with a ceasefire of
@@ -96,17 +97,16 @@ up to 10 minutes: time to lay mines and move your flag before anyone can get hur
 | Action                         | Player 1 | Player 2 (hotseat)             |
 | ------------------------------ | -------- | ------------------------------ |
 | Drive                          | W A S D  | Numpad 8 5 4 6 or arrows       |
-| Turret (tank/ASV), heli strafe | Q E      | Numpad 7 9 or , .              |
-| Heli gun yaw                   | Z X      | Numpad 1 3 or ; '              |
+| Turret (tank), heli strafe     | Q E      | Numpad 7 9 or , .              |
 | Primary / secondary / third    | H J K    | Numpad − + Enter, or / \ Enter |
 
-Playing alone (single player or online), player 1 can also use the arrows, Space / Shift / Ctrl and [ ]. In the motor
+Playing alone (single player or online), player 1 can also use the arrows and Space / Shift / Ctrl. In the motor
 pool, the turn keys choose a bay and forward or primary deploys (1–4 deploy at once when alone). M toggles music, Esc
 pauses. Keys can be changed under CONFIGURE → CONTROLS.
 
-**Gamepads:** left stick or d-pad drives, right stick turns the turret (helicopter: strafes), LB/RB turn the helicopter
-gun, A / B / X fire, Start pauses. In the motor pool the d-pad chooses, A deploys and B shows the map. In hotseat,
-player 1 has controller 1 and player 2 controller 2.
+**Gamepads:** left stick or d-pad drives, right stick turns the turret (helicopter: strafes), A / B / X
+fire, Start pauses. In the motor pool the d-pad chooses, A deploys and B shows the map. In hotseat, player 1 has
+controller 1 and player 2 controller 2.
 
 ## Online
 

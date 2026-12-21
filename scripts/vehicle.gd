@@ -25,6 +25,8 @@ const PRIMARY_COOLDOWN := {"jeep": 30.0 / 60, "helicopter": 15.0 / 60, "tank": 2
 const HELI_MISSILE_COOLDOWN := 30.0 / 60
 const ASV_SALVO_SIZE := 3
 const ASV_SALVO_RELOAD := 40.0 / 60
+## The tank's turret (rad/s): 19660 a tick (`sub_41BEB0`).
+const TURRET_SPEED := 1.77
 ## Original: an ASV can drop a mine at most every 140 ticks.
 const MINE_COOLDOWN := 140.0 / 60
 ## Tank barrel / ASV launcher raise for anti-air (`sub_41BEB0` / `sub_41C1E0`): angle 0 → 3903033 (25°) at 19660 a
@@ -85,7 +87,7 @@ var z := 0.0
 var heading := PI
 var altitude := 0.0
 var drive_speed := 0.0
-var turret_yaw := 0.0
+var turret_yaw := 0.0  ## the tank's; the other vehicles' guns are fixed
 var health := 0.0
 var max_health := 0.0
 var armour := 0.0
@@ -107,7 +109,6 @@ var _launcher_queued := false
 
 var _steer_deg := 0.0
 var _turn_speed := 0.0
-var _turret_speed := 1.77
 var _cooldown := 0.0
 var _mine_cooldown := 0.0
 var _salvo := 0
@@ -214,7 +215,6 @@ func setup(p_kind: String, p_team: int, p_world: MapWorld, p_stats: Dictionary, 
 	ammo = float(stats["primaryAmmoMax"])
 	ammo2 = float(stats["secondaryAmmoMax"])
 	_turn_speed = DRIVE_DEFS[kind]["turn"]
-	_turret_speed = 1.6 if kind == "helicopter" else 1.77
 	_heli_climb_dir = 1.0 if randf() < 0.5 else -1.0
 	_model = Models.vehicle(kind, team)
 	add_child(_model)
@@ -393,9 +393,10 @@ func tick(dt: float, input: Dictionary) -> void:
 		return
 	if kind == "tank" and input.get("tertiary", false):
 		var off := wrapf(turret_yaw, -PI, PI)
-		turret_yaw = off - signf(off) * minf(absf(off), _turret_speed * dt)
-	elif kind != "jeep":
-		turret_yaw += float(input.get("turret", 0.0)) * _turret_speed * dt
+		turret_yaw = off - signf(off) * minf(absf(off), TURRET_SPEED * dt)
+	elif kind == "tank":
+		# (The only gun that turns: the ASV and the helicopter fire along their heading, `sub_41BF70`.)
+		turret_yaw += float(input.get("turret", 0.0)) * TURRET_SPEED * dt
 	var moved := Vector2(x, z) - prev
 	vel = moved / maxf(dt, 1e-5)
 	horizontal_speed = vel.length()
