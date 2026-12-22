@@ -1,5 +1,5 @@
 ## A small made-up Return Fire disc for the launcher and import tests: two maps, two sounds, a SCORE.WAV that isn't the
-## real one (so music is skipped) and a two-frame film, as a folder, an ISO 9660 image (2048- or raw 2352-byte
+## real one (so music is skipped), a two-frame film (a victory's, and the intro's last) and one intro still, as a folder, an ISO 9660 image (2048- or raw 2352-byte
 ## sectors) or a zip. No real game files needed.
 extends RefCounted
 
@@ -20,8 +20,30 @@ static func files() -> Dictionary:
 		"SOUND/Ding.sdt": wav(11025, 1, 8, 200),
 		"SOUND/SCORE.WAV": wav(44100, 2, 16, 1000),
 		"TITLE/WIN1.STM": film(),
+		"TITLE/rf.stm": film(),
+		"TITLE/SILENT.RFA": still(),
 		"ART/Art.car": art_car(),
 	}
+
+
+## A made-up intro still: a 4 × 4 Windows bitmap, 24-bit, all (200, 100, 50).
+static func still() -> PackedByteArray:
+	var b := PackedByteArray()
+	b.resize(54 + 4 * 12)
+	b.encode_u16(0, 0x4D42)  # "BM"
+	b.encode_u32(2, b.size())
+	b.encode_u32(10, 54)
+	b.encode_u32(14, 40)
+	b.encode_s32(18, 4)
+	b.encode_s32(22, 4)
+	b.encode_u16(26, 1)
+	b.encode_u16(28, 24)
+	b.encode_u32(34, 48)
+	for i in 16:
+		b[54 + i * 3] = 50
+		b[55 + i * 3] = 100
+		b[56 + i * 3] = 200
+	return b
 
 
 ## A made-up Art.car (`ArtCar`): only the vehicle icon entries filled, each 16 × 16 of `icon_index` over a palette

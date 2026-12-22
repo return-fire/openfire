@@ -10,18 +10,13 @@ signal finished
 ## `dword_451BE8`: level (LEVL − 1, clamped 0–9) → clip.
 const CLIP_BY_LEVEL := [0, 1, 1, 1, 1, 2, 2, 2, 3, 3]
 const CLIPS := ["win1", "win2", "win3", "win"]
-const FPS := 15.0
 ## The bunker frame round the film, centred above the strip.
 const FRAME_SIZE := Vector2(928, 584)
 const STRIP_H := Kit.BAR_H
 const CAMO_W := 160.0
 
-var _dir := ""
-var _frames: PackedStringArray
-var _rect := TextureRect.new()
-var _player := AudioStreamPlayer.new()
+var _film := FilmRect.new()
 var _time := 0.0
-var _shown := -1
 var _done := false
 
 
@@ -31,16 +26,11 @@ static func dir_for_level(level: int) -> String:
 
 
 static func available(level: int) -> bool:
-	return DirAccess.dir_exists_absolute(dir_for_level(level)) and not DirAccess.get_files_at(dir_for_level(level)).is_empty()
+	return FilmRect.available(dir_for_level(level))
 
 
 func setup(level: int) -> void:
 	layer = 30
-	_dir = dir_for_level(level)
-	for f in DirAccess.get_files_at(_dir):
-		if f.ends_with(".jpg"):
-			_frames.append(f)
-	_frames.sort()
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,31 +53,15 @@ func setup(level: int) -> void:
 	frame.offset_bottom = FRAME_SIZE.y / 2.0
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(frame)
-	_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.content.add_child(_rect)
+	_film.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.content.add_child(_film)
 	root.add_child(PauseMenu.hint_strip("Any key skips · the result follows", STRIP_H, 20))
-	add_child(_player)
-	var wav := Audio._read_wav(FileAccess.get_file_as_bytes(_dir.path_join("audio.wav")))
-	if wav:
-		_player.stream = wav
-		_player.play()
+	_film.ended.connect(_finish)
+	_film.play(dir_for_level(level))
 
 
 func _process(dt: float) -> void:
-	if _done:
-		return
 	_time += dt
-	var i := int(_time * FPS)
-	if i >= _frames.size():
-		_finish()
-		return
-	if i != _shown:
-		_shown = i
-		var img := Image.new()  # raw bytes: the frames ship as is ("keep" import)
-		if img.load_jpg_from_buffer(FileAccess.get_file_as_bytes(_dir.path_join(_frames[i]))) == OK:
-			_rect.texture = ImageTexture.create_from_image(img)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -100,6 +74,6 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
-	_player.stop()
+	_film.stop()
 	finished.emit()
 	queue_free()

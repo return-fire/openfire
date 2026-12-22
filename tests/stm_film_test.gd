@@ -50,6 +50,22 @@ func _initialize() -> void:
 	var wav := FileAccess.get_file_as_bytes(out.path_join("audio.wav"))
 	_check(wav.size() == 44 + 400, "the sound is written as a WAV (%d bytes)" % wav.size())
 	_check(wav.size() >= 44 and wav.decode_u32(24) == 22050 and wav.decode_u16(22) == 2, "at the film's rate and channels")
+	# A grey film (the title's flames) takes the header's palette; Windows' ten colours at either end stay out of it.
+	_check(StmFilm.palette(film).is_empty() and not info["grey"], "a colour film has no palette")
+	var grey := film.duplicate()
+	grey.encode_u16(0xB8 + 0x8C + 14, 40)
+	for n in 256:
+		grey[StmFilm.PALETTE_AT + n * 4] = 7
+		grey[StmFilm.PALETTE_AT + n * 4 + 1] = n / 2
+		grey[StmFilm.PALETTE_AT + n * 4 + 2] = n
+	var ramp := StmFilm.palette(grey)
+	_check(StmFilm.info(grey)["grey"] and ramp.size() == 256, "40 bits a pixel is a grey film, with a palette")
+	_check(ramp[100] == Color8(100, 50, 7), "stored blue, green, red")
+	_check(ramp[0] == ramp[10] and ramp[255] == ramp[245], "the system colours give way to the ramp's ends")
+	var fire := StmFilm.Cinepak.new(4, 4, ramp)
+	fire._strip(0)
+	fire._codebook(PackedByteArray([100, 100, 100, 100]), 0, 4, 0x26, fire._v1[0], true)
+	_check(fire._v1[0].get_pixel(0, 0) == Color8(100, 50, 7), "a grey block is drawn in it")
 	_check(StmFilm.convert(PackedByteArray([1, 2, 3]), out) == -1, "something that isn't a film is refused")
 	OriginalImport._remove_tree(out)
 

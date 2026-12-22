@@ -6,6 +6,11 @@
 class_name StmFilm
 extends RefCounted
 
+## A grey film (the title's flames) is coloured by the palette for 256-colour screens in the file's header: 256 entries
+## of blue, green, red and a spare byte. The first and last ten are Windows' own colours, not part of the ramp.
+const PALETTE_AT := 0x594
+const SYSTEM_COLOURS := 10
+
 ## Header facts of an .STM file: {width, height, fps, frames, rate, channels, bits, align}; empty when it isn't one.
 static func info(bytes: PackedByteArray) -> Dictionary:
 	if bytes.size() < 0x1000:
@@ -22,6 +27,7 @@ static func info(bytes: PackedByteArray) -> Dictionary:
 		"width": bytes.decode_s32(bih + 4), "height": bytes.decode_s32(bih + 8),
 		"fps": float(bytes.decode_u32(vids + 24)) / maxf(1.0, bytes.decode_u32(vids + 20)),
 		"frames": bytes.decode_u32(vids + 32),
+		"grey": bytes.decode_u16(bih + 14) == 40,  # 32 + 8 bits, as QuickTime counts greys
 	}
 	if auds >= 0:
 		var wf := auds + 0x8C
@@ -71,7 +77,7 @@ static func convert(bytes: PackedByteArray, out_dir: String, progress: Callable 
 			p += (8 + length + 3) & ~3
 		if audio_at:
 			audio.append_array(bytes.slice(o + audio_at, o + audio_at + audio_len))
-	var decoder := Cinepak.new(inf["width"], inf["height"])
+	var decoder := Cinepak.new(inf["width"], inf["height"], palette(bytes) if inf["grey"] else PackedColorArray())
 	var order: Array = frames.keys()
 	order.sort()
 	var written := 0
@@ -89,6 +95,19 @@ static func convert(bytes: PackedByteArray, out_dir: String, progress: Callable 
 			f.store_buffer(audio)
 			f.close()
 	return written
+
+
+## The colour of each grey level in a grey film: the header's palette, with the ramp's ends in place of the system
+## colours. Empty (plain greys) when the header has none.
+static func palette(bytes: PackedByteArray) -> PackedColorArray:
+	var out := PackedColorArray()
+	var entries := bytes.slice(PALETTE_AT, PALETTE_AT + 1024)
+	if entries.size() < 1024 or entries.count(0) == entries.size():
+		return out
+	for i in 256:
+		var at := clampi(i, SYSTEM_COLOURS, 255 - SYSTEM_COLOURS) * 4
+		out.append(Color8(entries[at + 2], entries[at + 1], entries[at]))
+	return out
 
 
 ## A 44-byte PCM WAV header for `data_bytes` of sound.
@@ -121,8 +140,11 @@ class Cinepak:
 	## Per strip: V1 entries as 4×4 tiles (each source pixel doubled), V4 entries as 2×2 tiles.
 	var _v1: Array[Image] = []
 	var _v4: Array[Image] = []
+	## What grey codebooks' levels are drawn as (256 colours); empty: as greys.
+	var _palette: PackedColorArray
 
-	func _init(width: int, height: int) -> void:
+	func _init(width: int, height: int, palette := PackedColorArray()) -> void:
+		_palette = palette
 		_w = width
 		_h = height
 		frame = Image.create(width, height, false, Image.FORMAT_RGB8)
@@ -220,6 +242,8 @@ class Cinepak:
 				var y := b[p + k]
 				# Truncating halves, as libavcodec does.
 				var c := Color8(clampi(y + v * 2, 0, 255), clampi(y - int(u / 2.0) - v, 0, 255), clampi(y + u * 2, 0, 255))
+				if n == 4 and not _palette.is_empty():
+					c = _palette[y]
 				var cx := k % 2
 				var cy := k / 2
 				if v1:

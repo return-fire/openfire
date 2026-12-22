@@ -5,7 +5,7 @@
 ##
 ## The launcher runs it again after every new release, and with `keeps_copy` without the copy when the player has
 ## none to hand: when the files are already in, in this FORMAT (from the same copy, if one is given), it says
-## `progress 1 Already built` and is done. A run that was stopped leaves no half copy: OriginalImport builds next to
+## `progress 1 Already built` and is done. Without the copy, files of an older format that still play will do. A run that was stopped leaves no half copy: OriginalImport builds next to
 ## the copy in use and clears what a stopped run left before it starts.
 class_name Prepare
 extends RefCounted
@@ -17,8 +17,10 @@ const TICK_MSEC := 100
 ## Imports `source` ("" when the launcher has no copy to pass), printing through `out`. Returns the exit code.
 static func run(source: String, out: Callable = print) -> int:
 	var had := OriginalImport.manifest()
-	var current := int(had.get("format", 0)) == OriginalImport.FORMAT
-	if current and (source == "" or str(had.get("source", "")) == source):
+	var format := int(had.get("format", 0))
+	var built := format >= OriginalImport.PLAYABLE_FORMAT if source == "" else (
+		format == OriginalImport.FORMAT and str(had.get("source", "")) == source)
+	if built:
 		out.call("progress 1 Already built")
 		return 0
 	if source == "":

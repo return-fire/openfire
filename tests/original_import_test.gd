@@ -27,7 +27,7 @@ func _initialize() -> void:
 	var r := DiscReader.open(disc)
 	_check(r != null, "the made-up disc opens")
 	if r:
-		_check(OriginalImport.survey(r) == {"maps": 2, "sounds": 2, "music": true, "films": 1}, "the survey counts it: %s" % OriginalImport.survey(r))
+		_check(OriginalImport.survey(r) == {"maps": 2, "sounds": 2, "music": true, "films": 2}, "the survey counts it: %s" % OriginalImport.survey(r))
 		var imp := OriginalImport.new(r, disc)
 		_check(imp.run(), "the import works (%s)" % imp.error)
 		r.close()
@@ -38,11 +38,14 @@ func _initialize() -> void:
 		_check(FileAccess.file_exists(o.path_join("sound/wav/DING.wav")), "a lower-case SDT name comes out upper case")
 		_check(not DirAccess.dir_exists_absolute(o.path_join("sound/music")), "a SCORE.WAV that isn't the original's gives no music")
 		_check(FileAccess.file_exists(o.path_join("win1/0002.jpg")) and FileAccess.file_exists(o.path_join("win1/audio.wav")), "the victory film is converted")
+		_check(FileAccess.file_exists(o.path_join("intro/rf/0002.jpg")) and FileAccess.file_exists(o.path_join("intro/rf/audio.wav")), "and the intro's title film")
+		var still := Image.load_from_file(o.path_join("intro/silent.png"))
+		_check(still != null and still.get_size() == Vector2i(4, 4) and still.get_pixel(1, 1).is_equal_approx(Color8(200, 100, 50)), "the intro's still becomes a PNG")
 		# Vehicle icons from ART/ART.CAR: icons/<name>.png, the fixture's pixels, read back through VehicleIcons.
 		for icon: String in ArtCar.ICONS:
 			_check(FileAccess.file_exists(o.path_join("icons/%s.png" % icon)), "the %s icon comes from Art.car" % icon)
 		var m := OriginalImport.manifest()
-		_check(int(m.get("maps", 0)) == 2 and int(m.get("sounds", 0)) == 2 and int(m.get("films", 0)) == 1, "the manifest has the counts: %s" % m)
+		_check(int(m.get("maps", 0)) == 2 and int(m.get("sounds", 0)) == 2 and int(m.get("films", 0)) == 2 and int(m.get("stills", 0)) == 1, "the manifest has the counts: %s" % m)
 		_check(str(m.get("source", "")) == disc, "the manifest remembers where the copy came from")
 		GamePaths.refresh()
 		_check(GamePaths.media() == o, "the game now reads from the imported copy (%s)" % GamePaths.media())
@@ -96,7 +99,7 @@ func _real_disc(path: String) -> void:
 	var imp := OriginalImport.new(r, path)
 	_check(imp.run(), "the real disc imports (%s)" % imp.error)
 	r.close()
-	_check(imp.counts == {"maps": 204, "sounds": 40, "music": OriginalImport.MUSIC.size(), "films": 4, "icons": 4}, "all of it comes in: %s" % imp.counts)
+	_check(imp.counts == {"maps": 204, "sounds": 40, "music": OriginalImport.MUSIC.size(), "films": 7, "stills": 3, "icons": 4}, "all of it comes in: %s" % imp.counts)
 	GamePaths.refresh()
 	var tank := ResourceLoader.load(GamePaths.sound_dir().path_join("music/tank.res")) as AudioStreamWAV
 	_check(tank != null and absf(tank.get_length() - 417.56) < 0.1, "the tank music is Mars, 417.6 s")

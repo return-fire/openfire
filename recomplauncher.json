@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "Your Return Fire CD (PC, 1996): its disc image (.iso, .cue or .bin) or a folder with the CD's files",
-      "help": "Open Fire reads the maps, sounds, music and victory films from it once, into its own data folder.",
+      "help": "Open Fire reads the maps, sounds, music and films from it once, into its own data folder.",
       "formats": [{ "type": "file", "extensions": ["iso", "cue", "bin"] }, { "type": "folder" }],
       "check": { "iso9660": "RFIRE.BIN", "file": "RFIRE.BIN" },
       "dumps": [{ "name": "Europe", "size": 343540176, "crc32": "9175ab4d" }]
@@ -21,7 +21,7 @@
   "prepare": {
     "program": ["RFire.exe", "Open Fire.exe", "Open Fire.app", "OpenFire.x86_64"],
     "args": ["--headless", "--log-file", "{data}/logs/setup.log", "--", "--prepare", "--game={input:game}"],
-    "label": "Maps, sounds, music and victory films from your CD",
+    "label": "Maps, sounds, music and films from your CD",
     "done": ["{data}/original/original.json"],
     "keeps_copy": true
   },

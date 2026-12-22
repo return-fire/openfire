@@ -1,7 +1,8 @@
 ## Recomp Launcher's setup step (`Prepare`) on a made-up disc (`disc_fixture.gd`), into a scratch data folder: a folder
 ## that isn't Return Fire is refused with a wrong-input line; without a copy and nothing read yet, it asks for one; a
 ## copy is read with progress lines that only go up, ending at 1, and a stopped run's leftovers go first; run again
-## (a new release), or without the copy (keeps_copy), it's already built; a different copy is read again.
+## (a new release), or without the copy (keeps_copy), it's already built; a different copy is read again; files of an
+## older format are read again with the copy and will do without it.
 ##   Godot --headless --path . -s tests/prepare_test.gd
 extends "res://tests/test_base.gd"
 
@@ -48,6 +49,15 @@ func _initialize() -> void:
 	_check(r == [0, ["progress 1 Already built"]], "the same copy again (a new release): already built")
 	r = _run("")
 	_check(r == [0, ["progress 1 Already built"]], "no copy (keeps_copy) with the files in: already built")
+
+	var path := GamePaths.original_dir().path_join(OriginalImport.MANIFEST)
+	var old := OriginalImport.manifest()
+	old["format"] = OriginalImport.PLAYABLE_FORMAT
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(old))
+	r = _run("")
+	_check(r == [0, ["progress 1 Already built"]], "an older format without the copy: still plays")
+	r = _run(disc)
+	_check(r[0] == 0 and r[1].size() > 1 and int(OriginalImport.manifest()["format"]) == OriginalImport.FORMAT, "with the copy it is read again")
 
 	var other := Fixture.write_folder(_dir.path_join("other disc"))
 	r = _run(other)

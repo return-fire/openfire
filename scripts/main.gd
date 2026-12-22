@@ -15,7 +15,7 @@
 ##   --fps[=<s>]       measure for 5 s (or <s>) after 3 s, vertical sync off: frame rate and slow frames, GPU and
 ##                     CPU time of each player's view, script time, what was drawn and the load time; then quit
 ##   --unlock-all      open every level in the map picker (debug builds also have an All levels switch there)
-##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits  open that menu screen
+##   --screen=newgame|highscores|achievements|maps|controls|display|settings|online|join|editor|credits|intro  open that menu screen
 ##   (also solosetup|hotseatsetup|cpusetup|hostsetup: the match setup before the map list)
 ##   --level=<n>       with a map list screen (maps, hotseatmaps, cpumaps): open that tab (0: ★ Random, -1: Add-ons)
 ##   --scenery=<key>   play this run in that scenery (tropical, winter), whatever Configure → Screen says
@@ -218,6 +218,8 @@ func _ready() -> void:
 		_show_settings("screen")
 	elif _args.get("screen", "") == "credits":
 		_show_credits()
+	elif _args.get("screen", "") == "intro":
+		_show_intro()
 	elif mode_arg == "":
 		_show_title()
 	else:
@@ -286,7 +288,7 @@ func _show_launcher() -> void:
 	_ui.add_child(_launcher)
 
 
-## PLAY: close the launcher, grow the window to the saved screen settings and open the title menu.
+## PLAY: close the launcher, grow the window to the saved screen settings, play the intro and open the title menu.
 func _on_launcher_play() -> void:
 	_close_configure()
 	if _launcher:
@@ -296,7 +298,17 @@ func _on_launcher_play() -> void:
 	get_tree().root.gui_embed_subwindows = true
 	_launcher_window(false)
 	_maps = _available_maps()
-	_show_title()
+	if Intro.wanted():
+		_show_intro()
+	else:
+		_show_title()
+
+
+## The original's logos and title film, then the title menu.
+func _show_intro() -> void:
+	var intro := Intro.new()
+	intro.finished.connect(_show_title)
+	add_child(intro)
 
 
 ## The launcher's small portrait window (its logical size times the screen scale), or back to the game's window.
@@ -1768,7 +1780,7 @@ func _detach_editor() -> void:
 
 ## Configure (the original's "Return Fire Configuration"): Controls, Screen and Sound tabs (Debug in a debug build),
 ## the chosen one in a bunker screen. The same screen opens in the launcher's CONFIGURE window (Close there).
-const SETTINGS_SECTIONS := [["controls", "Controls"], ["screen", "Screen"], ["sound", "Sound"], ["updates", "Updates"]]
+const SETTINGS_SECTIONS := [["controls", "Controls"], ["screen", "Screen"], ["sound", "Sound"], ["startup", "Startup"]]
 var _settings_section := "controls"
 
 
@@ -1821,9 +1833,9 @@ func _show_settings(section: String = "") -> void:
 		"screen":
 			_build_display(v)
 			bar.set_hint("Screen · F11 or Alt+Enter toggles fullscreen at any time")
-		"updates":
-			_build_updates(v)
-			bar.set_hint("Updates · Open Fire %s" % Updater.current_version())
+		"startup":
+			_build_startup(v)
+			bar.set_hint("Startup · Open Fire %s" % Updater.current_version())
 		"debug":
 			_build_debug(v)
 			bar.set_hint("Debug · saved on this machine; a release build ignores it")
@@ -1991,13 +2003,22 @@ func _build_sound(v: VBoxContainer) -> void:
 	v.add_child(Kit.text("Takes effect from the next match.", 14, Kit.TEXT_DIM))
 
 
-## Whether the launcher looks for a newer release on start (`Updater`).
-func _build_updates(v: VBoxContainer) -> void:
+## What happens on start: the intro (`Intro`), and whether the launcher looks for a newer release (`Updater`).
+func _build_startup(v: VBoxContainer) -> void:
+	# The intro plays between the launcher and the title. A copy read before there was one lacks it.
+	var intro := MenuParts.chips(["Play", "Skip"], 1 if bool(Progress.setting(Intro.SKIP_SETTING, false)) else 0,
+		func(i: int) -> void: Progress.set_setting(Intro.SKIP_SETTING, i == 1), 16, "intro")
+	if not Intro.available():
+		for c in intro.get_children():
+			(c as BaseButton).disabled = true
+	_setting(v, "Intro", intro, "The original's logos and title film, when the game starts. Any key skips them too.")
 	_setting(v, "Version", MenuParts.line(Updater.current_version(), 19))
 	_setting(v, "Check for updates", _on_off(bool(Progress.setting(Updater.SETTING, true)),
 		func(on: bool) -> void: Progress.set_setting(Updater.SETTING, on), "check_updates"),
 		"When the launcher opens, ask GitHub whether a newer Open Fire is out.")
 	v.add_child(_gap(12))
+	if not Intro.available():
+		v.add_child(Kit.text("The intro isn't among the files read from your copy. Press LOCATE in the launcher and pick the copy again to bring it in.", 14, Kit.TEXT_DIM))
 	var note := "When the launcher opens, it asks GitHub whether a newer Open Fire is out, and offers to put it in. Nothing about you or your games is sent."
 	if OS.get_environment("RECOMPLAUNCHER") != "":
 		note = "Recomp Launcher keeps this copy up to date, so the game doesn't check by itself."

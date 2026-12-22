@@ -1,13 +1,16 @@
-## Brings the player's own Return Fire files into the game, once: maps, sound effects, music and the victory films,
+## Brings the player's own Return Fire files into the game, once: maps, sound effects, music, the intro and the victory films,
 ## read from a `DiscReader` and written under `GamePaths.original_dir()` in the layout the game plays from
-## (maps/, sound/wav/, sound/music/, win*/). It builds a fresh folder next to the old one and swaps it in only when
+## (maps/, sound/wav/, sound/music/, intro/, win*/). It builds a fresh folder next to the old one and swaps it in only when
 ## everything worked, so a failed or cancelled import leaves the previous copy alone. `run` is meant for a thread;
 ## the launcher reads `share` and `step` while it works.
 class_name OriginalImport
 extends RefCounted
 
 const MANIFEST := "original.json"
-const FORMAT := 1
+## 2 added the intro.
+const FORMAT := 2
+## The oldest copy the game still plays, if without what came later.
+const PLAYABLE_FORMAT := 1
 
 ## SCORE.WAV holds all the music; the original plays parts of it. Byte offsets into its sound data where the parts
 ## start and end (RFire.bin `0x449EF0`), and the data size they belong to.
@@ -45,13 +48,21 @@ static func seconds_in(key: String, mark: int) -> float:
 	return float(SCORE_MARKS[mark] - SCORE_MARKS[MUSIC[key][0]]) / SCORE_BYTES_PER_SECOND
 ## The flag-house choir (sound "hallelujah", played with the music off): the Hallelujah cue's first seconds, faded.
 const CHOIR_SECONDS := 2.0
-## Victory films: disc file → folder (`VictoryClip.CLIPS`).
-const FILMS := {"TITLE/WIN1.STM": "win1", "TITLE/WIN2.STM": "win2", "TITLE/WIN3.STM": "win3", "TITLE/WIN.STM": "win"}
+## Films: disc file → folder. The intro's (`Intro.PARTS`) and the victory films (`VictoryClip.CLIPS`).
+const FILMS := {
+	"TITLE/TWI.STM": "intro/twi", "TITLE/PROLIFIC.STM": "intro/prolific", "TITLE/RF.STM": "intro/rf",
+	"TITLE/WIN1.STM": "win1", "TITLE/WIN2.STM": "win2", "TITLE/WIN3.STM": "win3", "TITLE/WIN.STM": "win",
+}
+## The intro's stills (`Intro.PARTS`): name → disc files, the first one there wins (GTI's comes in two sizes). They are
+## Windows bitmaps under another name.
+const STILLS := {
+	"emi": ["TITLE/EMI.RFA"], "gti": ["TITLE/GTIH.RFA", "TITLE/GTIL.RFA"], "silent": ["TITLE/SILENT.RFA"],
+}
 
 ## Progress for the launcher: share done (0–1) and what it is doing.
 var share := 0.0
 var step := ""
-## Counts once done: {maps, sounds, music, films}.
+## Counts once done: {maps, sounds, music, films, stills, icons}.
 var counts := {}
 var error := ""
 var cancelled := false
@@ -153,7 +164,8 @@ func _import_into(dir: String) -> bool:
 		music = _import_music(dir)
 		if music < 0:
 			return false
-	# Victory films.
+	# The intro and the victory films.
+	var stills := _import_stills(dir)
 	var films := 0
 	var film_names: Array = FILMS.keys().filter(func(f: String) -> bool: return _reader.has(f))
 	for i in film_names.size():
@@ -161,13 +173,13 @@ func _import_into(dir: String) -> bool:
 			return false
 		var f: String = film_names[i]
 		var base := 0.7 + 0.3 * i / film_names.size()
-		_report(base, "Victory films")
+		_report(base, "Films")
 		var span := 0.3 / film_names.size()
 		var n := StmFilm.convert(_reader.read(f), dir.path_join(FILMS[f]), func(s: float) -> void: _report(base + span * s))
 		if n > 0:
 			films += 1
 	var icons := import_icons(_reader, dir)
-	counts = {"maps": maps, "sounds": sounds, "music": music, "films": films, "icons": icons}
+	counts = {"maps": maps, "sounds": sounds, "music": music, "films": films, "stills": stills, "icons": icons}
 	var m := {
 		"format": FORMAT, "source": _source, "label": _reader.label, "volume": _reader.volume,
 		"imported": int(Time.get_unix_time_from_system()),
@@ -191,6 +203,23 @@ static func import_icons(reader: DiscReader, dir: String) -> int:
 		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 		if img.save_png(path) == OK:
 			written += 1
+	return written
+
+
+## The intro's stills as intro/<name>.png under `dir`. Returns how many were written.
+func _import_stills(dir: String) -> int:
+	var written := 0
+	for still: String in STILLS:
+		for f: String in STILLS[still]:
+			if not _reader.has(f):
+				continue
+			var img := Image.new()
+			if img.load_bmp_from_buffer(_reader.read(f)) != OK:
+				continue
+			DirAccess.make_dir_recursive_absolute(dir.path_join("intro"))
+			if img.save_png(dir.path_join("intro/%s.png" % still)) == OK:
+				written += 1
+				break
 	return written
 
 

@@ -364,7 +364,7 @@ func _copy_name() -> String:
 func _help_text() -> String:
 	var amber := AMBER.to_html(false)
 	return ("[font_size=24][color=#%s]YOU NEED RETURN FIRE[/color][/font_size]\n" % amber
-		+ "Open Fire plays the maps, sounds, music and victory films of [b]Return Fire[/b] (Silent Software, 1996, PC). They aren't included: bring your own copy.\n"
+		+ "Open Fire plays the maps, sounds, music and films of [b]Return Fire[/b] (Silent Software, 1996, PC). They aren't included: bring your own copy.\n"
 		+ "[ul]the CD, or a copy of its files\na disc image: [b].iso[/b] or [b].cue/.bin[/b]\na [b].zip[/b] holding one of those[/ul]\n"
 		+ "Press [b]L[/b] or drop it on this window.\n\n"
 		+ "[color=#9a978d]Return Fire isn't sold any more. Second-hand CDs turn up online, and disc images are kept by game-preservation archives.[/color]")
@@ -623,13 +623,13 @@ func _show_progress(share: float, step: String) -> void:
 	if _found.is_empty():
 		_text.text = "[font_size=24][color=#%s]%s[/color][/font_size]\nLooking for the game files…" % [amber, head]
 	else:
-		var order := ["Maps", "Sounds", "Music", "Victory films"]
+		var order := ["Maps", "Sounds", "Music", "Films"]
 		var at := order.find(step)
 		var rows := [
 			["MAPS", str(_found["maps"])],
 			["SOUNDS", str(_found["sounds"])],
 			["MUSIC", "%d pieces" % OriginalImport.MUSIC.size() if _found["music"] else "not on this copy"],
-			["VICTORY FILMS", str(_found["films"])],
+			["FILMS", str(_found["films"])],
 		]
 		var lines := PackedStringArray()
 		for i in rows.size():

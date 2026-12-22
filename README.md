@@ -26,6 +26,9 @@ and drive it home in a jeep before they get yours.
 - **The original's camera:** set Camera to Original in Configure → Screen to play with the 1996 game's follow camera:
   close in at 45° when still, pulling back and tilting to 70° at speed. Both players use the same one; online, the
   host's.
+- **The original's intro:** the logos and the burning title film play when the game starts, from your copy. Any key
+  skips them; Configure → Startup turns them off. If your files were read by 1.1.1 or earlier, press LOCATE once more
+  to bring them in.
 - **Map editor:** paint your own maps and test-drive them at once.
 - **Hall of Fame and medals:** best times per map and 27 badges to earn.
 
@@ -41,12 +44,12 @@ and drive it home in a jeep before they get yours.
 
 <img src="docs/images/launcher.jpg" alt="The launcher asking for the game files" width="235" align="right">
 
-Open Fire ships none of the original's files. It plays the maps, sounds, music and victory films of **your own copy**
+Open Fire ships none of the original's files. It plays the maps, sounds, music and films of **your own copy**
 of Return Fire for PC (1996). That can be the CD, a copy of its files, or a disc image (`.iso`, or `.cue`/`.bin`, or a
 `.zip` of either).
 
 On the first start, the launcher asks for your copy: press **L** (LOCATE) and pick it, or drop it on the window. It
-copies what the game needs into its own data folder, about 100 MB in some 15 seconds, and never needs the copy again.
+copies what the game needs into its own data folder, about 120 MB in some 15 seconds, and never needs the copy again.
 Then press **P** to play.
 
 Open Fire is a fan project. It is not affiliated with or endorsed by Silent Software or anyone holding rights to Return
@@ -68,7 +71,7 @@ Or install it through [Recomp Launcher](https://recomplauncher.com/game/openfire
 
 **Updates:** the launcher shows your version at the bottom right. When a newer release is out, its lamp turns amber:
 press **U** to read what changed, then **U** again to download it and restart. The check asks GitHub for the latest
-release when the launcher opens and sends nothing else. Turn it off in Configure → Updates. Under Recomp Launcher the
+release when the launcher opens and sends nothing else. Turn it off in Configure → Startup. Under Recomp Launcher the
 game doesn't check: Recomp Launcher updates it.
 
 **From source (any system):** install [Godot](https://godotengine.org/download) 4.8 or later, open this folder in it

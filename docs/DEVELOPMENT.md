@@ -49,12 +49,16 @@ red (no files), amber (reading) or green (ready).
   - the maps (`WORLDS/` → `maps/`)
   - the sound effects (`SOUND/*.SDT`, plain WAVs → `sound/wav/`)
   - the music, cut from `SOUND/SCORE.WAV` at the original's cue marks and compressed (QOA, `sound/music/<key>.res`)
-  - the victory films (`TITLE/WIN*.STM`, Cinepak decoded by `scripts/stm_film.gd` → `win*/`)
+  - the films (`TITLE/*.STM`, Cinepak decoded by `scripts/stm_film.gd`): the intro's (→ `intro/`) and the victory
+    films (→ `win*/`). The title film, `RF.STM`, is stored in greys; its fire colours are the palette in its header
+  - the intro's still logos (`TITLE/*.RFA`, plain bitmaps → `intro/*.png`)
   - the vehicle icons of the fleet lists and lives row (`ART/ART.CAR` sprites, `scripts/art_car.gd` → `icons/`)
 
-  About 100 MB, some 15 seconds. A bunker-style screen ticks off maps, sounds, music and films; a failed read keeps
+  About 120 MB, some 15 seconds. A bunker-style screen ticks off maps, sounds, music and films; a failed read keeps
   the copy already in place.
-- **PLAY** waits for the files, then grows the window to the saved screen settings and opens the title menu.
+- **PLAY** waits for the files, then grows the window to the saved screen settings, plays the intro (`scripts/intro.gd`:
+  the original's logos and title film, in its order and with its fades; any key skips it, Configure → Startup turns it
+  off) and opens the title menu. A start that goes somewhere directly has no intro; `--screen=intro` shows it.
 - **CONFIGURE** opens the settings in a second window, like the original's setup program. Screen changes wait for PLAY.
 - **HELP** says what the game needs and where a copy might come from.
 - An exported game placed in (or next to) the original's install folder finds the files there by itself.
@@ -73,7 +77,8 @@ Return Fire disc image or folder (checked for `RFIRE.BIN`). Its setup step (`pre
 printing `progress <share> <step>` lines, or `wrong-input game <reason>` for a copy that isn't Return Fire. It runs
 again after every new release, and without the copy when the player has none to hand (`keeps_copy`): with the files in,
 in this `OriginalImport.FORMAT`, it prints `progress 1 Already built`. Bump `FORMAT` when the import reads something new,
-and the next release reads the CD again (asking for it when the player has deleted theirs). Play passes `-- --play`: the
+and the next release reads the CD again. A player who has deleted theirs keeps playing with the older files; raise
+`PLAYABLE_FORMAT` too when the game can't do without the new ones, and they are asked for the CD. Play passes `-- --play`: the
 launcher shows for a moment and presses PLAY by itself, so the disc image can go once the setup step has run.
 `project.godot` flushes stdout on every print (`run/flush_stdout_on_print`): a release build would otherwise hold the
 setup step's lines back until it quits. Recomp
@@ -340,7 +345,7 @@ tests never touch your progress. `collision_test.gd` shares its maps among one G
 3 minutes on 10 cores; the rest take under a minute each.
 
 About half the tests run without the original's files: `aa`, `achievements`, `bunker_rise`, `credits`, `disc_reader`,
-`depot` (its refilling; the shipped maps' pads need the files), `guest_prediction`, `hit_points`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`,
+`depot` (its refilling; the shipped maps' pads need the files), `guest_prediction`, `hit_points`, `intro`, `jeep_float`, `launcher`, `map_generator`, `online_board`, `original_import`,
 `original_camera`, `random_options`, `scenery`, `sound_mix`, `stm_film`, `team_palette`, `title`, `troop`, `volume` and `wall_record`. The rest play the original's maps, sounds
 or music: without an imported copy or `media/` they
 print `SKIP` and exit 0 (`tests/needs_original.gd`). A new test that needs those files should start the same way.
@@ -376,7 +381,8 @@ touches gameplay.
 | `credits_test.gd`         | the Credits screen shows the menu font, the Godot Engine licence and Open Fire's GPL notice                |
 | `title_test.gd`           | the title backdrop is our own saved map (`TITLE_MAP`): turrets on, holding fire, squad in view             |
 | `disc_reader_test.gd`     | a made-up disc reads alike as a folder, .iso, raw .bin via .cue, zip, and zip holding an image             |
-| `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV             |
+| `stm_film_test.gd`        | Cinepak key and inter frames decode to the exact pixels; an .STM becomes JPEG frames and a WAV; a grey film takes its header's palette |
+| `intro_test.gd`           | the parts a copy has play in order with their fades and end by themselves; a key, click or pad button skips; the setting |
 | `original_import_test.gd` | import lays the files out as the game reads them; a failed one keeps the old copy (`RF_DISC=<copy>`: a real CD too) |
 | `launcher_test.gd`        | no files → PLAY greyed; wrong folder; H for help; a copy read → PLAY lit; a Recomp copy or --play goes straight in |
 | `lan_beacon_test.gd`      | an announcement reads as a game (not another game's or version's); a host over localhost is heard, then forgotten |
@@ -386,7 +392,7 @@ touches gameplay.
 | `daylight_test.gd`        | the day-night cycle: noon is the scenery's own light; the day wraps without a jump (the light changes sides of the sky only while it is out); six minutes of daylight, two of night; the night keeps a third of noon's light; in a match Day has no cycle, Cycle shades the sea, the pool's sky, the track marks and the snow, turns the sun in steps, stops with the pause, and turning it off (from the settings over the match too) puts the light back |
 | `online_match_test.gd`    | same version on, another or none turned away; the host's map arrives whole (a random one too); a custom map kept once |
 | `big_picture_test.gd`     | started from Big Picture: windowed plays full screen, unsaved; another mode stays; the player's pick wins |
-| `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy  |
+| `prepare_test.gd`         | the setup step: wrong-input for a non-disc, progress 0 → 1, already built on a rerun or without the copy; an older format read again |
 | `recomp_achievements_test.gd` | the hub list matches medals and boards; as the launcher: hello, earlier medals, live ones, quiet, reconnects, board times |
 | `guest_prediction_test.gd` | a host and a guest in one process over a 150 ms round trip with jitter and loss: the guest's vehicle answers within two ticks, corrections stay small, both sides agree at rest and after a dead line, the host's vehicle moves every tick; the guest's camera frames its vehicle coming up, and a helicopter's blades come up folded; the host's camera pick goes for the guest's view; a tower shot down on the host brings down its gates and breaks a wall 40 ticks apart, and the guest ends with the same map; going down, the guest's view fades out at the host's tick and its pool comes in from black; up and down, the guest's own pad shows the lift's deck under its jeep and the hatch's halves aside for it; its tank shot, the guest's camera looks at the spot, then home |
 | `console_test.gd`         | the console between the pool and the match, by numbers read live from the original: the pool's screen shows the vehicle, the count and the ammo; the plates start up at the lift script's launch tick, 69 ticks to the top, dark and empty until the vehicle is up, then the gauges fill at 0.6 px a tick; down again in 50; the fades leave the console alone |
@@ -514,7 +520,7 @@ the status lamp turns amber. U opens the update screen with the notes, and there
 checks it against the SHA-256 GitHub keeps, swaps it in beside the program and restarts. The replaced files wait in
 `.openfire-update/` beside the program until the next start. Where the folder isn't writable, or macOS runs the app
 from a temporary copy, U opens the release page instead. There's no check under Recomp Launcher (`RECOMPLAUNCHER` is
-set, and its manifest passes `--no-update-check`), from source, or when Configure → Updates turns it off.
+set, and its manifest passes `--no-update-check`), from source, or when Configure → Startup turns it off.
 
 ## Where things came from
 

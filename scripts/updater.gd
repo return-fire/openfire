@@ -7,7 +7,7 @@
 ##
 ## There's no check when Recomp Launcher starts the game (`RECOMPLAUNCHER`: it installs every release itself, and two
 ## updaters on one game fight), with `--no-update-check`, in a game run from source (`--update-check` turns it on there,
-## to try the screen; installing stays off), or when the player turned it off (Configure → Updates).
+## to try the screen; installing stays off), or when the player turned it off (Configure → Startup).
 class_name Updater
 extends Node
 
