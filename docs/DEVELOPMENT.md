@@ -222,14 +222,22 @@ default on the victory screen) returns to the map list with the next unbeaten ma
 ## Random maps, the editor and the computer player
 
 The ★ RANDOM tab offers a random map (`scripts/map_generator.gd`), a fresh one from Another map or after Continue.
-Every map is mirrored, with a base for each side and a road from bunker to bunker, and its seed decides the rest:
+It is laid out the way the original's maps are: several bases on each side, each with one job, joined from gate to
+gate by straight roads. The seed decides the rest:
 
 - **Shape:** an island, an isthmus (two lobes and a neck), a bend (an S) or an atoll (two arms round a lagoon, so two
   ways across).
-- **Size:** small, medium or large, with the bunkers 22 to 88 tiles apart. Bigger maps get more flag houses, turrets,
-  outposts and depots out in the field.
-- **Base:** a town, or a fortress laid out as a front wall, a bastion or a citadel (`LAYOUTS`).
-- **Crossing:** open land, a ford, or a strait with two bridges.
+- **Size:** small, medium or large, with the bunkers 30 to 88 tiles apart. Bigger maps get more bases (about 6, 10 and
+  13 on the whole map), flag houses, long walls and turrets.
+- **Bases** (`scripts/map_base.gd`): home (bunker, flag house, depots), forts (a flag house in a ring road), barracks,
+  depots and villages. Straight streets cut a base into blocks, each block holds one kind of thing, buildings face
+  their street and every depot has road at its dock. Most are walled, with a gate where a road comes in and a turret
+  every few tiles. A few stand on islands of their own, without a flag house, since a jeep can't drive there.
+- **In the field:** long walls across the land with a gate at the road, posts beside the roads, and some turrets.
+- **Crossing:** open land, a ford, or a strait with two bridges (one on a one-player map).
+
+A two-player map is mirrored, so neither side is favoured. A one-player map isn't: the player has a home base without a
+flag house, and every other base is the enemy's.
 
 The ★ RANDOM tab lets the player take some of that out of the seed's hands, and set the match's rules: a size, a
 shape, the defences (light, normal or heavy: how many turrets), each side's fleet (small, standard or large) and
@@ -238,10 +246,9 @@ picks are saved with the settings and go to `MapGenerator.make(seed, players, op
 header, so they reach an online guest with the map. A map made easier than the usual (light defences or a large
 fleet) earns no medals, as a map from the editor doesn't (`Game.medals_count`). A map's id carries its options after
 the seed
-(`random:12:large:atoll:heavy:no-helicopters`, `MapGenerator.option_words`), and a seed with none gives the map it
-always gave: the generator still makes every draw and overrides it afterwards.
+(`random:12:large:atoll:heavy:no-helicopters`, `MapGenerator.option_words`), and a seed with none is that seed's plain map.
 
-`MapGenerator.make(seed)` returns the generator with what it drew (`describe()`: "large atoll, citadel"). The same
+`MapGenerator.make(seed)` returns the generator with what it drew (`describe()`: "large atoll, 12 bases"). The same
 seed gives the same map, which `map_generator_test` holds to with fingerprints. The generator keeps its own sums that
 decide a tile to plain arithmetic (`MapGenerator._length`), because compiled vector maths can differ in the last bit
 between processors; the noise is still the engine's, so an online host sends a random map's tiles and not its seed.

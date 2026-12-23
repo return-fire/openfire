@@ -17,7 +17,7 @@ and drive it home in a jeep before they get yours.
 - **Tournament:** a second player in hotseat split screen on one keyboard (or two gamepads), or the computer on three
   skill levels.
 - **Online:** two computers over a LAN or the internet.
-- **Random maps:** a fresh mirrored map whenever you want one: islands, atolls, bends and isthmuses, small to large.
+- **Random maps:** a fresh map whenever you want one, built like the originals with several walled bases joined by roads: islands, atolls, bends and isthmuses, small to large.
   Pick the size, the shape, how heavily it is defended, each side's fleet and whether anyone flies.
 - **Winter:** the same islands under snow, with firs for palms and snow falling. Pick it in Configure → Screen; it is
   only how your own screen looks, so it works on every map and online.

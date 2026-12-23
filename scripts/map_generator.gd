@@ -1,22 +1,24 @@
-## Random two-player maps: land shaped by noise round a spine that joins the two bases, so both sides can always drive
-## to each other. The map is point-symmetric (team 1's half is team 0's turned 180° about the centre), so neither side
-## is favoured.
+## Random maps, laid out the way the original's are: several bases on each side, each a walled block of straight
+## streets with a job of its own (`MapBase`: home, fort, barracks, depot, village), joined from gate to gate by
+## straight roads, with long walls across the land where the roads pass and a few small islands with a base too.
+##
+## The land is shaped by noise round a spine that joins the two bunkers, so both sides can always drive to each other,
+## and round every base, so each has its ground. A two-player map is point-symmetric (team 1's half is team 0's turned
+## 180° about the centre), so neither side is favoured; everything is worked out for team 0's half and mirrored.
 ##
 ## Every map has a shape and a size, drawn from its seed (`_plan`): an island (land round the straight line between
-## the bases), an isthmus (a lobe round each base joined by a narrow neck), a bend (the land swings out to one side
+## the bunkers), an isthmus (a lobe round each bunker joined by a narrow neck), a bend (the land swings out to one side
 ## and back to the other, an S), or an atoll (two arms round a lagoon, so there are two ways across); small, medium
-## or large (bunkers 22 to 88 tiles apart). Bigger maps get more flag houses, depots, turrets and outposts.
+## or large (bunkers 30 to 88 tiles apart). Bigger maps get more bases, flag houses, walls and turrets.
 ##
 ## The coast follows a fine height field: every tile is 4×4 blocks of land, shallow or deep water, and each tile is
 ## the coast tile from the catalogue whose water samples match its blocks best, so the renderer's shoreline traces
 ## the noise. The same seed always gives the same map, so everything random here comes from `_rng`, in a fixed
 ## order. (Online play sends the map's tiles, not its seed: two kinds of processor need not agree to the last tile.)
 ##
-## One-player maps (`generate(seed, 1)`) are the same island made the two-player way, then handed over to the enemy
-## the way the shipped one-player maps are built (`_make_solo`): the player keeps a bunker and a small home camp
-## with its depots; the other bunker becomes one more enemy flag house, and everything else on the island, the
-## player's half included, is the enemy's. Only maps where a jeep can drive from the bunker to every enemy flag
-## house are kept, since the flag may hide in any of them.
+## One-player maps (`generate(seed, 1)`) are made the same way but not mirrored, as the shipped ones aren't: the player
+## has a home base with no flag house, and every other base on the map, on both halves, is the enemy's. Only maps where
+## a jeep can drive from the bunker to every enemy flag house are kept, since the flag may hide in any of them.
 class_name MapGenerator
 extends RefCounted
 
@@ -25,22 +27,26 @@ const ROWS := RfmMap.ROWS
 const SUB := 4  # blocks per tile side, as in the tile catalogue's water samples
 const N := COLS * SUB
 ## The shortest land walk between the bunkers, in tiles, for a map to be kept: at least WALK_MIN (the hand-made maps'
-## median is about 25), and no more than the spine's length times WALK_STRETCH plus WALK_SLACK (round a town, through
+## median is about 25), and no more than the spine's length times WALK_STRETCH plus WALK_SLACK (round a base, through
 ## a ford), or it isn't worth driving.
 const WALK_MIN := 20
 const WALK_STRETCH := 1.5
-const WALK_SLACK := 16.0
+const WALK_SLACK := 24.0
 
 ## What the land is built round (`_lay_spine`).
 enum Shape { ISLAND, ISTHMUS, BEND, ATOLL }
 enum Size { SMALL, MEDIUM, LARGE }
 const SHAPE_NAMES: Array[String] = ["island", "isthmus", "bend", "atoll"]
 const SIZE_NAMES: Array[String] = ["small", "medium", "large"]
-## How heavily a map is defended (the "defences" option): its turrets out in the field, along the streets and round
-## the outposts are this many times the usual. Gates and wall ends keep their turrets whatever it says (`MapRules`).
+## How heavily a map is defended (the "defences" option): turrets out in the field and inside the bases are this many
+## times the usual, and walls have them closer together or further apart (WALL_RUN). Gates and wall ends keep their
+## turrets whatever it says (`MapRules`).
 enum Defences { LIGHT, NORMAL, HEAVY }
 const DEFENCES_NAMES: Array[String] = ["light", "normal", "heavy"]
 const DEFENCES_FACTOR := [0.5, 1.0, 1.8]
+## The longest stretch of wall between two turrets, per defences (lowest, highest; drawn for each base). The
+## original's are seldom over five.
+const WALL_RUN := [[7, 9], [3, 5], [1, 2]]
 ## Each side's vehicles (the "fleet" option), as jeeps, tanks, helicopters and ASVs: the standard one is what most of
 ## the original's maps give, and its largest for all but the helicopters.
 enum Fleet { SMALL, STANDARD, LARGE }
@@ -48,16 +54,25 @@ const FLEET_NAMES: Array[String] = ["small", "standard", "large"]
 const FLEETS := [[4, 2, 2, 2], [8, 3, 3, 3], [12, 5, 5, 5]]
 ## Half the distance between the bunkers, in tiles, per size (the hand-made maps of levels 2 to 4 run from under 20
 ## apart to nearly 100).
-const BASE_REACH := [[11.0, 20.0], [20.0, 31.0], [31.0, 44.0]]
+const BASE_REACH := [[15.0, 21.0], [22.0, 32.0], [31.0, 44.0]]
 ## How far the noise alone can raise land, per size: stray islands round a small map, whole land masses round a
 ## large one.
-const ISLANDS := [[0.05, 0.35], [0.1, 0.42], [0.15, 0.5]]
-## Land tiles of an average small map; pieces that scale with the land (`_scaled`) are counted against it.
-const LAND_UNIT := 1700.0
-## Flag houses beyond a base's own, per size (lowest, highest); a town has one of its own, a fortress three.
-const EXTRA_FLAGS := [[0, 1], [1, 2], [1, 3]]
-## Depots out in the field, per size (lowest, highest), each beside an outpost.
-const FIELD_DEPOTS := [[0, 1], [1, 2], [2, 4]]
+const ISLANDS := [[0.05, 0.3], [0.05, 0.36], [0.1, 0.42]]
+## On each half of the map, per size (lowest, highest): bases on the mainland besides home, bases on islands of their
+## own, long walls across the land, and posts beside the roads.
+const BASES := [[1, 2], [3, 4], [4, 6]]
+const ISLETS := [[0, 1], [1, 2], [1, 3]]
+const LONG_WALLS := [[0, 1], [1, 2], [2, 3]]
+const POSTS := [[1, 3], [2, 5], [4, 7]]
+const FIELD_TURRETS := [[2, 4], [3, 6], [5, 9]]
+## How far from the spine a mainland base may lie, per shape, so that a neck stays a neck and a lagoon water; an
+## island's grows with its size.
+const OFF_SPINE := [[18.0, 26.0, 36.0], [0.0, 22.0, 28.0], [0.0, 14.0, 17.0], [9.0, 10.0, 12.0]]
+## No base comes closer than this to the middle line (the ford or strait), nor to the edge of the map.
+const OFF_MIDDLE := 4.0
+const OFF_EDGE := 11
+## A mainland road between two bases is no longer than this, as the crow flies.
+const LINK_MAX := 34.0
 
 enum Level { LAND, SHALLOW, DEEP }
 
@@ -73,6 +88,7 @@ const OLIVE_IDS := [46, 47, 66, 67, 84, 85, 88, 104, 105]
 ## original (tile class 0): plain ground there.
 const PALM_IDS := [121, 123]
 const BUSH_IDS := [120, 122, 124, 129, 131, 133]
+const BED_IDS := [134, 135, 136, 137]
 const ROCK_IDS := [125, 126]
 const SEA_ROCK_IDS := [127, 128]
 const ROAD_NS := 52
@@ -92,89 +108,34 @@ const ROAD_BY_MASK := {
 	15: 74,  # crossroads
 }
 
-# Base pieces: team 0's tile and team 1's.
-const BUNKER := [57, 77]
-const FLAG_HOUSE := [180, 220]
-const AMMO := [194, 234]
-## Fuel depots by the side their pad is on (`MapWorld.depot_entry`): team 1's is the one facing the other way, since
-## its half is team 0's turned round. (The ammo store only comes facing south.)
-const FUEL_BY_ENTRY := {
-	Vector2i(0, 1): [169, 230], Vector2i(0, -1): [190, 209], Vector2i(1, 0): [189, 210], Vector2i(-1, 0): [170, 229],
-}
-const TURRET := [174, 214]
-const BIG_TURRET := [195, 235]
-const TENT := [173, 213]
-const OUTPOST := [177, 217]
+## Team 0's pieces, as `_set_piece` takes them. Team 1's of the same kind is TEAM_STEP further on, the bunker's
+## BUNKER_STEP.
+const TEAM_STEP := 40
+const BUNKER_STEP := 20
+const TURRET := MapBase.TURRET
+const BIG_TURRET := MapBase.BIG_TURRET
+const GUARD_TOWER := 175
 ## Walls by the way they run: BNO_WALL_H lies along x (east–west), BNO_WALL_V along z (the catalogue's
-## "straightEW"/"straightNS" names describe the other axis).
-const WALL_ALONG_X := [192, 232]
-const WALL_ALONG_Y := [172, 212]
-## Gates in a wall along x (BNO_GATE_H, across a north–south road) / along y (BNO_GATE_V).
-const GATE_IN_X_WALL := [191, 231]
-const GATE_IN_Y_WALL := [171, 211]
+## "straightEW"/"straightNS" names describe the other axis). Gates likewise: BNO_GATE_H in a wall along x, across a
+## north–south road.
+const WALL_ALONG_X := 192
+const WALL_ALONG_Y := 172
+const GATE_IN_X_WALL := 191
+const GATE_IN_Y_WALL := 171
+## Which piece a piece looks like turned round by 180°, where that isn't itself: buildings and fuel depots facing the
+## other way, guard towers watching the opposite corner.
+const TURNED := {
+	161: 182, 182: 161, 181: 162, 162: 181, 163: 184, 184: 163, 183: 164, 164: 183, 165: 186, 186: 165, 185: 166, 166: 185,
+	187: 168, 168: 187, 169: 190, 190: 169, 189: 170, 170: 189, 175: 197, 197: 175, 176: 196, 196: 176,
+}
 
-## Fortress layouts round the bunker at (0, 0), facing +y (towards the other side once rotated; `_turn` rotates them
-## in 90° steps, and wall tiles swap their axis on a quarter turn). "wall_ew" runs across the front, "wall_ns" from
-## front to back. The gate sits where the main street leaves (its turrets go either side of it, `MapRules`), and a
-## turret ends every stretch of wall. Nothing but the gate stands on x = 0, where the streets run.
-##
-## The front wall: one wall across the front, the rest of the yard open.
-const FRONT_WALL := [
-	["flag", -5, -4], ["flag", 5, -3], ["flag", -2, 5],
-	["ammo", 3, 2], ["fuel", -3, 1],
-	["turret", -6, 7], ["turret", 6, 7], ["turret", -6, -6], ["turret", 6, -6], ["big", 0, -7],
-	["tent", 2, -3], ["tent", 3, -3], ["outpost", -2, -3],
-	["wall_ew", -5, 7], ["wall_ew", -4, 7], ["wall_ew", -3, 7], ["wall_ew", -2, 7], ["gate", 0, 7],
-	["wall_ew", 2, 7], ["wall_ew", 3, 7], ["wall_ew", 4, 7], ["wall_ew", 5, 7],
-]
-## The bastion: the front wall with a wing down each side as far as the bunker, open at the back.
-const BASTION := [
-	["flag", -4, -4], ["flag", 4, -3], ["flag", -3, 4],
-	["ammo", 3, 3], ["fuel", -3, 1],
-	["turret", -6, 7], ["turret", 6, 7], ["turret", -6, 0], ["turret", 6, 0], ["turret", -6, -6], ["turret", 6, -6],
-	["big", 0, -7],
-	["tent", 2, -3], ["tent", 3, -3], ["outpost", -2, -3],
-	["wall_ew", -5, 7], ["wall_ew", -4, 7], ["wall_ew", -3, 7], ["wall_ew", -2, 7], ["gate", 0, 7],
-	["wall_ew", 2, 7], ["wall_ew", 3, 7], ["wall_ew", 4, 7], ["wall_ew", 5, 7],
-	["wall_ns", -6, 1], ["wall_ns", -6, 2], ["wall_ns", -6, 3], ["wall_ns", -6, 4], ["wall_ns", -6, 5], ["wall_ns", -6, 6],
-	["wall_ns", 6, 1], ["wall_ns", 6, 2], ["wall_ns", 6, 3], ["wall_ns", 6, 4], ["wall_ns", 6, 5], ["wall_ns", 6, 6],
-]
-## The citadel: walled all round, the gate the only way in that isn't shot open.
-const CITADEL := [
-	["flag", -4, -4], ["flag", 4, -3], ["flag", -3, 4],
-	["ammo", 3, 3], ["fuel", -3, 1],
-	["turret", -6, 7], ["turret", 6, 7], ["turret", -6, -7], ["turret", 6, -7], ["big", 3, -5],
-	["tent", 2, -3], ["tent", -2, -5], ["outpost", -2, -3],
-	["wall_ew", -5, 7], ["wall_ew", -4, 7], ["wall_ew", -3, 7], ["wall_ew", -2, 7], ["gate", 0, 7],
-	["wall_ew", 2, 7], ["wall_ew", 3, 7], ["wall_ew", 4, 7], ["wall_ew", 5, 7],
-	["wall_ew", -5, -7], ["wall_ew", -4, -7], ["wall_ew", -3, -7], ["wall_ew", -2, -7], ["wall_ew", -1, -7], ["wall_ew", 0, -7],
-	["wall_ew", 1, -7], ["wall_ew", 2, -7], ["wall_ew", 3, -7], ["wall_ew", 4, -7], ["wall_ew", 5, -7],
-	["wall_ns", -6, -6], ["wall_ns", -6, -5], ["wall_ns", -6, -4], ["wall_ns", -6, -3], ["wall_ns", -6, -2], ["wall_ns", -6, -1],
-	["wall_ns", -6, 0], ["wall_ns", -6, 1], ["wall_ns", -6, 2], ["wall_ns", -6, 3], ["wall_ns", -6, 4], ["wall_ns", -6, 5], ["wall_ns", -6, 6],
-	["wall_ns", 6, -6], ["wall_ns", 6, -5], ["wall_ns", 6, -4], ["wall_ns", 6, -3], ["wall_ns", 6, -2], ["wall_ns", 6, -1],
-	["wall_ns", 6, 0], ["wall_ns", 6, 1], ["wall_ns", 6, 2], ["wall_ns", 6, 3], ["wall_ns", 6, 4], ["wall_ns", 6, 5], ["wall_ns", 6, 6],
-]
-const LAYOUTS := [FRONT_WALL, BASTION, CITADEL]
-const LAYOUT_NAMES: Array[String] = ["front wall", "bastion", "citadel"]
-
-# Field pieces: a guard tower and a general building, for team 0 and team 1.
-const GUARD_TOWER := [175, 215]
-const FIELD_BUILDING := [182, 222]
-
-## A base is either a fortress (one of LAYOUTS: a walled yard with one gate) or a town (`town`: no walls round the
-## bunker). Either way it sits on a street network (`_lay_streets`) lined with buildings and turrets (`_line_streets`),
-## which is how the hand-made bases are built: blocks of mixed buildings along the streets, turrets at the corners
-## and the street ends, forest up to the edge of town.
-const TOWN_BUILDINGS := [[182, 222], [173, 213], [186, 226], [175, 215], [167, 227]]  # general, tent, barracks, guard tower, hospital
-## How far from the bunker the town proper reaches; beyond it the streets run on into the field with the odd outpost.
-const TOWN_REACH := 14.0
+const SIDES: Array[Vector2i] = MapBase.SIDES
 
 var _rng := RandomNumberGenerator.new()
 ## What `_plan` drew for this map, and the map itself (`make`).
 var shape := Shape.ISLAND
 var size := Size.SMALL
-var town := false  # a town round the bunker; otherwise a fortress, laid out as LAYOUTS[layout]
-var layout := 0
+var bases := 0  # how many bases there are on the whole map
 var map: RfmMap
 ## What the player asked for (`make`'s options): a size and a shape, −1 for whatever the seed draws, and how heavily
 ## defended.
@@ -187,10 +148,6 @@ var fleet := Fleet.STANDARD
 var helicopters := true
 var attempts := 0  # how many tries the seed took
 var rejected := ""  # why `_build` gave up on an attempt, for the tools
-var _quarter := 0  # the quarter turn that points team 0's base along the land (`_facing`)
-var _streets: Array[Vector2i] = []  # team 0's street cells (team 1's are their mirrors)
-var _street_ends: Array = []  # [cell, direction] where a team 0 street stops short of the water or its length
-var _main_street: Array[Vector2i] = []  # team 0's main street, from the bunker out
 var _levels := PackedByteArray()  # N×N blocks
 ## Per tile, what `_shape_land` found: the one level all its blocks have (Level), or MIXED when they differ (or may), so
 ## `_cut_channel` and `_pick_ground_tiles` only look at the blocks of tiles that need it.
@@ -198,13 +155,19 @@ var _tile_level := PackedByteArray()
 const MIXED := 255
 var _tiles := PackedByteArray()
 var _reserved := PackedByteArray()  # tiles kept clear of props (bases, roads, depot pads)
-var _bases: Array[Vector2i] = []
-var _land := 0  # tiles of dry land (`_pick_ground_tiles`)
-## The spine (`_lay_spine`): how long the way along it is from base to base, and the point team 0's base faces.
+var _zoned := PackedByteArray()  # tiles in a base's zone (`MapBase.zone`)
+var _bunkers: Array[Vector2i] = []  # the second is where the enemy's main base stands on a one-player map
+## The bases, each half's main one first; on a two-player map team 0's only (team 1's are their mirrors).
+var _bases: Array[MapBase] = []
+var _links: Array = []  # [base, base]: the roads wanted between mainland bases
+## The spine (`_lay_spine`): its stretches, how long the way along it is from bunker to bunker, and the point home
+## faces. `_place_bases` adds stretches of its own round and between the bases.
+var _stretches: Array = []
+var _spine: Array = []
 var _spine_len := 0.0
 var _toward := Vector2.ZERO
-# The channel that splits the land between the bases (`_cut_channel`), along the line through the centre across
-# `_dir` (base 0 → base 1): whether there is one at all, and where on that line the land crosses it: `_ford_at`
+# The channel that splits the land between the bunkers (`_cut_channel`), along the line through the centre across
+# `_dir` (bunker 0 → bunker 1): whether there is one at all, and where on that line the land crosses it: `_ford_at`
 # tiles from the centre, on both sides (0: one crossing, in the middle; an atoll has one on each arm).
 var _has_channel := false
 var _strait := false  # a wider channel with no ford, crossed by bridges (`_lay_bridges`) instead
@@ -212,8 +175,10 @@ var _dir := Vector2.RIGHT
 var _ford_at := 0.0
 var _deck := PackedByteArray()  # water tiles under a bridge deck
 var _bridgeheads: Array[Vector2i] = []  # team 0's ends of the bridges
-var _depots_left := 0  # field depots still to place (`_place_field_buildings`)
-var _solo := false  # a one-player map (`_make_solo`)
+var _solo := false  # a one-player map
+var _roads: AStarGrid2D  # where roads may run (`_survey`), with `_cost` its weights (INF: nowhere)
+var _cost := PackedFloat32Array()
+var _joined := PackedByteArray()  # road cells that lead to a main base (a bridge's own approaches don't, yet)
 
 
 ## A random map for `players` (1 or 2); null if no attempt made a playable one. `options` as for `make`.
@@ -222,15 +187,14 @@ static func generate(seed_value: int, players: int = 2, options: Dictionary = {}
 	return g.map if g != null else null
 
 
-## The generator that made the map for a seed: its `map`, and what it drew for it (`shape`, `size`, `town`, `layout`).
-## Null if no attempt made a playable map.
+## The generator that made the map for a seed: its `map`, and what it drew for it (`shape`, `size`, `bases`). Null if
+## no attempt made a playable map.
 ##
 ## `options` are the player's picks, each left out for the usual: "size" (a Size) and "shape" (a Shape) take the
 ## seed's draw out of its hands, "defences" (a Defences) thins the turrets out or thickens them, "fleet" (a Fleet)
-## and "helicopters" (false: none) set the vehicles each side gets. A seed with no options gives the map it always
-## gave: the draws are all still made, and overridden afterwards.
+## and "helicopters" (false: none) set the vehicles each side gets.
 static func make(seed_value: int, players: int = 2, options: Dictionary = {}) -> MapGenerator:
-	for attempt in (12 if players == 2 else 24):
+	for attempt in 40:
 		var g := MapGenerator.new()
 		g._solo = players == 1
 		g.want_size = clampi(int(options.get("size", -1)), -1, Size.LARGE)
@@ -238,7 +202,7 @@ static func make(seed_value: int, players: int = 2, options: Dictionary = {}) ->
 		g.defences = clampi(int(options.get("defences", Defences.NORMAL)), Defences.LIGHT, Defences.HEAVY)
 		g.fleet = clampi(int(options.get("fleet", Fleet.STANDARD)), Fleet.SMALL, Fleet.LARGE)
 		g.helicopters = bool(options.get("helicopters", true))
-		g.map = g._build(seed_value * 31 + attempt)
+		g.map = g._build(seed_value * 41 + attempt)
 		if g.map != null:
 			g.map.map_name = "Random %d" % seed_value
 			g.attempts = attempt + 1
@@ -246,9 +210,9 @@ static func make(seed_value: int, players: int = 2, options: Dictionary = {}) ->
 	return null
 
 
-## "large atoll, citadel": what a map is, for the map list, the tools and the tests.
+## "large atoll, 12 bases": what a map is, for the map list, the tools and the tests.
 func describe() -> String:
-	return "%s %s, %s" % [SIZE_NAMES[size], SHAPE_NAMES[shape], "town" if town else LAYOUT_NAMES[layout]]
+	return "%s %s, %d bases" % [SIZE_NAMES[size], SHAPE_NAMES[shape], bases]
 
 
 ## Whether the options make a match easier than the usual: thin defences, or more vehicles to spend. A random map
@@ -304,45 +268,50 @@ func _build(s: int) -> RfmMap:
 	_rng.seed = s
 	_tiles.resize(COLS * ROWS)
 	_reserved.resize(COLS * ROWS)
-	_reserved.fill(0)
+	_zoned.resize(COLS * ROWS)
 	_deck.resize(COLS * ROWS)
-	_deck.fill(0)
-	town = _rng.randf() < 0.5
 	_plan()
-	_place_bases()
+	_place_bunkers()
+	if not _place_bases():
+		rejected = "no room for a main base"
+		return null
 	_shape_land()
-	_quarter = _facing(_bases[0])
 	_pick_ground_tiles()
+	for b in _bases:
+		_claim(b)
 	if _strait and not _lay_bridges():
 		rejected = "no bridge"
 		return null
-	_lay_streets()
-	_build_bases()
-	if town and not _place_town():
-		rejected = "no room in town"
+	if not _build_bases():
+		rejected = "a base in the water"
 		return null
-	_place_more_flags()
+	_survey()
 	if not _lay_highway():
 		rejected = "no way across"
 		return null
-	_line_streets()
-	if town and _rng.randf() < 0.5:
-		_place_town_walls()
-	for bunker in _bases:
-		_reserve_yard(bunker)
-	_place_field_turrets()
+	if not _link_bases():
+		rejected = "a flag house without a road"
+		return null
+	_fix_road_tiles()
+	for b in _bases:
+		if b.walled:
+			_wall_in(b)
+	_lay_long_walls()
 	_place_chokepoint_defence()
-	_place_field_buildings()
-	_close_walls()
+	_place_posts()
+	_place_field_turrets()
 	_scatter_props()
-	# Reject maps whose bases don't join by land, or join by a walk too short to play or too long to be worth driving.
-	var walk := _walk_length()
+	# Reject maps whose bunkers don't join by land, or join by a walk too short to play or too long to be worth driving.
+	var reach := _reachable_from(_bunkers[0])
+	var goal := _bunkers[1]
+	var walk := reach[goal.y * COLS + goal.x]
 	if walk < WALK_MIN or walk > _spine_len * WALK_STRETCH + WALK_SLACK:
 		rejected = "no way across" if walk < 0 else ("walk of %d too %s" % [walk, "short" if walk < WALK_MIN else "long"])
 		return null
-	if _solo and not _make_solo():
+	if not _flags_reachable(reach):
 		rejected = "a flag house out of reach"
 		return null
+	bases = _bases.size() * (1 if _solo else 2)
 	var m := RfmMap.blank()
 	m.multiplayer = not _solo
 	m.author = "Generator"
@@ -356,10 +325,9 @@ func _build(s: int) -> RfmMap:
 	return m
 
 
-## The map's size and shape, and its fortress's layout, drawn from the seed; a size or shape the player asked for
-## (`want_size`, `want_shape`) takes the draw's place, after it is made, so the rest of the map's draws stay as they
-## were. A small map is an island or an atoll: its bases are too close together for a neck or a bend to show, so
-## asking for one of those makes the map at least medium.
+## The map's size and shape, drawn from the seed; a size or shape the player asked for (`want_size`, `want_shape`)
+## takes the draw's place, after it is made. A small map is an island or an atoll: its bunkers are too close together
+## for a neck or a bend to show, so asking for one of those makes the map at least medium.
 func _plan() -> void:
 	var roll := _rng.randf()
 	size = Size.SMALL if roll < 0.3 else (Size.MEDIUM if roll < 0.7 else Size.LARGE)
@@ -368,7 +336,7 @@ func _plan() -> void:
 	roll = _rng.randf()
 	if size == Size.SMALL:
 		shape = Shape.ISLAND if roll < 0.65 else Shape.ATOLL
-	elif roll < 0.25:
+	elif roll < 0.3:
 		shape = Shape.ISLAND
 	elif roll < 0.5:
 		shape = Shape.ISTHMUS
@@ -380,37 +348,37 @@ func _plan() -> void:
 		shape = want_shape as Shape
 		if not fits(size, shape):
 			size = Size.MEDIUM
-	layout = _rng.randi() % LAYOUTS.size()
-	_depots_left = _rng.randi_range(FIELD_DEPOTS[size][0], FIELD_DEPOTS[size][1])
 
 
-## A count that grows with the map's land: `n` on an average small map (LAND_UNIT tiles), never fewer.
-func _scaled(n: int) -> int:
-	return maxi(n, roundi(n * _land / LAND_UNIT))
+## One of a pair [lowest, highest].
+func _draw(span: Array) -> int:
+	return _rng.randi_range(span[0], span[1])
 
 
-## A count of turrets as heavily as the map is to be defended (`defences`), at least `least`.
-func _defended(n: int, least: int = 1) -> int:
-	return maxi(roundi(n * DEFENCES_FACTOR[defences]), least)
-
-
-## A chance of a turret, likewise.
-func _defended_chance(p: float) -> float:
-	return minf(p * DEFENCES_FACTOR[defences], 1.0)
+## A count of turrets as heavily as the map is to be defended (`defences`).
+func _defended(n: int) -> int:
+	return roundi(n * DEFENCES_FACTOR[defences])
 
 
 # ── shape ─────────────────────────────────────────────────────────────────────
 
 
 ## The two bunkers, mirrored through the centre, along a random direction and as far apart as the map's size says
-## (BASE_REACH; a walk between them that is neither too short nor too long is the gate in `_build`).
-func _place_bases() -> void:
+## (BASE_REACH; a walk between them that is neither too short nor too long is the gate in `_build`), and the spine
+## between them.
+func _place_bunkers() -> void:
 	var a := _rng.randf() * TAU
 	var r := _rng.randf_range(BASE_REACH[size][0], BASE_REACH[size][1])
 	var c := Vector2(COLS, ROWS) * 0.5
 	var p := c + Vector2(cos(a), sin(a)) * r
 	var b0 := Vector2i(roundi(p.x), roundi(p.y))
-	_bases = [b0, _mirror(b0)]
+	_bunkers = [b0, _mirror(b0)]
+	var from := Vector2(_bunkers[0]) + Vector2(0.5, 0.5)
+	var to := Vector2(_bunkers[1]) + Vector2(0.5, 0.5)
+	var apart := _length(to.x - from.x, to.y - from.y)
+	_dir = Vector2((to.x - from.x) / apart, (to.y - from.y) / apart)
+	_spine = _lay_spine(from, to)
+	_stretches = _spine.duplicate()
 
 
 static func _mirror(c: Vector2i) -> Vector2i:
@@ -487,27 +455,22 @@ static func _arch(t: float) -> float:
 	return 4.0 * t * (1.0 - t)
 
 
-## Height over the block grid: the spine's stretches, each a ridge that falls away to nothing at its width, widened
-## and cut by noise, plus noise islands; solid ground round each bunker; the sea round the edge. Each point is worked
-## out once and copied to its mirror, so the two halves are the same to the last block.
+## Height over the block grid: every stretch (`_lay_spine`, `_raise`) a ridge that falls away to nothing at its width,
+## widened and cut by noise, plus noise islands; solid ground under each base; the sea round the edge. On a two-player
+## map each point is worked out once and copied to its mirror, so the two halves are the same to the last block.
 func _shape_land() -> void:
 	var noise := FastNoiseLite.new()
 	noise.seed = _rng.randi()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.frequency = 1.0 / (_rng.randf_range(22.0, 34.0) * SUB)
-	noise.fractal_octaves = 4
-	var a := Vector2(_bases[0]) + Vector2(0.5, 0.5)
-	var b := Vector2(_bases[1]) + Vector2(0.5, 0.5)
-	var apart := _length(b.x - a.x, b.y - a.y)
-	_dir = Vector2((b.x - a.x) / apart, (b.y - a.y) / apart)
-	var stretches := _lay_spine(a, b)
+	noise.fractal_octaves = 3
 	var islands := _rng.randf_range(ISLANDS[size][0], ISLANDS[size][1])  # how far the noise alone can raise land
 	# The spine on the tile lattice: the highest ridge at each point, only looked for where a ridge can reach.
 	var hs := COLS + 1
 	var ridge := PackedFloat32Array()
 	ridge.resize(hs * hs)
 	ridge.fill(-2.0)
-	for st in stretches:
+	for st in _stretches:
 		var p0: Vector2 = st[0]
 		var ab: Vector2 = st[1] - p0
 		var width: float = st[2]
@@ -533,14 +496,17 @@ func _shape_land() -> void:
 	var h := PackedFloat32Array()
 	h.resize(hn * hn)
 	var last := hn * hn - 1
+	var firm := _firm_ground(hn)
 	@warning_ignore("integer_division")
-	for i in (hn * hn + 1) / 2:
+	for i in (hn * hn if _solo else (hn * hn + 1) / 2):
 		@warning_ignore("integer_division")
 		var y := i / hn
 		var x := i % hn
 		var px := x * 0.5
 		var py := y * 0.5
-		var n := (noise.get_noise_2d(px * SUB, py * SUB) + noise.get_noise_2d((COLS - px) * SUB, (ROWS - py) * SUB)) * 0.5
+		var n := noise.get_noise_2d(px * SUB, py * SUB)
+		if not _solo:
+			n = (n + noise.get_noise_2d((COLS - px) * SUB, (ROWS - py) * SUB)) * 0.5
 		# The ridge between lattice points: the mean of the points round it.
 		var r0 := (y >> 1) * hs + (x >> 1)
 		var r := ridge[r0]
@@ -552,13 +518,13 @@ func _shape_land() -> void:
 			r = (r + ridge[r0 + hs]) * 0.5
 		var v := r + n * 1.2
 		v = maxf(v, n * 1.6 - 0.8 + islands)
-		# Bases: solid ground round each bunker.
-		v = maxf(v, 1.0 - minf(_length(px - a.x, py - a.y), _length(px - b.x, py - b.y)) / 12.0)
-		# Open sea at the edge.
+		# Open sea at the edge, along a shore as ragged as any other.
 		var edge := minf(minf(px, py), minf(COLS - px, ROWS - py))
-		v = minf(v, (edge - 6.0) / 8.0)
+		v = minf(v, (edge - 9.0) / 8.0 + n * 0.8)
+		v = minf(maxf(v, firm[i]), (edge - 4.0) / 4.0)
 		h[i] = v
-		h[last - i] = v
+		if not _solo:
+			h[last - i] = v
 	# Blocks: bilinear from the 3 × 3 height samples over their tile, so a tile whose samples are all clearly on one
 	# side of both thresholds has that level in every block (the margin of 0.0001 is far wider than any rounding);
 	# only the others are worked out block by block. The same levels as working out every block. A tile's mirror gets
@@ -567,7 +533,7 @@ func _shape_land() -> void:
 	_levels.fill(Level.DEEP)
 	_tile_level.resize(COLS * ROWS)
 	@warning_ignore("integer_division")
-	for ti in COLS * ROWS / 2:
+	for ti in (COLS * ROWS if _solo else COLS * ROWS / 2):
 		@warning_ignore("integer_division")
 		var row := ti / COLS
 		var col := ti % COLS
@@ -585,7 +551,8 @@ func _shape_land() -> void:
 		elif hi < -0.0001 and lo > -0.2199:
 			level = Level.SHALLOW
 		_tile_level[ti] = level
-		_tile_level[COLS * ROWS - 1 - ti] = level
+		if not _solo:
+			_tile_level[COLS * ROWS - 1 - ti] = level
 		if level == Level.DEEP:
 			continue
 		for by in SUB:
@@ -603,12 +570,80 @@ func _shape_land() -> void:
 					var v := lerpf(lerpf(h[y0 * hn + x0], h[y0 * hn + x0 + 1], tx), lerpf(h[(y0 + 1) * hn + x0], h[(y0 + 1) * hn + x0 + 1], tx), ty)
 					l = Level.LAND if v > 0.0 else (Level.SHALLOW if v > -0.22 else Level.DEEP)
 				_levels[y * N + x] = l
-				_levels[N * N - 1 - (y * N + x)] = l
+				if not _solo:
+					_levels[N * N - 1 - (y * N + x)] = l
 	# An isthmus is a chokepoint already, so it is cut less often.
 	_has_channel = _rng.randf() < (0.5 if shape == Shape.ISTHMUS else 0.7)
 	_strait = _has_channel and _rng.randf() < 0.4
 	if _has_channel:
 		_cut_channel()
+	_drown_specks()
+
+
+## The height that keeps the ground under every base dry whatever the noise does, over `_shape_land`'s lattice of half
+## tiles (`hn` a side): land to two tiles and a half past its walls, falling away beyond.
+func _firm_ground(hn: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(hn * hn)
+	out.fill(-2.0)
+	for b in _bases:
+		var r := b.rect()
+		var rects: Array[Rect2i] = [r]
+		if not _solo:
+			rects.append(Rect2i(COLS - r.end.x, ROWS - r.end.y, r.size.x, r.size.y))
+		for s in rects:
+			for y in range(maxi(s.position.y * 2 - 12, 0), mini(s.end.y * 2 + 12, hn - 1) + 1):
+				for x in range(maxi(s.position.x * 2 - 12, 0), mini(s.end.x * 2 + 12, hn - 1) + 1):
+					var off_x := maxf(maxf(s.position.x - x * 0.5, x * 0.5 - s.end.x), 0.0)
+					var off_y := maxf(maxf(s.position.y - y * 0.5, y * 0.5 - s.end.y), 0.0)
+					out[y * hn + x] = maxf(out[y * hn + x], (2.6 - _length(off_x, off_y)) / 3.0)
+	return out
+
+
+## Takes away the specks of land the noise leaves in the sea: any scrap without at least a few whole tiles of land
+## becomes shallows.
+func _drown_specks() -> void:
+	var has_land := PackedByteArray()
+	has_land.resize(COLS * ROWS)
+	for i in COLS * ROWS:
+		if _tile_level[i] == Level.LAND:
+			has_land[i] = 1
+		elif _tile_level[i] == MIXED:
+			@warning_ignore("integer_division")
+			var from := i / COLS * SUB * N + i % COLS * SUB
+			for k in SUB * SUB:
+				@warning_ignore("integer_division")
+				if _levels[from + k / SUB * N + k % SUB] == Level.LAND:
+					has_land[i] = 1
+					break
+	for i in COLS * ROWS:
+		if has_land[i] != 1:
+			continue
+		var scrap := PackedInt32Array([i])
+		has_land[i] = 2
+		var whole := 0
+		var head := 0
+		while head < scrap.size():
+			var at := scrap[head]
+			head += 1
+			whole += 1 if _tile_level[at] == Level.LAND else 0
+			for dy in [-COLS, 0, COLS]:
+				for dx in [-1, 0, 1]:
+					var n: int = at + dy + dx
+					if n >= 0 and n < COLS * ROWS and has_land[n] == 1:
+						has_land[n] = 2
+						scrap.append(n)
+		if whole >= 6:
+			continue
+		for at in scrap:
+			_tile_level[at] = MIXED
+			@warning_ignore("integer_division")
+			var from := at / COLS * SUB * N + at % COLS * SUB
+			for k in SUB * SUB:
+				@warning_ignore("integer_division")
+				var block := from + k / SUB * N + k % SUB
+				if _levels[block] == Level.LAND:
+					_levels[block] = Level.SHALLOW
 
 
 ## Splits the land across the middle with a channel of shallow water, across the line between the bases, left open
@@ -680,7 +715,6 @@ func _pick_ground_tiles() -> void:
 	patches.seed = _rng.randi()
 	patches.frequency = 1.0 / 14.0
 	var patterns := _coast_patterns()
-	_land = 0
 	for row in ROWS:
 		for col in COLS:
 			var level := _tile_level[row * COLS + col]
@@ -699,7 +733,6 @@ func _pick_ground_tiles() -> void:
 					level = first
 			var id: int
 			if level == Level.LAND:
-				_land += 1
 				var p := patches.get_noise_2d(col, row)
 				if p > 0.45:
 					id = OLIVE_IDS[_rng.randi() % OLIVE_IDS.size()]
@@ -764,174 +797,281 @@ func _is_land(col: int, row: int) -> bool:
 	return t.get("terrain") == "sand" and (water.is_empty() or water.max() == 0)
 
 
-# ── bases and roads ───────────────────────────────────────────────────────────
+# ── bases ─────────────────────────────────────────────────────────────────────
 
 
-## Turn (dx, dy) by `quarter` × 90°.
-static func _turn(d: Vector2i, quarter: int) -> Vector2i:
-	match quarter % 4:
-		1:
-			return Vector2i(-d.y, d.x)
-		2:
-			return Vector2i(-d.x, -d.y)
-		3:
-			return Vector2i(d.y, -d.x)
-	return d
+## Draws the bases and finds a place for each, before there is any land: the land is then built round them. Home goes
+## round its bunker; the others go one by one beside a base already there, most of them straight in line with one of
+## its gates, or somewhere along the spine; the last few go out to sea, on islands of their own. A two-player map gets
+## its first half only. False when a main base doesn't fit round its bunker.
+func _place_bases() -> bool:
+	var turrets: float = DEFENCES_FACTOR[defences]
+	for half in (2 if _solo else 1):
+		var ours := half == 0
+		var main: MapBase = null
+		for attempt in 40:
+			# On a one-player map the player's base has no flag house, and the enemy's has one for a bunker.
+			var b := MapBase.draw(_rng, MapBase.Kind.HOME, size, turrets, not (_solo and ours), ours or not _solo, not _solo)
+			b.half = half
+			b.team = half
+			b.at = _bunkers[half] - (b.bunker if b.bunker.x >= 0 else b.size / 2)
+			if _fits(b, 4):
+				main = b
+				break
+		if main == null:
+			return false
+		_add_base(main)
+		var mainland: Array[MapBase] = [main]
+		for i in _draw(BASES[size]):
+			# A fort first, for a second place to hide the flag; not on the player's doorstep, though.
+			var kind := MapBase.Kind.FORT
+			if i > 0 or (_solo and ours) or (size == Size.SMALL and _rng.randf() < 0.4):
+				var roll := _rng.randf()
+				kind = MapBase.Kind.FORT if roll < 0.32 else (MapBase.Kind.BARRACKS if roll < 0.58 else (MapBase.Kind.DEPOT if roll < 0.74 else MapBase.Kind.VILLAGE))
+			var b := MapBase.draw(_rng, kind, size, turrets, true, true, not _solo)
+			b.half = half
+			b.team = 1 if _solo else 0
+			var parent := _find_room(b, mainland)
+			if parent == null:
+				continue
+			_add_base(b)
+			_link(parent, b)
+			# Now and then a second road, to the next nearest base: a way round.
+			var other := _nearest_base(b, mainland, parent)
+			if other != null and _rng.randf() < 0.4 and _apart(b, other) <= LINK_MAX:
+				_link(other, b)
+			mainland.append(b)
+		for i in _draw(ISLETS[size]):
+			var roll := _rng.randf()
+			var kind := MapBase.Kind.VILLAGE if roll < 0.45 else (MapBase.Kind.DEPOT if roll < 0.75 else MapBase.Kind.BARRACKS)
+			var b := MapBase.draw(_rng, kind, Size.SMALL, turrets, false, true, not _solo)
+			b.half = half
+			b.team = 1 if _solo else 0
+			b.island = true
+			for attempt in 80:
+				b.at = Vector2i(_rng.randi_range(OFF_EDGE, COLS - OFF_EDGE), _rng.randi_range(OFF_EDGE, ROWS - OFF_EDGE))
+				if _fits(b, 9) and _off_land(b) >= 10.0:
+					_add_base(b)
+					break
+	return true
 
 
-## Which quarter turn points a base's +y along the land towards the other side (`_toward`: the map centre, or a point
-## a little way along a bent spine).
-func _facing(base: Vector2i) -> int:
-	var to := _toward - Vector2(base)
-	if absf(to.x) > absf(to.y):
-		return 3 if to.x > 0 else 1  # +y turned to +x / −x
-	return 0 if to.y > 0 else 2
-
-
-func _build_bases() -> void:
-	# The fuel depot's pad faces the main street (in every layout the depot stands to its left, at −x).
-	var fuel: Array = FUEL_BY_ENTRY[_turn(Vector2i(1, 0), _quarter)]
-	for team in 2:
-		var bunker := _bases[team]
-		var quarter := _quarter if team == 0 else (_quarter + 2) % 4
-		_put(bunker, BUNKER[team])
-		if town:
+## A place on the mainland for `b` among the bases there (`among`): sets its `at` and returns the base it is to be
+## joined to, or null if there is none.
+func _find_room(b: MapBase, among: Array[MapBase]) -> MapBase:
+	var limit: float = OFF_SPINE[shape][size]
+	var in_line := 0.35 if shape == Shape.ATOLL else 0.75
+	for attempt in 120:
+		var parent: MapBase
+		if _rng.randf() < in_line:
+			parent = among[_rng.randi() % among.size()]
+			var side := _rng.randi() % 4
+			var d := SIDES[side]
+			var gap := _rng.randi_range(5, 9 + 4 * size)
+			# Gate opposite gate, so the road between them is one straight line; or a little to one side.
+			var from := parent.exit(side) + d * gap
+			b.at = Vector2i.ZERO
+			b.at = from - b.exit((side + 2) % 4)
+			if _rng.randf() < 0.25:
+				b.at += Vector2i(d.y, d.x) * _rng.randi_range(-8, 8)
+		else:
+			var st: Array = _spine[_rng.randi() % _spine.size()]
+			var t := _rng.randf()
+			var p: Vector2 = st[0]
+			var q: Vector2 = st[1]
+			b.at = Vector2i(floori(p.x + (q.x - p.x) * t + _rng.randf_range(-limit, limit)), floori(p.y + (q.y - p.y) * t + _rng.randf_range(-limit, limit))) - b.size / 2
+		if not _fits(b, 4) or _off_spine(b.centre()) > limit:
 			continue
-		for piece in LAYOUTS[layout]:
-			var at := bunker + _turn(Vector2i(piece[1], piece[2]), quarter)
-			var kind: String = piece[0]
-			var id: int
-			match kind:
-				"flag": id = FLAG_HOUSE[team]
-				"ammo": id = AMMO[team]
-				"fuel": id = fuel[team]
-				"turret": id = TURRET[team]
-				"big": id = BIG_TURRET[team]
-				"tent": id = TENT[team]
-				"outpost": id = OUTPOST[team]
-				"wall_ew": id = (WALL_ALONG_X if quarter % 2 == 0 else WALL_ALONG_Y)[team]
-				"wall_ns": id = (WALL_ALONG_Y if quarter % 2 == 0 else WALL_ALONG_X)[team]
-				"gate": id = (GATE_IN_X_WALL if quarter % 2 == 0 else GATE_IN_Y_WALL)[team]
-			if kind == "gate":
-				_place_gate(at, id)
-			elif _place(at, id):
-				_reserve(at + _pad_side(id))
+		if parent == null:
+			parent = _nearest_base(b, among)
+		if _apart(parent, b) > LINK_MAX:
+			continue
+		return parent
+	return null
 
 
-## The cell a depot's pad opens onto, from the depot's own (`MapWorld.depot_entry`, in cells: rows run south); ZERO
-## for anything else.
-static func _pad_side(id: int) -> Vector2i:
-	var t := TileDb.get_tile(id)
-	match t.get("item"):
-		"ammoDepot":
-			return Vector2i(0, 1)
-		"fuelDepot":
-			for e: Vector2i in FUEL_BY_ENTRY:
-				if id in FUEL_BY_ENTRY[e]:
-					return e if id == FUEL_BY_ENTRY[e][0] else -e
-	return Vector2i.ZERO
+func _nearest_base(b: MapBase, among: Array[MapBase], but: MapBase = null) -> MapBase:
+	var best: MapBase = null
+	var best_d := INF
+	for o in among:
+		var d := _apart(b, o)
+		if o != but and d < best_d:
+			best_d = d
+			best = o
+	return best
 
 
-## Keeps the yard round a bunker clear of trees.
-func _reserve_yard(bunker: Vector2i) -> void:
-	for dy in range(-8, 9):
-		for dx in range(-8, 9):
-			_reserve(bunker + Vector2i(dx, dy))
+static func _apart(a: MapBase, b: MapBase) -> float:
+	return _length(a.centre().x - b.centre().x, a.centre().y - b.centre().y)
 
 
-## A town: the flag house, fuel and ammo beside the street near the bunker (the buildings and turrets come with
-## `_line_streets`). Returns false if one of the three can't be placed.
-func _place_town() -> bool:
-	for kind in ["flag", "fuel", "ammo"]:
-		if not _place_at_bunker(kind, 2.0, 6.0, true, 300) and not _place_at_bunker(kind, 2.0, 7.0, false, 300):
+## Whether `b` can stand where it is: off the map's edge, on its own half and clear of the middle, on the lobe of an
+## isthmus and not its neck, and at least `gap` tiles from every other base.
+func _fits(b: MapBase, gap: int) -> bool:
+	var z := b.zone()
+	if z.position.x < OFF_EDGE or z.position.y < OFF_EDGE or z.end.x > COLS - OFF_EDGE or z.end.y > ROWS - OFF_EDGE:
+		return false
+	for corner in [z.position, Vector2i(z.end.x, z.position.y), Vector2i(z.position.x, z.end.y), z.end]:
+		if _past_middle(corner, b.half) < OFF_MIDDLE:
+			return false
+	if shape == Shape.ISTHMUS and not b.island and _past_middle(b.centre(), b.half) < 13.0 and b.kind != MapBase.Kind.HOME:
+		return false
+	for o in _bases:
+		if z.grow(gap - 2).intersects(o.zone()):
 			return false
 	return true
 
 
-## More flag houses on a bigger map (EXTRA_FLAGS), so the flag has places to hide and be moved to: beside a street
-## where they fit, out past the yard of a fortress, each with a turret by it.
-func _place_more_flags() -> void:
-	var want := _rng.randi_range(EXTRA_FLAGS[size][0], EXTRA_FLAGS[size][1])
-	var near := 5.0 if town else 11.0
-	for i in want:
-		if not _place_at_bunker("flag", near, near + 8.0, true, 200):
-			_place_at_bunker("flag", near, near + 10.0, false, 200)
+## How far a corner between tiles lies from the middle line, on `half`'s side of it.
+func _past_middle(corner: Vector2i, half: int) -> float:
+	var s := (corner.x - COLS * 0.5) * _dir.x + (corner.y - ROWS * 0.5) * _dir.y
+	return -s if half == 0 else s
 
 
-## Tries `attempts` cells at a distance from team 0's bunker between `r_min` and `r_max`, optionally only beside a road,
-## and places the first "flag" house (one of the extra ones with a turret beside it), "fuel" or "ammo" depot that
-## fits, with the other side's at its mirror.
-func _place_at_bunker(kind: String, r_min: float, r_max: float, beside_road: bool, attempts: int) -> bool:
-	var b := _bases[0]
-	var reach := int(r_max)
-	for attempt in attempts:
-		var c := b + Vector2i(_rng.randi_range(-reach, reach), _rng.randi_range(-reach, reach))
-		var d := Vector2(c - b).length()
-		if d < r_min or d > r_max or (not town and _in_yard(c, b)):
+## How far a cell is from the spine.
+func _off_spine(c: Vector2i) -> float:
+	var best := INF
+	for st in _spine:
+		best = minf(best, _to_stretch(c, st))
+	return best
+
+
+## How much water there is at least between an island base and the mainland, before the noise has its say.
+func _off_land(b: MapBase) -> float:
+	var best := INF
+	var r := _length(b.size.x, b.size.y) * 0.5
+	for st in _stretches:
+		best = minf(best, _to_stretch(b.centre(), st) - float(st[2]) - r)
+		if not _solo:
+			best = minf(best, _to_stretch(_mirror(b.centre()), st) - float(st[2]) - r)
+	return best
+
+
+static func _to_stretch(c: Vector2i, st: Array) -> float:
+	var p: Vector2 = st[0]
+	var q: Vector2 = st[1]
+	var abx := q.x - p.x
+	var aby := q.y - p.y
+	var rx := c.x + 0.5 - p.x
+	var ry := c.y + 0.5 - p.y
+	var len2 := abx * abx + aby * aby
+	if len2 > 0.0:
+		var t := clampf((rx * abx + ry * aby) / len2, 0.0, 1.0)
+		rx -= abx * t
+		ry -= aby * t
+	return _length(rx, ry)
+
+
+## Takes a base in, and has the land reach some way past it on all sides.
+func _add_base(b: MapBase) -> void:
+	_bases.append(b)
+	# (Off to one side a little, so the shore isn't a ring round the walls.)
+	var c := Vector2(b.centre()) + Vector2(_rng.randf_range(-2.5, 3.5), _rng.randf_range(-2.5, 3.5))
+	_raise(c, c, _length(b.size.x, b.size.y) * 0.5 + _rng.randf_range(3.5, 8.0))
+
+
+## Joins two bases by a road, later (`_link_bases`), and by land now.
+func _link(a: MapBase, b: MapBase) -> void:
+	_links.append([a, b])
+	_raise(Vector2(a.centre()), Vector2(b.centre()), _rng.randf_range(5.0, 8.0))
+
+
+## Adds a stretch to what the land is built round, and its mirror on a two-player map.
+func _raise(a: Vector2, b: Vector2, width: float) -> void:
+	_stretches.append([a, b, width])
+	if not _solo:
+		_stretches.append([Vector2(COLS - a.x, ROWS - a.y), Vector2(COLS - b.x, ROWS - b.y), width])
+
+
+## Marks a base's zone as taken.
+func _claim(b: MapBase) -> void:
+	var z := b.zone()
+	for y in range(z.position.y, z.end.y):
+		for x in range(z.position.x, z.end.x):
+			for c in _both(Vector2i(x, y)):
+				_reserve(c)
+				_zoned[c.y * COLS + c.x] = 1
+
+
+## Puts every base's streets and buildings on the map. The walls wait until the roads have opened the gates
+## (`_wall_in`). False if one doesn't stand on dry land after all.
+func _build_bases() -> bool:
+	for b in _bases:
+		var z := b.zone()
+		for y in range(z.position.y, z.end.y):
+			for x in range(z.position.x, z.end.x):
+				for c in _both(Vector2i(x, y)):
+					if not _is_land(c.x, c.y):
+						return false
+		for y in b.size.y:
+			for x in b.size.x:
+				var c := b.at + Vector2i(x, y)
+				var id := b.cell(Vector2i(x, y))
+				if id == MapBase.STREET:
+					_pave(c)
+				elif id == MapBase.PLANT:
+					_set_piece(c, (PALM_IDS + BUSH_IDS)[_rng.randi() % (PALM_IDS.size() + BUSH_IDS.size())], b.team)
+				elif id == MapBase.BED:
+					_set_piece(c, BED_IDS[_rng.randi() % BED_IDS.size()], b.team)
+				elif id > 0:
+					_set_piece(c, id, b.team)
+	return true
+
+
+## The walls round a base: a turret on every corner, either side of every gate, and along the wall at least every few
+## tiles (WALL_RUN), as the original's have. A side with no gate may be left open (`MapBase.open_side`).
+func _wall_in(b: MapBase) -> void:
+	var r := b.rect()
+	var run := _draw(WALL_RUN[defences])
+	for side in 4:
+		if side == b.open_side and not b.gates.has(side):
 			continue
-		if beside_road and not _beside_road(c):
+		var d := SIDES[side]
+		var along := Vector2i(1, 0) if d.x == 0 else Vector2i(0, 1)
+		var from := Vector2i(r.end.x - 1 if d.x > 0 else r.position.x, r.end.y - 1 if d.y > 0 else r.position.y)
+		var gate_at: Array[int] = []
+		if b.gates.has(side):
+			var g: Vector2i = b.at + b.gates[side] + d - from
+			gate_at.append(g.x + g.y)
+		_lay_wall(from, along, r.size.x if d.x == 0 else r.size.y, gate_at, run, b.team)
+
+
+## A wall of `length` cells from `from` along x or y, ends included, with gates at the places in `gate_at`: a turret
+## at both ends and either side of each gate, and more between them so that no stretch of wall is longer than `run`.
+func _lay_wall(from: Vector2i, along: Vector2i, length: int, gate_at: Array[int], run: int, team: int) -> void:
+	var turret := PackedByteArray()
+	turret.resize(length)
+	turret[0] = 1
+	turret[length - 1] = 1
+	for g in gate_at:
+		turret[g - 1] = 1
+		turret[g + 1] = 1
+	var last := 0
+	for i in range(1, length):
+		if not turret[i]:
 			continue
-		if kind != "flag":
-			if _place_depot(c, kind == "fuel"):
-				return true
-		elif _place_pair(c, FLAG_HOUSE):
-			if r_min > 2.0:  # one of the extra ones: guarded
-				for step in SIDES:
-					if not _beside_road(c + step) and _place_pair(c + step, TURRET):
-						break
-			return true
-	return false
-
-
-const SIDES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-
-
-## A fuel or ammo depot at `c` and the other side's at its mirror, each with its pad on open ground kept clear for
-## good: a fuel depot's towards a road where there is one (the other side's faces the other way, as its half is turned
-## round); the ammo store's is always to the south. False, and nothing placed, when no pad is free.
-func _place_depot(c: Vector2i, fuel: bool) -> bool:
-	var m := _mirror(c)
-	var mine := Vector2(c).distance_to(Vector2(_bases[0])) < Vector2(c).distance_to(Vector2(_bases[1]))
-	var sides: Array[Vector2i] = [Vector2i(0, 1)]
-	if fuel:
-		sides = []
-		for e in SIDES:
-			if MapRules.is_road(_tile_at(c + e)):
-				sides.append(e)
-		for e in SIDES:
-			if not e in sides:
-				sides.append(e)
-	for e in sides:
-		var em := -e if fuel else e
-		if not _pad_free(c + e) or not _pad_free(m + em) or c + e == m:
-			continue
-		# The pair is listed by team 0's pad side; `_place_pair` gives the nearer team its own tile.
-		var ids: Array = AMMO if not fuel else FUEL_BY_ENTRY[e if mine else -e]
-		if _place_pair(c, ids):
-			_reserve(c + e)
-			_reserve(m + em)
-			return true
-	return false
-
-
-## Open ground a depot's pad can lie on: dry land with nothing standing on it (a road will do).
-func _pad_free(c: Vector2i) -> bool:
-	var id := _tile_at(c)
-	return id >= 0 and _is_land(c.x, c.y) and not MapRules.is_object(id) and not _in_lane(c)
-
-
-func _beside_road(c: Vector2i) -> bool:
-	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		var n := _tile_at(c + d)
-		if n >= 0 and MapRules.is_road(n):
-			return true
-	return false
+		var gap := i - last - 1
+		if gap > run:
+			@warning_ignore("integer_division")
+			var parts := (gap + run + 1) / (run + 1)  # stretches of wall, a turret between each two
+			for k in range(1, parts):
+				@warning_ignore("integer_division")
+				turret[last + (gap + 1) * k / parts] = 1
+		last = i
+	for i in length:
+		var c := from + along * i
+		if i in gate_at:
+			_set_piece(c, GATE_IN_X_WALL if along.x == 1 else GATE_IN_Y_WALL, team)
+		elif turret[i]:
+			_set_piece(c, TURRET, team)
+		else:
+			_set_piece(c, WALL_ALONG_X if along.x == 1 else WALL_ALONG_Y, team)
 
 
 # ── bridges ───────────────────────────────────────────────────────────────────
 
 
-## Two bridges over the strait, one the mirror of the other, a few tiles either side of the centre (on an atoll, one
+## Two bridges over the strait (one on a one-player map), one the mirror of the other, a few tiles either side of the centre (on an atoll, one
 ## on each arm), each with a short approach road at both ends. Returns false if no line across the strait is short
 ## enough to bridge.
 func _lay_bridges() -> bool:
@@ -966,7 +1106,10 @@ func _lay_bridges() -> bool:
 			continue
 		var low := BRIDGE_WEST if axis.x == 1 else BRIDGE_NORTH
 		var high := BRIDGE_EAST if axis.x == 1 else BRIDGE_SOUTH
-		for pair in [[ends[0], ends[1]], [_mirror(ends[1]), _mirror(ends[0])]]:
+		var spans := [[ends[0], ends[1]]]
+		if not _solo:
+			spans.append([_mirror(ends[1]), _mirror(ends[0])])
+		for pair in spans:
 			_put(pair[0], low)
 			_put(pair[1], high)
 			var c: Vector2i = pair[0] + axis
@@ -974,188 +1117,292 @@ func _lay_bridges() -> bool:
 				_deck[c.y * COLS + c.x] = 1
 				_reserve(c)
 				c += axis
-		for e in [ends[0], ends[1], _mirror(ends[1]), _mirror(ends[0])]:
-			var out: Vector2i = axis * (-1 if (e == ends[0] or e == _mirror(ends[1])) else 1)
-			var c: Vector2i = e + out
-			var n := 0
-			while n < 4 and _is_land(c.x, c.y) and not _reserved[c.y * COLS + c.x]:
-				_put(c, ROAD_NS if axis.x == 0 else ROAD_EW)
-				c += out
-				n += 1
-		_bridgeheads = [ends[0], _mirror(ends[1])]
+			for end in 2:
+				var out: Vector2i = axis * (1 if end == 1 else -1)
+				c = pair[end] + out
+				for k in 4:
+					if not _is_land(c.x, c.y) or _reserved[c.y * COLS + c.x]:
+						break
+					_put(c, ROAD_NS if axis.x == 0 else ROAD_EW)
+					c += out
+		_bridgeheads.assign([ends[0], ends[1] if _solo else _mirror(ends[1])])
 		return true
 	return false
 
 
-# ── streets ───────────────────────────────────────────────────────────────────
+# ── roads ─────────────────────────────────────────────────────────────────────
 
 
-## Team 0's streets, mirrored for team 1: the main street from the bunker towards the other side (through the gate
-## of a fortress), as far as the land goes and short of the other base's yard; sometimes a back street the other
-## way; one to three cross streets; and sometimes a side street from the end of one of them, which closes a block.
-## Then every road tile is set to the straight, corner, T or crossroads that fits its neighbours.
-func _lay_streets() -> void:
-	_lay_street(Vector2i(0, 1), Vector2i(0, 1), 30)
-	_main_street = _streets.duplicate()
-	if _rng.randf() < 0.5:
-		_lay_street(Vector2i(0, -1), Vector2i(0, -1), _rng.randi_range(3, 5 if not town else 7))
-	var crossings := _rng.randi_range(1, 3) if town else _rng.randi_range(0, 2)
-	var alongs: Array[int] = []
-	for i in crossings:
-		var along := _rng.randi_range(2, 11) if town else _rng.randi_range(9, 15)
-		var clash := false
-		for a in alongs:
-			clash = clash or absi(a - along) < 3
-		if clash:
-			continue
-		alongs.append(along)
-		var ends: Array = []
-		for side in [-1, 1]:
-			var n := _lay_street(Vector2i(side, along), Vector2i(side, 0), _rng.randi_range(3, 9))
-			if n > 0:
-				ends.append(Vector2i(side * n, along))
-		# A side street from one end of the cross street, parallel to the main one.
-		if not ends.is_empty() and _rng.randf() < 0.4:
-			var from: Vector2i = ends[_rng.randi() % ends.size()]
-			var dy := -1 if _rng.randf() < 0.5 else 1
-			_lay_street(from + Vector2i(0, dy), Vector2i(0, dy), _rng.randi_range(3, 8))
-	_fix_road_tiles()
-
-
-## The road from base to base: from the end of each main street, by the shortest way over open ground, to where the
-## land crosses the middle (a ford, a bridge, or just the halfway line), so a jeep can always drive across however
-## thick the trees grow. Team 0's half is laid with its mirror. Where the way over is to one side of the centre (a
-## bridge, an arm of an atoll), its mirror is a second way over, and a second leg runs to that one too. Returns
-## false when there is no way across at all.
-func _lay_highway() -> bool:
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(0, 0, COLS, ROWS)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
-	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
-	grid.update()
-	grid.fill_solid_region(grid.region, true)
-	# Open ground, roads, gates and bridges. Costs are halves and quarters, which add up without rounding, so the
-	# way found is the same on every machine: roads are cheap (use the streets there are), the beach costs double
-	# (the road keeps a tile back from the water where it can) and the yards four times.
+## Where roads may run and what each cell costs them. Costs are halves and quarters, which add up without rounding, so
+## the way found is the same on every machine: roads are cheap (use those there are), the ground beside one dear (join
+## it or keep away, never run alongside), and so is the beach (the road keeps a tile back from the water where it can).
+func _survey() -> void:
+	_roads = AStarGrid2D.new()
+	_roads.region = Rect2i(0, 0, COLS, ROWS)
+	_roads.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	_roads.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_roads.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_roads.update()
+	_cost.resize(COLS * ROWS)
+	_cost.fill(INF)
+	_joined.resize(COLS * ROWS)
 	var dry := PackedByteArray()  # 1: dry land, 2: a bridge or its deck
 	dry.resize(COLS * ROWS)
-	var open: Array[Vector2i] = []  # every cell the road may cross
-	for row in ROWS:
-		for col in COLS:
+	for i in COLS * ROWS:
+		if _deck[i]:
+			dry[i] = 2
+		elif _tile_level[i] == Level.DEEP or _tile_level[i] == Level.SHALLOW:
+			continue
+		elif MapRules.is_bridge(_tiles[i]):
+			dry[i] = 2
+		elif _is_land(i % COLS, i / COLS):
+			dry[i] = 1
+	for row in range(1, ROWS - 1):
+		for col in range(1, COLS - 1):
 			var i := row * COLS + col
-			if _deck[i]:
-				dry[i] = 2
-			elif _tile_level[i] == Level.DEEP or _tile_level[i] == Level.SHALLOW:
+			if dry[i] == 0 or _zoned[i]:
 				continue
-			elif MapRules.is_bridge(_tiles[i]):
-				dry[i] = 2
-			elif _is_land(col, row):
-				dry[i] = 1
-	for row in ROWS:
-		for col in COLS:
-			var i := row * COLS + col
-			if dry[i] == 0:
-				continue
-			var c := Vector2i(col, row)
-			var item = TileDb.get_tile(_tiles[i]).get("item")
-			if dry[i] == 2 or item == "road" or item == "gate":
-				grid.set_point_weight_scale(c, 0.5)
-			elif item != null:
-				continue
-			elif _in_yard(c, _bases[0]) or _in_yard(c, _bases[1]):
-				grid.set_point_weight_scale(c, 4.0)
-			elif col == 0 or row == 0 or col == COLS - 1 or row == ROWS - 1 \
-					or not (dry[i - 1] and dry[i + 1] and dry[i - COLS] and dry[i + COLS]):
-				grid.set_point_weight_scale(c, 2.0)
-			grid.set_point_solid(c, false)
-			open.append(c)
-	# From the last cell of the main street on our side of the middle (the bunker itself without a street).
-	var start := _bases[0]
-	for c in _main_street:
+			if dry[i] == 2 or MapRules.is_road(_tiles[i]):
+				_cost[i] = 0.25
+			elif not (dry[i - 1] and dry[i + 1] and dry[i - COLS] and dry[i + COLS]):
+				_cost[i] = 3.0
+			else:
+				_cost[i] = 1.0
+	for i in COLS * ROWS:
+		_set_cost(Vector2i(i % COLS, i / COLS), _cost[i])
+
+
+func _set_cost(c: Vector2i, cost: float) -> void:
+	_cost[c.y * COLS + c.x] = cost
+	_roads.set_point_solid(c, cost == INF)
+	if cost != INF:
+		_roads.set_point_weight_scale(c, cost)
+
+
+## The road from main base to main base, so a jeep can always drive across however thick the trees grow: from the gate
+## of each to where the land crosses the middle (a ford, a bridge, or just the halfway line). On a two-player map only
+## our half is laid, with its mirror: where the way over is to one side of the centre (a bridge, an arm of an atoll),
+## its mirror is a second way over, and a second leg runs to that one too. False when there is no way across at all.
+func _lay_highway() -> bool:
+	var home := _bases[0]
+	if _solo:
+		var there: MapBase = null
+		for b in _bases:
+			if b.half == 1:
+				there = b
+				break
+		return _join(home, there)
+	for side in _sides_towards(Vector2(home.centre()), _toward):
+		var start := home.exit(side)
+		var end := _mirror(start)
+		_set_cost(start, 1.0)
+		if _cross_at_centre(home, side):
+			return true
+		_set_cost(end, 1.0)
+		var way := _roads.get_id_path(start, end)
+		var over := -1  # the first cell of the way on the other side
+		for k in way.size():
+			if _side(way[k]) >= 0:
+				over = k
+				break
+		if over < 1:
+			_set_cost(start, INF)
+			_set_cost(end, INF)
+			continue
+		# The other side's road ends at the mirror of ours; ours has to end beside it, so a second leg runs, on our side
+		# only and along the first where it can, to the mirror of the cell the first leg stepped over to.
+		var far_end := _mirror(way[over])
+		for i in COLS * ROWS:
+			var c := Vector2i(i % COLS, i / COLS)
+			if _side(c) > 0 or (_side(c) == 0 and c != far_end):
+				_set_cost(c, INF)
+		_open_gate(home, side)
+		_pave_way(_straighten(way.slice(0, over)))
+		var leg := _roads.get_id_path(far_end, start)
+		if leg.is_empty():
+			return false
+		_pave_way(_straighten(_until_road(leg)))
+		return true
+	return false
+
+
+## The highway where the way across lies in the very middle: straight to the four cells round the centre, which are
+## their own mirror image, so there is one road over and not two side by side. False when they aren't open ground, or
+## the way there is much longer than the way across elsewhere.
+func _cross_at_centre(home: MapBase, side: int) -> bool:
+	@warning_ignore("integer_division")
+	var mid := Vector2i(COLS / 2, ROWS / 2)
+	var four: Array[Vector2i] = [mid, mid - Vector2i(1, 0), mid - Vector2i(0, 1), mid - Vector2i(1, 1)]
+	var near := mid
+	for c in four:
+		if _cost[c.y * COLS + c.x] > 3.0:
+			return false
+		if _side(c) < 0 and (_side(near) >= 0 or _far(c, home.exit(side)) < _far(near, home.exit(side))):
+			near = c
+	var way := _roads.get_id_path(home.exit(side), near)
+	if _side(near) >= 0 or way.is_empty() or way.size() > 1.6 * _far(near, home.exit(side)) + 8.0:
+		return false
+	for c in way:
 		if _side(c) >= 0:
-			break
-		start = c
-	grid.set_point_solid(start, false)
-	grid.set_point_solid(_mirror(start), false)
-	var way := grid.get_id_path(start, _mirror(start))
-	var over := -1  # the first cell of the way on the other side
-	for k in way.size():
-		if _side(way[k]) >= 0:
-			over = k
-			break
-	if over < 1:
-		return false
-	var road: Array[Vector2i] = []
-	for k in over:
-		road.append(way[k])
-		grid.set_point_weight_scale(way[k], 0.25)
-	# The other side's road ends at the mirror of ours; ours has to end beside it, so a second leg runs, on our side
-	# only and along the first where it can, to the mirror of the cell the first leg stepped over to.
-	var far_end := _mirror(way[over])
-	for c in open:
-		if _side(c) > 0:
-			grid.set_point_solid(c, true)
-	grid.set_point_solid(_mirror(start), true)
-	grid.set_point_solid(far_end, false)
-	var leg := grid.get_id_path(far_end, start)
-	if leg.is_empty():
-		return false
-	road.append_array(leg)
-	for c in road:
-		var m := _mirror(c)
-		if TileDb.get_tile(_tile_at(c)).get("item") == null and TileDb.get_tile(_tile_at(m)).get("item") == null \
-				and _is_land(c.x, c.y) and _is_land(m.x, m.y):
-			_put(c, ROAD_NS)
-			_put(m, ROAD_NS)
-	_fix_road_tiles()
+			return false
+	_open_gate(home, side)
+	for i in COLS * ROWS:
+		var c := Vector2i(i % COLS, i / COLS)
+		if _side(c) >= 0:
+			_set_cost(c, INF)
+	_pave_way(_straighten(way))
+	_pave_way(four)
 	return true
+
+
+static func _far(a: Vector2i, b: Vector2i) -> int:
+	return absi(a.x - b.x) + absi(a.y - b.y)
+
+
+## A road for every link between bases. False when a base with a flag house gets none.
+func _link_bases() -> bool:
+	var joined := {_bases[0]: true}
+	for b in _bases:
+		if b.half == 1 and b.kind == MapBase.Kind.HOME:
+			joined[b] = true
+	for link in _links:
+		if _join(link[1], link[0]):
+			joined[link[1]] = true
+	for b in _bases:
+		if b.flags > 0 and not joined.has(b):
+			return false
+	return true
+
+
+## Lays a road from `a` to `b`, or to the first road on the way there, between the gates that face each other best.
+func _join(a: MapBase, b: MapBase) -> bool:
+	for from in _sides_towards(Vector2(a.centre()), Vector2(b.centre())):
+		for to in _sides_towards(Vector2(b.centre()), Vector2(a.centre())):
+			var start := a.exit(from)
+			var end := b.exit(to)
+			var had := [_cost[start.y * COLS + start.x], _cost[end.y * COLS + end.x]]
+			for c in [start, end]:
+				if _cost[c.y * COLS + c.x] == INF:
+					_set_cost(c, 1.0)
+			var way := _roads.get_id_path(start, end)
+			# (A road three times as long as the way is far would be a detour, not a road between two bases.)
+			if way.is_empty() or (not _solo and way.size() > 3.0 * _apart(a, b) + 10.0):
+				_set_cost(start, had[0])
+				_set_cost(end, had[1])
+				continue
+			way = _until_road(way)
+			_open_gate(a, from)
+			if way.back() == end:
+				_open_gate(b, to)
+			elif not b.gates.has(to):
+				_set_cost(end, had[1])
+			_pave_way(_straighten(way))
+			return true
+	return false
+
+
+## The four sides of a base (indices into SIDES), the one that faces `to` best first.
+func _sides_towards(from: Vector2, to: Vector2) -> Array[int]:
+	var x := to.x - from.x
+	var y := to.y - from.y
+	var across := 1 if x > 0.0 else 3
+	var down := 0 if y > 0.0 else 2
+	if absf(x) > absf(y):
+		return [across, down, (down + 2) % 4, (across + 2) % 4]
+	return [down, across, (across + 2) % 4, (down + 2) % 4]
+
+
+## Opens a gate on that side of a base: the road runs from the street inside through the wall to the cell outside.
+func _open_gate(b: MapBase, side: int) -> void:
+	if b.gates.has(side):
+		return
+	b.gates[side] = b.gate_cell(side)
+	_pave(b.exit(side) - SIDES[side])
+	_pave(b.exit(side))
+
+
+## The start of a way up to the first road it meets that leads somewhere.
+func _until_road(way: Array[Vector2i]) -> Array[Vector2i]:
+	for k in range(1, way.size()):
+		if _joined[way[k].y * COLS + way[k].x]:
+			return way.slice(0, k + 1)
+	return way
+
+
+## The same way with as few corners as open ground allows: from each point it goes straight, or with one corner, to the
+## furthest point of the way it can. (The shortest way over a grid is any staircase; the original's roads are
+## long straight lines.)
+func _straighten(way: Array[Vector2i]) -> Array[Vector2i]:
+	var out: Array[Vector2i] = [way[0]]
+	var i := 0
+	while i < way.size() - 1:
+		var next := i + 1
+		var piece: Array[Vector2i] = [way[next]]
+		for j in range(way.size() - 1, i + 1, -1):
+			var found := _one_corner(way[i], way[j])
+			if not found.is_empty():
+				piece = found
+				next = j
+				break
+		out.append_array(piece)
+		i = next
+	return out
+
+
+## The cells from `a` (left out) to `b` along x and then y, or y and then x, over open ground; empty if neither will do.
+func _one_corner(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var d := b - a
+	var dx := Vector2i(signi(d.x), 0)
+	var dy := Vector2i(0, signi(d.y))
+	for x_first in ([true, false] if absi(d.x) >= absi(d.y) else [false, true]):
+		var out: Array[Vector2i] = []
+		var c := a
+		var ok := true
+		for leg in ([[dx, absi(d.x)], [dy, absi(d.y)]] if x_first else [[dy, absi(d.y)], [dx, absi(d.x)]]):
+			for k in leg[1]:
+				c += leg[0]
+				out.append(c)
+				if c != b and _cost[c.y * COLS + c.x] > 1.0:
+					ok = false
+					break
+			if not ok:
+				break
+		if ok:
+			return out
+		if d.x == 0 or d.y == 0:
+			break
+	return []
+
+
+func _pave_way(way: Array[Vector2i]) -> void:
+	for c in way:
+		_pave(c)
+
+
+## Road at `c` (which way it runs is for `_fix_road_tiles`), and its mirror.
+func _pave(c: Vector2i) -> void:
+	for m in _both(c):
+		if not _is_land(m.x, m.y) or MapRules.is_road(_tile_at(m)) or MapRules.is_object(_tile_at(m)):
+			continue
+		_put(m, ROAD_NS)
+	if _roads == null:
+		return
+	_joined[c.y * COLS + c.x] = 1
+	if _cost[c.y * COLS + c.x] == INF:
+		return
+	_set_cost(c, 0.25)
+	for d in SIDES:
+		var n := c + d
+		if _cost[n.y * COLS + n.x] == 1.0:
+			_set_cost(n, 2.5)
 
 
 ## Which half of the map a cell is in: negative for team 0's, positive for team 1's, 0 on the line between them. In
 ## whole numbers (the cell's centre in half tiles against the line from bunker to bunker), so every machine agrees
 ## about the cells on the line itself.
 func _side(c: Vector2i) -> int:
-	var d := _bases[1] - _bases[0]
+	var d := _bunkers[1] - _bunkers[0]
 	return (2 * c.x + 1 - COLS) * d.x + (2 * c.y + 1 - ROWS) * d.y
-
-
-## Lays a street from `start` (base coordinates: the bunker at the origin, +y towards the centre) in `dir`, for up to
-## `max_len` tiles, stopping at water, at the other base's yard, or where a street mustn't go. Each tile is laid
-## with its mirror. Returns how many tiles were laid.
-func _lay_street(start: Vector2i, dir: Vector2i, max_len: int) -> int:
-	var b := _bases[0]
-	var other := _bases[1]
-	var n := 0
-	var local := start
-	while n < max_len:
-		if not _street_ok(local):
-			break
-		var c := b + _turn(local, _quarter)
-		var m := _mirror(c)
-		if not _is_land(c.x, c.y) or not _is_land(m.x, m.y) or _in_yard(c, other) or c == m:
-			break
-		var id := ROAD_NS if _turn(dir, _quarter).x == 0 else ROAD_EW
-		if not MapRules.is_road(_tile_at(c)):
-			_put(c, id)
-			_put(m, id)
-		if not _streets.has(c):
-			_streets.append(c)
-		n += 1
-		local += dir
-	if n > 0:
-		_street_ends.append([b + _turn(local - dir, _quarter), _turn(dir, _quarter)])
-	return n
-
-
-## Where a street may run, in base coordinates: a fortress's yard is only crossed by the main street (its pieces
-## and wall must not be paved over), and off the main street no street strays far from the bunker.
-func _street_ok(local: Vector2i) -> bool:
-	if local.x == 0:
-		return true
-	if not town and absi(local.x) <= 7 and local.y >= -8 and local.y <= 8:
-		return false
-	return Vector2(local).length() <= 18.0
 
 
 ## Sets each road tile to the shape that joins its road neighbours (a gate counts as road).
@@ -1177,98 +1424,72 @@ func _fix_road_tiles() -> void:
 			_tiles[row * COLS + col] = ROAD_BY_MASK[mask]
 
 
-## Buildings and turrets along team 0's streets (mirrored for team 1): thick near the bunker, thinning out along the
-## streets into the field, now and then two rows deep so the town has blocks. Turrets stand at the street ends.
-func _line_streets() -> void:
-	var b := _bases[0]
-	var turret_share := _defended_chance(_rng.randf_range(0.15, 0.3))
-	var near := _rng.randf_range(0.6, 0.85)
-	var cells := _streets.duplicate()
-	for i in cells.size():  # a random order, so what fills up first varies
-		var j := _rng.randi_range(i, cells.size() - 1)
-		var tmp: Vector2i = cells[i]
-		cells[i] = cells[j]
-		cells[j] = tmp
-	for s in cells:
-		var d := Vector2(s - b).length()
-		var p := near if d <= 8.0 else (near * 0.6 if d <= TOWN_REACH else 0.1)
-		for step in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var c: Vector2i = s + step
-			if Vector2(c - b).length() < 2.0 or MapRules.is_road(_tile_at(c)) or _rng.randf() > p:
+# ── in the field ──────────────────────────────────────────────────────────────
+
+
+## The straight stretches of road outside the bases, as [cell, the way the road runs], in a random order; on a
+## two-player map those on our half.
+func _open_road() -> Array:
+	var out: Array = []
+	for row in range(2, ROWS - 2):
+		for col in range(2, COLS - 2):
+			var c := Vector2i(col, row)
+			var id := _tiles[row * COLS + col]
+			if _zoned[row * COLS + col] or not (id == ROAD_NS or id == ROAD_EW) or (not _solo and _side(c) >= 0) or _in_lane(c):
 				continue
-			if _place_pair(c, _pick_town_piece(turret_share)) and d <= TOWN_REACH and _rng.randf() < 0.4:
-				var back: Vector2i = c + step
-				if not MapRules.is_road(_tile_at(back)):
-					_place_pair(back, _pick_town_piece(turret_share * 0.5))
-	for e in _street_ends:
-		var c: Vector2i = e[0] + e[1]
-		if _rng.randf() < _defended_chance(0.6):
-			_place_pair(c, TURRET if _rng.randf() < 0.8 else BIG_TURRET)
+			out.append([c, Vector2i(0, 1) if id == ROAD_NS else Vector2i(1, 0)])
+	for i in range(out.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var tmp: Array = out[i]
+		out[i] = out[j]
+		out[j] = tmp
+	return out
 
 
-func _pick_town_piece(turret_share: float) -> Array:
-	var roll := _rng.randf()
-	if roll < turret_share * 0.8:
-		return TURRET
-	if roll < turret_share:
-		return BIG_TURRET
-	return TOWN_BUILDINGS[_rng.randi() % TOWN_BUILDINGS.size()]
-
-
-## One or two short wall runs in a town, mirrored; `_close_walls` ends them in turrets or takes them down.
-func _place_town_walls() -> void:
-	var b := _bases[0]
-	for run in _rng.randi_range(1, 2):
-		for attempt in 60:
-			var c := b + Vector2i(_rng.randi_range(-11, 11), _rng.randi_range(-11, 11))
-			var d := Vector2(c - b).length()
-			if d < 4.0 or d > 11.0:
-				continue
-			var axis := Vector2i(1, 0) if _rng.randf() < 0.5 else Vector2i(0, 1)
-			var ids: Array = WALL_ALONG_X if axis.x == 1 else WALL_ALONG_Y
-			var length := _rng.randi_range(3, 6)
-			var fits := true
-			for i in range(-1, length + 1):  # room for the end turrets too
-				var w := c + axis * i
-				var m := _mirror(w)
-				fits = fits and _is_land(w.x, w.y) and _is_land(m.x, m.y) and not _reserved[w.y * COLS + w.x] and not _reserved[m.y * COLS + m.x] and not _in_lane(w)
-			if not fits:
-				continue
-			for i in length:
-				_place_pair(c + axis * i, ids)
-			break
-
-
-## Turrets out in the field, mirrored: on land, away from both bunkers' yards, a few tiles apart; more of them the
-## more land there is.
-func _place_field_turrets() -> void:
-	var want := _defended(_scaled(_rng.randi_range(6, 12)), 2)
-	var placed: Array[Vector2i] = []
-	for attempt in 400 + want * 20:
-		if placed.size() >= want:
-			break
-		var c := Vector2i(_rng.randi_range(4, COLS - 5), _rng.randi_range(4, ROWS - 5))
-		var m := _mirror(c)
-		if c == m or not _is_land(c.x, c.y) or not _is_land(m.x, m.y) or _reserved[c.y * COLS + c.x] or _reserved[m.y * COLS + m.x] or _in_lane(c):
+## Long walls across the land, each with a gate where a road goes through: from the road out to both sides as far as
+## there is open ground, or most of the way.
+func _lay_long_walls() -> void:
+	var want := _draw(LONG_WALLS[size]) * (2 if _solo else 1)
+	var walls := 0
+	var laid: Array[Vector2i] = []  # their gates
+	for spot in _open_road():
+		if walls >= want:
+			return
+		var c: Vector2i = spot[0]
+		var along: Vector2i = Vector2i(spot[1].y, spot[1].x)
+		# (The road runs straight for a bit on both sides of the gate, and no two walls stand close together.)
+		var ok := _far_from(c, laid, 10.0) and (not _solo or _far_from(c, [_bunkers[0]], 16.0))
+		for k in [-2, -1, 1, 2]:
+			ok = ok and _tile_at(c + spot[1] * k) == _tile_at(c)
+		if not ok:
 			continue
-		var near_bunker := false
-		for base in _bases:
-			near_bunker = near_bunker or Vector2(c).distance_to(Vector2(base)) < 13.0
-		var crowded := false
-		for p in placed:
-			crowded = crowded or Vector2(c).distance_to(Vector2(p)) < 6.0
-		if near_bunker or crowded:
+		var most := _rng.randi_range(8, 24)
+		var gates: Array[int] = []
+		var reach := [0, 0]
+		for e in 2:
+			var step: Vector2i = along * (-1 if e == 0 else 1)
+			var n := 0
+			while n < most:
+				var p := c + step * (n + 1)
+				if MapRules.is_road(_tile_at(p)) and n >= 2 and not MapRules.is_road(_tile_at(p + step)) and _free(p + step) and _free(p + step * 2) \
+						and _tile_at(p) == _tile_at(c) and not _zoned[p.y * COLS + p.x] and _tile_at(p + spot[1]) == _tile_at(c) and _tile_at(p - spot[1]) == _tile_at(c):
+					gates.append(-(n + 1) if e == 0 else n + 1)  # another road the same way: a gate there too
+					n += 3
+				elif _free(p) and not MapRules.is_object(_tile_at(p + spot[1])) and not MapRules.is_object(_tile_at(p - spot[1])):
+					n += 1
+				else:
+					break
+			reach[e] = n
+		if reach[0] < 3 or reach[1] < 3 or reach[0] + reach[1] < 9:
 			continue
-		# The side whose bunker is nearer owns it, so each team defends its own half.
-		var team := 0 if Vector2(c).distance_to(Vector2(_bases[0])) < Vector2(c).distance_to(Vector2(_bases[1])) else 1
-		var id: int = (BIG_TURRET if _rng.randf() < 0.3 else TURRET)[team]
-		var mirrored: int = (BIG_TURRET if id in BIG_TURRET else TURRET)[1 - team]
-		if not _allowed(c, id) or not _allowed(m, mirrored):
-			continue
-		_put(c, id)
-		_put(m, mirrored)
-		placed.append(c)
-		placed.append(m)
+		var gate_at: Array[int] = [reach[0]]
+		for g in gates:
+			gate_at.append(reach[0] + g)
+		_lay_wall(c - along * reach[0], along, reach[0] + reach[1] + 1, gate_at, _draw(WALL_RUN[defences]) + 1, _team_at(c))
+		laid.append(c)
+		for g in gates:
+			laid.append(c + along * g)
+		walls += 1
 
 
 ## Guard towers either side of each ford, or at the bridgeheads, each pair mirrored, so the crossing has a defence.
@@ -1282,136 +1503,141 @@ func _place_chokepoint_defence() -> void:
 				if placed >= 2:
 					break
 				var c := head + Vector2i(_rng.randi_range(-3, 3), _rng.randi_range(-3, 3))
-				if c != head and _place_pair(c, GUARD_TOWER if placed == 0 else TURRET):
+				if c != head and _place(c, GUARD_TOWER if placed == 0 else TURRET):
 					placed += 1
 		return
 	var perp := Vector2(-_dir.y, _dir.x)
 	var mid := Vector2(COLS, ROWS) * 0.5
 	var placed := 0
 	for attempt in 200:
-		if placed >= 2:
+		if placed >= (3 if _solo else 2):
 			break
 		var along := (-1.0 if _rng.randf() < 0.5 else 1.0) * _rng.randf_range(2.5, 4.5)
 		var across := _ford_at + _rng.randf_range(-3.0, 3.0)  # its mirror guards an atoll's other ford
 		var p := mid + _dir * along + perp * across
-		if _place_pair(Vector2i(roundi(p.x), roundi(p.y)), GUARD_TOWER):
+		if _place(Vector2i(roundi(p.x), roundi(p.y)), GUARD_TOWER):
 			placed += 1
 
 
-## Outposts out in the field, each pair mirrored, more of them the more land there is: a building, often with a
-## turret and a second building beside it; they give cover and something to take on the way. On a bigger map some
-## have a depot too (FIELD_DEPOTS: mostly fuel), so the long way round doesn't end with an empty tank.
-func _place_field_buildings() -> void:
+## Posts beside the open road: a short row of buildings of one kind facing it, often with a turret at the end or a fuel
+## depot across the road, so the long way round doesn't end with an empty tank.
+func _place_posts() -> void:
+	var want := _draw(POSTS[size]) * (2 if _solo else 1)
 	var placed: Array[Vector2i] = []
-	var want := _scaled(_rng.randi_range(3, 5))
-	var far := maxf(26.0, Vector2(_bases[0]).distance_to(Vector2(_bases[1])) * 0.5 + 14.0)
-	for attempt in 300 + want * 30:
+	for spot in _open_road():
+		if placed.size() >= want:
+			return
+		var c: Vector2i = spot[0]
+		var along: Vector2i = spot[1]
+		if not _far_from(c, placed, 9.0) or (_solo and not _far_from(c, [_bunkers[0]], 13.0)):
+			continue
+		var out := Vector2i(along.y, along.x) * (1 if _rng.randf() < 0.5 else -1)
+		var row: Array = MapBase.ROWS[_rng.randi() % MapBase.ROWS.size()]
+		var n := _rng.randi_range(2, 4)
+		var ok := true
+		for i in n + 1:
+			ok = ok and _free(c + out + along * i) and MapRules.is_road(_tile_at(c + along * i))
+		if not ok:
+			continue
+		for i in n:
+			_place(c + out + along * i, row[SIDES.find(-out)])
+		placed.append(c)
+		var guarded: bool = _rng.randf() < 0.6 * DEFENCES_FACTOR[defences]
+		var fuel := _rng.randf() < 0.35
+		if guarded:
+			_place(c + out + along * n, TURRET)
+		if fuel:
+			_place(c - out + along, MapBase.FUEL[SIDES.find(out)])
+
+
+## Turrets out in the field, a few tiles apart: at the corners and forks of the open roads first, then wherever.
+func _place_field_turrets() -> void:
+	var want := _defended(_draw(FIELD_TURRETS[size])) * (2 if _solo else 1)
+	var placed: Array[Vector2i] = []
+	var corners: Array[Vector2i] = []
+	for row in range(2, ROWS - 2):
+		for col in range(2, COLS - 2):
+			var id := _tiles[row * COLS + col]
+			if MapRules.is_road(id) and not MapRules.is_bridge(id) and id != ROAD_NS and id != ROAD_EW and not _zoned[row * COLS + col]:
+				corners.append(Vector2i(col, row))
+	for attempt in 300 + want * 20:
 		if placed.size() >= want:
 			break
-		var c := Vector2i(_rng.randi_range(6, COLS - 7), _rng.randi_range(6, ROWS - 7))
-		var from_centre := Vector2(c).distance_to(Vector2(COLS, ROWS) * 0.5)
-		if from_centre < 8.0 or from_centre > far:
+		var c := Vector2i(_rng.randi_range(4, COLS - 5), _rng.randi_range(4, ROWS - 5))
+		if attempt < 60 and not corners.is_empty():
+			c = corners[_rng.randi() % corners.size()] + Vector2i(1 if _rng.randf() < 0.5 else -1, 1 if _rng.randf() < 0.5 else -1)
+		var big := _rng.randf() < 0.3
+		if _solo and not _far_from(c, [_bunkers[0]], 16.0):
 			continue
-		var crowded := false
-		for p in placed:
-			crowded = crowded or Vector2(c).distance_to(Vector2(p)) < 8.0
-		if crowded or not _place_pair(c, FIELD_BUILDING):
-			continue
-		placed.append(c)
-		var steps := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]
-		if _rng.randf() < _defended_chance(0.6):
-			_place_pair(c + steps[_rng.randi() % steps.size()], TURRET)
-		if _rng.randf() < 0.5:
-			_place_pair(c + steps[_rng.randi() % steps.size()], TOWN_BUILDINGS[_rng.randi() % TOWN_BUILDINGS.size()])
-		if _depots_left > 0 and _place_depot(c + SIDES[_rng.randi() % SIDES.size()] * 2, _rng.randf() < 0.7):
-			_depots_left -= 1
+		if not _solo and _side(c) > 0:
+			c = _mirror(c)
+		if _far_from(c, placed, 7.0) and _place(c, BIG_TURRET if big else TURRET):
+			placed.append(c)
 
 
-## Puts a piece of the team nearer `c` at `c` and its mirror, the other team's piece, at the mirror. Returns false
-## (and places nothing) unless both cells are free land, off the fords' lanes, and the rules allow both.
-func _place_pair(c: Vector2i, ids: Array) -> bool:
-	var m := _mirror(c)
-	if c == m or not _is_land(c.x, c.y) or not _is_land(m.x, m.y) or _reserved[c.y * COLS + c.x] or _reserved[m.y * COLS + m.x]:
-		return false
-	if _in_lane(c) or _in_lane(m):
-		return false
-	var team := 0 if Vector2(c).distance_to(Vector2(_bases[0])) < Vector2(c).distance_to(Vector2(_bases[1])) else 1
-	var mine: int = ids[team]
-	var theirs: int = ids[1 - team]
-	if not _allowed(c, mine) or not _allowed(m, theirs):
-		return false
-	_put(c, mine)
-	_put(m, theirs)
+static func _far_from(c: Vector2i, others: Array[Vector2i], tiles: float) -> bool:
+	for o in others:
+		if _length(c.x - o.x, c.y - o.y) < tiles:
+			return false
 	return true
+
+
+# ── putting things down ───────────────────────────────────────────────────────
+
+
+## The cell, and on a two-player map its mirror.
+func _both(c: Vector2i) -> Array[Vector2i]:
+	if _solo:
+		return [c]
+	return [c, _mirror(c)]
+
+
+## Whose a piece out in the field at `c` is: on a one-player map all are the enemy's; on a two-player map everything
+## is laid on team 0's half and mirrored.
+func _team_at(_c: Vector2i) -> int:
+	return 1 if _solo else 0
+
+
+## Dry land with nothing on it, spoken for by nothing, off the fords' lanes, on our half of a two-player map.
+func _free(c: Vector2i) -> bool:
+	if not _solo and _side(c) >= 0:
+		return false
+	for m in _both(c):
+		if not _is_land(m.x, m.y) or _reserved[m.y * COLS + m.x] or _in_lane(m) or TileDb.get_tile(_tile_at(m)).get("item") != null:
+			return false
+	return true
+
+
+## Puts one of team 0's pieces in the field, on the nearer side's half and for whoever owns that; false if there is no
+## room. (Asked for on the other half of a two-player map, it goes to the mirror.)
+func _place(c: Vector2i, id: int) -> bool:
+	if not _solo and _side(c) > 0:
+		c = _mirror(c)
+		id = TURNED.get(id, id)
+	if not _free(c):
+		return false
+	_set_piece(c, id, _team_at(c))
+	return true
+
+
+## Puts a piece, named by team 0's tile as it stands at `c`, down for `team`; on a two-player map also the other team's,
+## turned round, at the mirror. Trees and the like belong to nobody and stay as they are.
+func _set_piece(c: Vector2i, id: int, team: int) -> void:
+	_put(c, _for_team(id, team))
+	if not _solo:
+		_put(_mirror(c), _for_team(TURNED.get(id, id), 1 - team))
+
+
+static func _for_team(id: int, team: int) -> int:
+	if id == MapBase.BUNKER:
+		return id + BUNKER_STEP * team
+	return id + TEAM_STEP * team if id >= 160 else id
 
 
 func _tile_at(c: Vector2i) -> int:
 	if c.x < 0 or c.y < 0 or c.x >= COLS or c.y >= ROWS:
 		return -1
 	return _tiles[c.y * COLS + c.x]
-
-
-## `MapRules`: a wall ends in a turret at both ends. A wall that can't be closed is taken down (and its mirror too,
-## so the sides stay the same).
-func _close_walls() -> void:
-	var tile_at := _tile_at
-	for row in ROWS:
-		for col in COLS:
-			var c := Vector2i(col, row)
-			var id := _tiles[row * COLS + col]
-			if not MapRules.is_wall(id):
-				continue
-			for e in MapRules.wall_ends(tile_at, c, id):
-				if MapRules.is_turret(_tile_at(e)):
-					continue
-				var t := MapRules.wall_turret(id)
-				var m := _mirror(e)
-				var mt := MapRules.wall_turret(_tiles[_mirror(c).y * COLS + _mirror(c).x]) if MapRules.is_wall(_tile_at(_mirror(c))) else -1
-				if _allowed(e, t) and not MapRules.is_object(_tile_at(e)) and mt >= 0 and _allowed(m, mt) and not MapRules.is_object(_tile_at(m)):
-					_put(e, t)
-					_put(m, mt)
-				else:
-					_take_down_wall(c, id)
-					_take_down_wall(_mirror(c), _tile_at(_mirror(c)))
-					break
-
-
-func _take_down_wall(c: Vector2i, id: int) -> void:
-	if not MapRules.is_wall(id):
-		return
-	var cells: Array[Vector2i] = [c]
-	for dir in [-1, 1]:
-		var n: Vector2i = c + MapRules.wall_axis(id) * dir
-		while MapRules.is_wall(_tile_at(n)) and MapRules.wall_axis(_tile_at(n)) == MapRules.wall_axis(id):
-			cells.append(n)
-			n += MapRules.wall_axis(id) * dir
-	for w in cells:
-		_tiles[w.y * COLS + w.x] = SAND_IDS[0]
-
-
-func _allowed(c: Vector2i, id: int) -> bool:
-	return c.x >= 0 and c.y >= 0 and c.x < COLS and c.y < ROWS and _is_land(c.x, c.y) \
-		and MapRules.placement_problem(_tiles[c.y * COLS + c.x], id) == ""
-
-
-## Put an object where the rules allow it (`MapRules`: not on roads, bridges or water).
-func _place(c: Vector2i, id: int) -> bool:
-	if not _allowed(c, id):
-		return false
-	_put(c, id)
-	return true
-
-
-## A gate goes on the road, with its owner's turret either side; without room for both turrets the gap stays open.
-func _place_gate(c: Vector2i, id: int) -> void:
-	var flanks := MapRules.gate_flanks(c, id)
-	var turret := MapRules.gate_turret(id)
-	var on_road := c.x >= 0 and c.y >= 0 and c.x < COLS and c.y < ROWS and MapRules.is_road(_tiles[c.y * COLS + c.x])
-	if not on_road or not _allowed(flanks[0], turret) or not _allowed(flanks[1], turret):
-		return
-	_put(c, id)
-	for f in flanks:
-		_put(f, turret)
 
 
 func _put(c: Vector2i, id: int) -> void:
@@ -1421,20 +1647,14 @@ func _put(c: Vector2i, id: int) -> void:
 	_reserve(c)
 
 
-## Whether `c` is in the yard round `bunker`: the 8-tile square `_build_bases` keeps clear of trees.
-static func _in_yard(c: Vector2i, bunker: Vector2i) -> bool:
-	var d := c - bunker
-	return absi(d.x) <= 8 and absi(d.y) <= 8
-
-
 func _reserve(c: Vector2i) -> void:
 	if c.x >= 0 and c.y >= 0 and c.x < COLS and c.y < ROWS:
 		_reserved[c.y * COLS + c.x] = 1
 
 
-## Palms along the shore, bushes and rocks inland, the odd rock in the shallows; mirrored like the land.
-## Cover comes in patches: a noise field sets how thick the trees, bushes and rocks are, so there are groves with open
-## ground between them, not a sprinkle (more open ground on a bigger map: the hand-made big maps are a fifth to a
+## Palms along the shore, bushes and rocks inland, the odd rock in the shallows; on a two-player map mirrored like the
+## land. Cover comes in patches: a noise field sets how thick the trees, bushes and rocks are, so there are groves with
+## open ground between them, not a sprinkle (more open ground on a bigger map: the hand-made big maps are a fifth to a
 ## third trees). The ford lanes stay clear.
 func _scatter_props() -> void:
 	var forest := FastNoiseLite.new()
@@ -1444,7 +1664,8 @@ func _scatter_props() -> void:
 	for row in ROWS:
 		for col in COLS:
 			var i := row * COLS + col
-			var m := _mirror(Vector2i(col, row))
+			var cells := _both(Vector2i(col, row))
+			var m: Vector2i = cells.back()
 			if m.y * COLS + m.x < i:
 				continue  # placed from its mirror
 			if _reserved[i] or _reserved[m.y * COLS + m.x] or _in_lane(Vector2i(col, row)):
@@ -1452,7 +1673,7 @@ func _scatter_props() -> void:
 			var id := -1
 			var roll := _rng.randf()
 			if _is_land(col, row):
-				var density := clampf((forest.get_noise_2d(col, row) + 0.65 - thinning) * 0.9, 0.0, 0.9)
+				var density := clampf((forest.get_noise_2d(col, row) + 0.55 - thinning) * 0.9, 0.0, 0.9)
 				var shore := not (_is_land(col - 1, row) and _is_land(col + 1, row) and _is_land(col, row - 1) and _is_land(col, row + 1))
 				if shore and roll < 0.12:
 					id = PALM_IDS[_rng.randi() % PALM_IDS.size()]
@@ -1465,138 +1686,28 @@ func _scatter_props() -> void:
 			elif _tiles[i] in SHALLOW_IDS and roll < 0.01:
 				id = SEA_ROCK_IDS[_rng.randi() % SEA_ROCK_IDS.size()]
 			if id >= 0 and _is_land(m.x, m.y) == _is_land(col, row) and _tiles[m.y * COLS + m.x] in [_tiles[i]] + SAND_IDS + DARK_SAND_IDS + OLIVE_IDS + SHALLOW_IDS:
-				_tiles[i] = id
-				_tiles[m.y * COLS + m.x] = id
+				for c in cells:
+					_tiles[c.y * COLS + c.x] = id
 
 
-# ── one player ────────────────────────────────────────────────────────────────
+# ── checks ────────────────────────────────────────────────────────────────────
 
 
-## How far round the player's bunker the home camp reaches: the yard (`_in_yard`) or this many tiles.
-const HOME_REACH := 12.0
-## Each team-0 piece the generator places and its team-1 counterpart.
-## (A fuel depot stays facing the way it does: 169 → 209 and so on, not the turned-round pairs of FUEL_BY_ENTRY.)
-const TEAM_PAIRS := [BUNKER, FLAG_HOUSE, AMMO, [169, 209], [190, 230], [189, 229], [170, 210], TURRET, BIG_TURRET, TENT,
-	OUTPOST, WALL_ALONG_X, WALL_ALONG_Y, GATE_IN_X_WALL, GATE_IN_Y_WALL, GUARD_TOWER, FIELD_BUILDING, [186, 226], [167, 227]]
-## What the player's flag houses become in the home camp: a general building, barracks, a tent.
-const HOME_BUILDINGS := [182, 186, 173]
-
-
-func _is_home(c: Vector2i) -> bool:
-	return _in_yard(c, _bases[0]) or Vector2(c - _bases[0]).length() <= HOME_REACH
-
-
-static func _enemy_id(id: int) -> int:
-	for pair in TEAM_PAIRS:
-		if pair[0] == id:
-			return pair[1]
-	return id
-
-
-static func _is_fortification(id: int) -> bool:
-	return MapRules.is_wall(id) or MapRules.is_gate(id) or MapRules.is_turret(id)
-
-
-static func _owner(id: int) -> int:
-	var o = TileDb.get_tile(id).get("owner")
-	return -1 if o == null else int(o)
-
-
-## Turns the finished two-player island into a one-player map, as the shipped ones are made: the player (team 0)
-## keeps the bunker and a home camp round it (its depots, its walls and turrets, but no flag house); the other
-## bunker becomes an enemy flag house; every other team-0 piece goes to the enemy, a wall or gate together with the
-## turrets that close it, so `MapRules` still holds; and the enemy gets a few more turrets round its flag houses.
-## Returns false unless a jeep can reach every enemy flag house from the bunker.
-func _make_solo() -> bool:
-	var b1 := _bases[1]
-	_tiles[b1.y * COLS + b1.x] = FLAG_HOUSE[1]
-	# Walls, gates and the turrets beside them change hands as one piece: each 4-connected group of team-0 walls,
-	# gates and turrets is home if any of it is.
-	var seen := PackedByteArray()
-	seen.resize(COLS * ROWS)
-	for row in ROWS:
-		for col in COLS:
-			var id := _tiles[row * COLS + col]
-			if seen[row * COLS + col] or _owner(id) != 0 or not MapRules.is_object(id) or id == BUNKER[0]:
-				continue
-			var group: Array[Vector2i] = [Vector2i(col, row)]
-			seen[row * COLS + col] = 1
-			if _is_fortification(id):
-				var head := 0
-				while head < group.size():
-					var g: Vector2i = group[head]
-					head += 1
-					for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-						var n: Vector2i = g + d
-						var nid := _tile_at(n)
-						if nid >= 0 and not seen[n.y * COLS + n.x] and _is_fortification(nid) and _owner(nid) == 0:
-							seen[n.y * COLS + n.x] = 1
-							group.append(n)
-			var home := false
-			for g in group:
-				home = home or _is_home(g)
-			for g in group:
-				var gid := _tiles[g.y * COLS + g.x]
-				if not home:
-					_tiles[g.y * COLS + g.x] = _enemy_id(gid)
-				elif gid == FLAG_HOUSE[0]:
-					_tiles[g.y * COLS + g.x] = HOME_BUILDINGS[_rng.randi() % HOME_BUILDINGS.size()]
-	_reinforce_enemy()
-	return _flags_reachable()
-
-
-## Two to four extra enemy turrets near its flag houses (the shipped one-player maps guard the flag far more than
-## the player's side), on open land off the roads.
-func _reinforce_enemy() -> void:
-	var flags := _cells_with(FLAG_HOUSE[1])
-	var want := _defended(_rng.randi_range(2, 4))
-	var placed := 0
-	for attempt in 200:
-		if placed >= want or flags.is_empty():
-			break
-		var f: Vector2i = flags[_rng.randi() % flags.size()]
-		var c := f + Vector2i(_rng.randi_range(-4, 4), _rng.randi_range(-4, 4))
-		var at := _tile_at(c)
-		if at < 0 or c == f or _is_home(c) or _in_lane(c) or MapRules.is_object(at) or MapRules.is_road(at) or _beside_road(c) \
-				or _reserved[c.y * COLS + c.x]:
+## Whether a jeep can drive from the player's bunker to a cell beside every flag house (the flag can hide in any of
+## them and moves between them); `reach` as `_reachable_from` the bunker gives it.
+func _flags_reachable(reach: PackedInt32Array) -> bool:
+	for i in COLS * ROWS:
+		if TileDb.get_tile(_tiles[i]).get("item") != "flagBuilding":
 			continue
-		if _place(c, (BIG_TURRET if _rng.randf() < 0.3 else TURRET)[1]):
-			placed += 1
-
-
-func _cells_with(id: int) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	for row in ROWS:
-		for col in COLS:
-			if _tiles[row * COLS + col] == id:
-				out.append(Vector2i(col, row))
-	return out
-
-
-## Whether a jeep can drive from the player's bunker to a cell beside every enemy flag house (the flag can hide in
-## any of them and moves between them).
-func _flags_reachable() -> bool:
-	var reach := _reachable_from(_bases[0])
-	for f in _cells_with(FLAG_HOUSE[1]):
-		var ok := false
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var n: Vector2i = f + d
-			ok = ok or (_tile_at(n) >= 0 and reach[n.y * COLS + n.x] >= 0)
-		if not ok:
+		if reach[i - 1] < 0 and reach[i + 1] < 0 and reach[i - COLS] < 0 and reach[i + COLS] < 0:
 			return false
 	return true
 
 
-## The shortest walk, in tiles, a jeep can drive from one bunker to the other over dry land and round props; −1 if
-## there is none.
-func _walk_length() -> int:
-	var goal := _bases[1]
-	return _reachable_from(_bases[0], goal)[goal.y * COLS + goal.x]
-
-
 ## Walking distance from `start` to each tile (−1 where a jeep can't get: water off the bridges, props, buildings),
-## over dry land, roads, gates and bridges; `goal` counts as open (it is a bunker), and the search stops there.
-func _reachable_from(start: Vector2i, goal: Vector2i = Vector2i(-1, -1)) -> PackedInt32Array:
+## over dry land, roads, gates and bridges, and to the other bunker's or main flag house's own tile.
+func _reachable_from(start: Vector2i) -> PackedInt32Array:
+	var goal := _bunkers[1]
 	var dist := PackedInt32Array()
 	dist.resize(COLS * ROWS)
 	dist.fill(-1)
@@ -1606,14 +1717,13 @@ func _reachable_from(start: Vector2i, goal: Vector2i = Vector2i(-1, -1)) -> Pack
 	while head < queue.size():
 		var c: Vector2i = queue[head]
 		head += 1
-		if c == goal:
-			break
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for d in SIDES:
 			var n: Vector2i = c + d
 			if n.x < 0 or n.y < 0 or n.x >= COLS or n.y >= ROWS or dist[n.y * COLS + n.x] >= 0:
 				continue
-			var t := TileDb.get_tile(_tiles[n.y * COLS + n.x])
-			if n == goal or _deck[n.y * COLS + n.x] or MapRules.is_bridge(_tiles[n.y * COLS + n.x]) or (_is_land(n.x, n.y) and t.get("item") in [null, "road", "gate"]):
-				dist[n.y * COLS + n.x] = dist[c.y * COLS + c.x] + 1
-				queue.append(n)
+			var i := n.y * COLS + n.x
+			if n == goal or _deck[i] or MapRules.is_bridge(_tiles[i]) or (_is_land(n.x, n.y) and TileDb.get_tile(_tiles[i]).get("item") in [null, "road", "gate"]):
+				dist[i] = dist[c.y * COLS + c.x] + 1
+				if n != goal:
+					queue.append(n)
 	return dist

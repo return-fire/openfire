@@ -985,7 +985,7 @@ static func _key_name(key: int) -> String:
 ## A generated map as a map-list entry. Its id says everything that makes it: the seed, "solo" before it for a
 ## one-player map (the player's bunker and the enemy's flag), and after it a word for each option that isn't the usual
 ## ("random:12", "random:solo12", "random:12:large:atoll:heavy"; `MapGenerator.option_words`). `kind` is what the
-## generator made of it ("large atoll, citadel").
+## generator made of it ("large atoll, 12 bases").
 const RANDOM_SOLO := "solo"
 
 
