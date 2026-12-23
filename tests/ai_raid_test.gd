@@ -10,7 +10,8 @@
 ## - a jeep isn't sent through fire, and nothing goes out when there is nothing it could do;
 ## - a tank that drowns off the only way across doesn't close that way for the rest of the match, a second one does;
 ## - with the way home gone it fights on, and with nothing left to do there blows itself up for a new vehicle;
-## - a guard keeps moving (drones come for whoever stays put), and a tank, ASV or helicopter shoots down a drone.
+## - a guard keeps moving (drones come for whoever stays put), and a tank, ASV or helicopter shoots down a drone;
+## - an ASV is clear of the mines it lays before they arm, keeps the way home open and never closes its own way out.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/ai_raid_test.gd
 extends "res://tests/test_base.gd"
 
@@ -33,6 +34,7 @@ func _initialize() -> void:
 	await _causeway()
 	await _stranded()
 	await _drones()
+	await _mines()
 	_finish()
 
 
@@ -311,3 +313,57 @@ func _drones() -> void:
 			_check(longest < 60 * 6 and not v.is_destroyed(), "a guard keeps moving (%.1f s at most in one place)" % (longest / 60.0))
 		game.queue_free()
 		await process_frame
+
+
+## An ASV set down at `from` as a guard with these mines to lay: plays `secs` seconds.
+func _lay(arena: RfmMap, from: Vector2i, spots: Array, secs: int, heading := -PI / 2) -> Dictionary:
+	var game := _start(arena)
+	await process_frame
+	var v := _send(game, "asv", from)
+	v.heading = heading
+	var ai: AiPlayer = game.seats[1].ai
+	ai._role = "guard"
+	ai._bored_limit = INF
+	ai._mines_planned = true
+	for c: Vector2i in spots:
+		ai._mine_spots.append(game.world.cell_center(c.x, c.y))
+	for i in 60 * secs:
+		await physics_frame
+	var out := {
+		"laid": Projectiles.ASV_MINES_PER_MATCH - int(game.projectiles.asv_mines_left[1]),
+		"left": game.projectiles.mine_list().size(),
+		"hurt": v.max_health - v.health,
+		"at": game.world.cell_at(v.x, v.z),
+		"spots": ai._mine_spots.size(),
+	}
+	game.queue_free()
+	await process_frame
+	return out
+
+
+func _mines() -> void:
+	# Standing on the first spot with its back to the next: turning round there takes about as long as the mine to arm.
+	for next: Vector2i in [Vector2i(90, 64), Vector2i(70, 64)]:
+		var turn := await _lay(_arena(), Vector2i(80, 64), [Vector2i(80, 64), next], 20, PI / 2 * signi(80 - next.x))
+		_check(turn["laid"] == 2 and turn["left"] == 2 and turn["hurt"] == 0.0, \
+				"an ASV drives clear of a mine it lays before it turns round (%s)" % turn)
+	var apart := [Vector2i(80, 64), Vector2i(86, 68), Vector2i(80, 72), Vector2i(86, 76)]
+	var field := await _lay(_arena(), Vector2i(90, 64), apart, 40)
+	_check(field["laid"] == 4 and field["left"] == 4 and field["hurt"] == 0.0, "…and lays a field of four (%s)" % field)
+	# A pier one tile wide, out into deep water.
+	var pier := _arena()
+	for row in range(90, 111):
+		for col in range(40, 61):
+			if row != 100 or col < 45:
+				pier.set_tile(col, row, DEEP)
+	var back := await _lay(pier, Vector2i(64, 100), [Vector2i(52, 100)], 40)
+	_check(back["laid"] == 1 and back["left"] == 1 and back["hurt"] == 0.0 and back["at"].x > 60, \
+			"one laid out on a pier leaves the way back open (%s)" % back)
+	# The one way across to the enemy.
+	var across := _arena()
+	for row in 128:
+		for col in range(60, 71):
+			if row != 64:
+				across.set_tile(col, row, DEEP)
+	var shut := await _lay(across, Vector2i(80, 64), [Vector2i(65, 64)], 30)
+	_check(shut["laid"] == 0 and shut["spots"] == 0 and shut["hurt"] == 0.0, "none on our only way out (%s)" % shut)

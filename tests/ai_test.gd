@@ -11,7 +11,8 @@ extends SceneTree
 
 const MAPS := ["2player_l1_rfmap101", "2player_l1_rfmap102", "2player_l2_rfmap103", "2player_l2_rfmap105"]
 const WIN_MAPS := ["2player_l1_rfmap101", "2player_l2_rfmap107", "2player_l2_rfmap108", "2player_l2_rfmap110"]
-const WIN_MINUTES := 8.0
+## (rfmap107 is mostly won in 3 to 5 minutes, but about one match in a hundred there takes over 8.)
+const WIN_MINUTES := 12.0
 
 
 func _initialize() -> void:

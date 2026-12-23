@@ -106,6 +106,9 @@ const MINE_NEAR := 2.0
 const MINE_FAR := 12.0
 ## (Two mines this far apart leave no gap a vehicle fits through: each goes off 2.95 wu out plus the hull.)
 const MINE_SPACING := 6.0
+## An ASV that has dropped a mine drives this far (wu) from it before anything else: out of its trigger, hull and all,
+## with a little to spare.
+const MINE_CLEAR := Projectiles.MINE_TRIGGER + Vehicle.RADIUS["asv"] + 0.6
 ## The water trap (`_water_lure`): far shores up to this many tiles away, adding at most this much (wu) to the way
 ## home; the nearest few are tried.
 const LURE_REACH := 8
@@ -180,10 +183,14 @@ var _lure_looked := false
 var _mine_danger := PackedByteArray()
 var _mine_cells := {}
 var _mine_clock := 0.0
-## Where this ASV still means to drop mines (nearest first), planned once per deployment.
+## Where this ASV still means to drop mines (the furthest from home first), planned once per deployment.
 var _mine_spots: Array[Vector2] = []
 var _mines_planned := false
 var _lay_cooldown := 0.0
+## The mine this ASV has just dropped, till it is clear of it (`_leave_mine`), or INF.
+var _fresh_mine := Vector2.INF
+## At a mine spot: which way home lies from there (`_way_home`), or INF till it is looked up.
+var _home_dir := Vector2.INF
 var _mine_spot_clock := 0.0  # seconds without getting closer to the current mine spot
 var _mine_spot_best := INF
 ## Nose to nose with another vehicle in a narrow way: after backing off, wait this long before going again (random,
@@ -429,6 +436,8 @@ func _new_vehicle(v: Vehicle) -> void:
 	_mine_spots.clear()
 	_mine_plan.clear()
 	_mines_planned = false
+	_fresh_mine = Vector2.INF
+	_home_dir = Vector2.INF
 	_stuck_count = 0
 	_stuck_at = Vector2.INF
 	_retreating = false
@@ -669,6 +678,9 @@ func _decide() -> void:
 	if _vehicle.kind != "helicopter" and (_repath <= 0.0 or _path_goal == Vector2.INF or _path_goal.distance_to(_goal_pos) > MapWorld.TILE * 1.5):
 		_repath = REPATH_EVERY
 		_plan(_goal_pos)
+		if _goal == Goal.MINE and _fresh_mine == Vector2.INF and _path_over_mine():
+			_mine_spots.pop_front()  # (not worth driving over a mine for)
+			_think = 0.0
 
 
 ## Whether no way leads from where this ground vehicle is to our pad.
@@ -1296,9 +1308,16 @@ func _can_hit(enemy: Vehicle) -> bool:
 func _drive_ground(dt: float) -> Dictionary:
 	var v := _vehicle
 	var here := _here()
+	if _fresh_mine != Vector2.INF:
+		var off := _leave_mine(here)
+		if not off.is_empty():
+			return off
 	if _unstick > 0.0:
 		_unstick -= dt
-		return {"throttle": _unstick_throttle, "steer": _unstick_steer, "turret": _turret_input()}
+		if _near_mine(here + _ahead(v.heading) * _unstick_throttle, here):
+			_unstick_throttle = -_unstick_throttle  # not onto a mine: the other way, or only turn
+		var go := 0.0 if _near_mine(here + _ahead(v.heading) * _unstick_throttle, here) else _unstick_throttle
+		return {"throttle": go, "steer": _unstick_steer, "turret": _turret_input()}
 	if _give_way > 0.0:
 		_give_way -= dt
 		return {"throttle": 0.0, "steer": 0.0, "turret": _turret_input()}
@@ -1390,12 +1409,22 @@ func _drive_ground(dt: float) -> Dictionary:
 		_retreating = true  # job done: home and down the lift
 		_think = 0.0
 	var lay := false
+	var lay_turn := 0.0
 	if _goal == Goal.MINE and here.distance_to(_goal_pos) < 2.6 and _lay_cooldown <= 0.0 and v.ammo2 > 0.0:
-		lay = true  # it drops 2.5 wu behind us, on the way the enemy comes
-		_lay_cooldown = Vehicle.MINE_COOLDOWN + 0.1  # the ASV won't drop another sooner
-		if not _mine_spots.is_empty():
-			_mine_spots.pop_front()
-		_think = 0.0
+		if _home_dir == Vector2.INF:
+			_home_dir = _way_home(here)
+		lay_turn = _way_off_mine(here, Vector2.INF)
+		if lay_turn == 0.0 and _shuts_us_in(here - _ahead(v.heading) * Projectiles.MINE_LAY_BEHIND):
+			lay_turn = INF
+		if lay_turn == 0.0:
+			lay = true  # it drops 2.5 wu behind us, on the way the enemy comes
+			_lay_cooldown = Vehicle.MINE_COOLDOWN + 0.1  # the ASV won't drop another sooner
+			_fresh_mine = here - _ahead(v.heading) * Projectiles.MINE_LAY_BEHIND
+		if lay or lay_turn == INF:  # (INF: a mine here would be the end of us, or of our way out)
+			_home_dir = Vector2.INF
+			if not _mine_spots.is_empty():
+				_mine_spots.pop_front()
+			_think = 0.0
 	# Raiding: shoot from the firing spot (or anywhere in reach that is no more exposed than it).
 	if _goal == Goal.RAID and _shoot_cell == _raid and _raid.x >= 0 \
 			and world.cell_center(_raid.x, _raid.y).distance_to(here) < maxf(_gun_reach(v.kind), RANGE[v.kind] * 0.95):
@@ -1452,6 +1481,9 @@ func _drive_ground(dt: float) -> Dictionary:
 		elif floats.get("crawl", false):
 			throttle = 1.0 if v.drive_speed < 2.0 else (0.0 if v.drive_speed < 3.5 else -1.0)
 			steer = clampf(steer, -0.3, 0.3) if v.drive_speed < 1.0 else steer
+	if lay_turn != 0.0 and lay_turn != INF:
+		throttle = 0.0 if v.drive_speed < 0.5 else -1.0  # on the spot, but no room ahead: turn to where there is first
+		steer = signf(lay_turn)
 	_watch_stuck(here, throttle, steer, dt)
 	var out := {"throttle": throttle, "steer": steer, "turret": _turret_input(), "strafe": 0.0}
 	if floats.get("toggle", false):
@@ -1459,6 +1491,118 @@ func _drive_ground(dt: float) -> Dictionary:
 	if lay or drop:
 		out["tertiary"] = true
 	return out
+
+
+## A mine arms 2.6 s after it is dropped and goes off under its own side too. So the ASV that dropped one drives
+## straight on till it is clear of it, whatever it wants next: turning for the next spot right there, it would still
+## be on top of it when it arms. Empty once clear (or when it can't get away like this: then the usual driving goes on).
+func _leave_mine(here: Vector2) -> Dictionary:
+	var turn := INF
+	if here.distance_to(_fresh_mine) < MINE_CLEAR and _lay_cooldown > 0.0:
+		turn = _way_off_mine(here, _fresh_mine)
+	if turn == INF:
+		_fresh_mine = Vector2.INF
+		_mine_clock = 0.0  # the paths have to know of it before the next one is looked for
+		_think = 0.0
+		_repath = 0.0
+		return {}
+	var steer := clampf(turn * 2.5, -1.0, 1.0)
+	return {"throttle": 1.0 if absf(turn) < 0.5 else 0.0, "steer": steer, "turret": _turret_input()}
+
+
+## How far to turn (radians, the least it can) to drive straight clear of the mine at `mine`, or of one dropped here
+## (INF: it lies behind us, whichever way we face): 0 when the way ahead is free, INF when there is no way. A mine still
+## to be dropped must not lie between us and home: in a street or on a bridge we would have to drive back over it.
+func _way_off_mine(here: Vector2, mine: Vector2) -> float:
+	for i in 16:
+		var turn := ceilf(i * 0.5) * PI / 8.0 * (1.0 if i % 2 == 0 else -1.0)
+		var ahead := _ahead(_vehicle.heading + turn)
+		var from := mine if mine != Vector2.INF else here - ahead * Projectiles.MINE_LAY_BEHIND
+		if mine == Vector2.INF and ahead.dot(_home_dir) < -0.1:
+			continue
+		if _runs_clear(here, ahead, from, mine == Vector2.INF):
+			return turn
+	return INF
+
+
+## The direction the way to our pad starts in from `here`, a couple of tiles along it.
+func _way_home(here: Vector2) -> Vector2:
+	var pad := _clamp_cell(world.cell_at(seat.pad.x, seat.pad.y))
+	var route := _grid("ground").get_id_path(_clamp_cell(world.cell_at(here.x, here.y)), pad, true)
+	if route.size() < 2:
+		return Vector2.ZERO
+	var c := route[mini(2, route.size() - 1)]
+	return (world.cell_center(c.x, c.y) - here).normalized()
+
+
+## Whether the planned way comes within a mine's trigger that we are not in already.
+func _path_over_mine() -> bool:
+	var reach: float = Projectiles.MINE_TRIGGER + _vehicle.radius
+	for p: Vector2 in _mine_cells.values():
+		var at := _here()
+		var now := at.distance_to(p)
+		for i in range(_path_i, _path.size()):
+			var next := world.cell_center(_path[i].x, _path[i].y)
+			var near := Geometry2D.get_closest_point_to_segment(p, at, next).distance_to(p)
+			if near < reach and near < now - 0.5:
+				return true
+			at = next
+	return false
+
+
+## Whether driving straight along `ahead` takes this ASV out of reach of the mine at `mine`, with no wall, water,
+## vehicle or other mine in the way. Before the mine is dropped there has to be some room to spare (`choosy`), and room
+## to turn where that ends: with its nose against a wall it could only back up, onto the mine.
+func _runs_clear(here: Vector2, ahead: Vector2, mine: Vector2, choosy: bool) -> bool:
+	if ahead.dot(here - mine) < 0.0:
+		return false  # (over the mine)
+	var fp: Array = Vehicle.FOOTPRINT[_vehicle.kind]
+	var heading := atan2(ahead.x, ahead.y)
+	var side: float = fp[2] + (0.2 if choosy else 0.0)
+	var at := here
+	while at.distance_to(mine) < MINE_CLEAR + (1.0 if choosy else 0.0):
+		var next := at + ahead * 0.5
+		var nose := next + ahead * float(fp[0])
+		if world.water_level(nose.x, nose.y) > 0 \
+				or world.rect_blocked(next.x, next.y, heading, fp[0], fp[1], side, _vehicle.kind, seat.team, _crushing()):
+			return false
+		if _near_mine(next, at, mine):
+			return false
+		for other in game.seats:
+			var ov := other.vehicle
+			if ov and ov != _vehicle and not ov.is_airborne() \
+					and Vector2(ov.x, ov.z).distance_to(next) < ov.radius + _vehicle.radius:
+				return false
+		at = next
+	for i in 4 if choosy else 0:
+		if world.rect_blocked(at.x, at.y, heading + i * PI / 4.0, fp[0], fp[1], fp[2], _vehicle.kind, seat.team, false):
+			return false
+	return true
+
+
+## Whether going from `here` to `there` comes too close to a mine (but the one at `but`), closer than we are.
+func _near_mine(there: Vector2, here: Vector2, but := Vector2.INF) -> bool:
+	for p: Vector2 in _mine_cells.values():
+		var d := p.distance_to(there)
+		if d < MINE_CLEAR and d < p.distance_to(here) and p.distance_to(but) > 0.5:
+			return true
+	return false
+
+
+## Whether a mine at `p` would close the way from our pad to the enemy's: our own vehicles have to get out there too.
+func _shuts_us_in(p: Vector2) -> bool:
+	var from := _clamp_cell(world.cell_at(seat.pad.x, seat.pad.y))
+	var ep := _enemy_pad()
+	_stamp_mine(p, 1)
+	var route := _grid("ground").get_id_path(from, _clamp_cell(world.cell_at(ep.x, ep.y)), true)
+	var shut := route.any(func(c: Vector2i) -> bool: return _mine_danger[world.idx(c.x, c.y)] > 0)
+	_stamp_mine(p, -1)
+	return shut
+
+
+## The way a vehicle with this heading faces.
+func _ahead(heading: float) -> Vector2:
+	return Vector2(sin(heading), cos(heading))
 
 
 ## Pressed against something (driving without moving, or turning on the spot with the hull against a wall, which
@@ -2519,7 +2663,7 @@ func _want_mines(enemy: Vehicle, near_base: bool) -> bool:
 ## Where to mine: on the enemy jeep's likely routes from its pad to each of our intact flag houses and our pad,
 ## between MINE_NEAR and MINE_FAR tiles out from what the route ends at, narrow places (streets, gaps, bridge heads)
 ## and places several routes share first, MINE_SPACING apart and clear of mines of ours already down. Visited
-## nearest first. This works it out all at once; in play it goes a step a tick (see `_mine_plan`).
+## from the furthest back home. This works it out all at once; in play it goes a step a tick (see `_mine_plan`).
 func _plan_mine_spots() -> void:
 	_start_mine_plan()
 	while not _mine_plan.is_empty():
@@ -2624,12 +2768,15 @@ func _pick_mine_spots(plan: Dictionary) -> void:
 			continue
 		picked.append(p)
 		taken.append(p)
-	# Nearest first, then nearest to the last.
-	var at := _here()
+	# The one furthest from home first, then nearest to the last: working its way back, it doesn't shut itself out.
+	var at := Vector2.INF
 	while not picked.is_empty():
 		var bi := 0
 		for i in picked.size():
-			if picked[i].distance_to(at) < picked[bi].distance_to(at):
+			if at == Vector2.INF:
+				if picked[i].distance_to(seat.pad) > picked[bi].distance_to(seat.pad):
+					bi = i
+			elif picked[i].distance_to(at) < picked[bi].distance_to(at):
 				bi = i
 		at = picked[bi]
 		_mine_spots.append(at)
