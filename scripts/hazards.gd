@@ -250,6 +250,20 @@ func nearest_drone_px2(team: int, at: Vector2) -> float:
 	return best
 
 
+## The drone nearest to `v` of those that are after it ({} without one): `pos` and `vel`, game x, z.
+func drone_after(v: Vehicle) -> Dictionary:
+	var best := {}
+	var best_d := INF
+	for d in _drones:
+		if d.get("target") != v:
+			continue
+		var gap := (d["pos"] as Vector2).distance_squared_to(Vector2(v.x, v.z))
+		if gap < best_d:
+			best_d = gap
+			best = d
+	return best
+
+
 ## Projectiles call this for every round in flight: a hit of 1.0 (16) or more kills the drone it passes.
 ## A drone's volume holds `pos` (game x, height, z in wu): ±8 px across, −4…+6 px round its height (class `0x4533D8`).
 ## For the turret's tracer, which any object makes fire.

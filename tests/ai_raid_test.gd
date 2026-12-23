@@ -5,7 +5,12 @@
 ## - a tank low on fuel or ammo but in good shape fills up at a depot, either side's, instead of going home, and then
 ##   gets on with it; badly hurt it goes home;
 ## - it takes a base from the outside in, from beyond the turrets' reach;
-## - it turns back while it has a few rounds left, and with none it goes round what it would have to shoot.
+## - it turns back while it has a few rounds left, and with none it goes round what it would have to shoot;
+## - turrets along the way to a target go first;
+## - a jeep isn't sent through fire, and nothing goes out when there is nothing it could do;
+## - a tank that drowns off the only way across doesn't close that way for the rest of the match, a second one does;
+## - with the way home gone it fights on, and with nothing left to do there blows itself up for a new vehicle;
+## - a guard keeps moving (drones come for whoever stays put), and a tank, ASV or helicopter shoots down a drone.
 ##   Godot --headless --path . --fixed-fps 60 -s tests/ai_raid_test.gd
 extends "res://tests/test_base.gd"
 
@@ -24,6 +29,10 @@ func _initialize() -> void:
 	await _targets()
 	await _depots()
 	await _dry()
+	await _the_way_there()
+	await _causeway()
+	await _stranded()
+	await _drones()
 	_finish()
 
 
@@ -185,3 +194,120 @@ func _dry() -> void:
 	_check(seat.state != Game.State.DRIVING and not v.is_destroyed(), "with none left it goes round a palm in its way, home (%.0f s)" % (ticks / 60.0))
 	game.queue_free()
 	await process_frame
+
+
+func _the_way_there() -> void:
+	var arena := _arena()
+	var house := Vector2i(30, 64)
+	arena.set_tile(house.x, house.y, HOUSE)
+	# Four rows of turrets right across the map, and one on its own.
+	for col: int in [50, 55, 60, 65]:
+		for row in range(4, 125, 6):
+			arena.set_tile(col, row, MapRules.TURRET[0])
+	var lone := Vector2i(100, 100)
+	arena.set_tile(lone.x, lone.y, MapRules.TURRET[0])
+	var game := _start(arena)
+	game.set_physics_process(false)
+	await process_frame
+	var seat: Game.Seat = game.seats[1]
+	var ai := seat.ai
+	var w := game.world
+	game.flags[0]["state"] = "hidden"
+	var way := ai._way("tank", seat.pad, ai._spot_in_reach(house, "tank", seat.pad))
+	_check(ai._fire_on(way) > AiPlayer.WAY_FIRE_MAX, "a way through a lot of fire")
+	var first := ai._best_raid("tank", seat.pad)
+	_check(first.x == 65 and ai._covering(ai._spot_in_reach(first, "tank", seat.pad)).is_empty(), \
+			"the turrets on this side of it go first, from out of their reach (%s)" % first)
+	_check(ai._best_raid("jeep", seat.pad).x < 0, "that is no way for a jeep")
+	for t: Vector2i in w.turrets:
+		if t != lone:
+			w._set_stage(t.x, t.y, MapWorld.Stage.DESTROYED)
+	_check(ai._best_raid("jeep", seat.pad) == house, "…till they are gone")
+	game.queue_free()
+	await process_frame
+
+
+func _causeway() -> void:
+	var arena := _arena()
+	for row in 128:
+		for col in range(60, 71):
+			if row != 64:
+				arena.set_tile(col, row, DEEP)
+	arena.set_tile(30, 64, HOUSE)
+	var game := _start(arena)
+	game.set_physics_process(false)
+	await process_frame
+	var seat: Game.Seat = game.seats[1]
+	var ai := seat.ai
+	game.flags[0]["state"] = "hidden"
+	var house := Vector2i(30, 64)
+	_check(ai._best_raid("tank", seat.pad) == house, "a house beyond a causeway")
+	for i in 2:
+		var v := _send(game, "tank", Vector2i(65, 64))
+		v.drowned = true
+		ai._remember_drowning(v)
+		if i == 0:
+			_check(ai._best_raid("tank", seat.pad) == house, "a tank drowned there: it is the only way, so it stays open")
+	_check(ai._best_raid("tank", seat.pad).x < 0, "a second one: no more")
+	seat.lives["helicopter"] = 0
+	_check(ai._nothing_to_do(), "with no helicopter left either, they all stay in the bunker")
+	seat.lives["helicopter"] = 1
+	_check(not ai._nothing_to_do(), "…with one there is something to do")
+	game.queue_free()
+	await process_frame
+
+
+func _stranded() -> void:
+	var arena := _arena()
+	for row in 128:
+		for col in range(60, 71):
+			arena.set_tile(col, row, DEEP)
+	arena.set_tile(30, 64, HOUSE)
+	var game := _start(arena)
+	await process_frame
+	var seat: Game.Seat = game.seats[1]
+	game.flags[0]["state"] = "hidden"
+	var v := _send(game, "tank", Vector2i(40, 64))
+	v.ammo = AiPlayer.AMMO_RESERVE
+	v.ammo2 = 0.0
+	var ticks := 0
+	while ticks < 60 * 60 and not v.is_destroyed():
+		await physics_frame
+		ticks += 1
+	_check(game.world.cell_stage(30, 64) != MapWorld.Stage.INTACT, "a tank cut off from home shoots the house it can get at with its last rounds")
+	_check(v.is_destroyed() and not v.drowned and ticks > 60 * 10, "…and then blows itself up (%.0f s)" % (ticks / 60.0))
+	game.queue_free()
+	await process_frame
+
+
+func _drones() -> void:
+	for kind: String in ["tank", "asv", "helicopter"]:
+		var game := _start(_arena())
+		game.hazards.set_physics_process(true)
+		await process_frame
+		var v := _send(game, kind, Vector2i(80, 64))
+		if kind == "helicopter":
+			v.altitude = Vehicle.HELI_CRUISE_ALTITUDE
+		game.hazards._spawn_drone(v)
+		var id: int = game.hazards._drones[0]["id"]
+		_check(not game.hazards.drone_after(v).is_empty(), "a drone comes for the %s" % kind)
+		var ticks := 0
+		while ticks < 60 * 40 and game.hazards._drones.any(func(d: Dictionary) -> bool: return d["id"] == id):
+			await physics_frame
+			ticks += 1
+		_check(ticks < 60 * 40 and v.health > v.max_health * 0.7, \
+				"…and is shot down (%.0f s, health %.0f of %.0f)" % [ticks / 60.0, v.health, v.max_health])
+		if kind == "tank":
+			game.seats[1].ai._role = "guard"
+			var longest := 0
+			var still := 0
+			var cell := Vector2i(-1, -1)
+			for i in 60 * 40:
+				await physics_frame
+				var now := game.world.cell_at(v.x, v.z)
+				still = still + 1 if now == cell else 0
+				cell = now
+				longest = maxi(longest, still)
+			_check(longest < 60 * 6 and not v.is_destroyed(), "a guard keeps moving (%.1f s at most in one place)" % (longest / 60.0))
+		game.queue_free()
+		await process_frame

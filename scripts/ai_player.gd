@@ -5,16 +5,16 @@
 ## whether the flag is in it; it knows no more than a person would). A target no ground vehicle can get in range of is
 ## left to the helicopter. Once the enemy flag shows, it swaps to a jeep (driving home first if need be), fetches the
 ## flag and brings it onto its own pad. Anyone carrying its flag is hunted by every role, and its jeep picks up its
-## own dropped flag. It shoots enemy turrets it passes and blasts through walls in its way. When it is badly hurt, low
-## on fuel or nearly out of ammo it drives home and rides the lift down, which costs no life; a tank or ASV that only
-## lacks fuel or ammo fills up at a depot instead, of either side, when one is nearer. A jeep running from a tank or
-## ASV leads it over deep water from the shallows when there is some on the way (the water trap, `_water_lure`; hard
-## only).
+## own dropped flag. It shoots enemy turrets it passes and drones that are after it, and blasts through walls in its
+## way. When it is badly hurt, low on fuel or nearly out of ammo it drives home and
+## rides the lift down, which costs no life; a tank or ASV that only lacks fuel or ammo fills up at a depot instead, of
+## either side, when one is nearer. A jeep running from a tank or ASV leads it over deep water from the shallows when
+## there is some on the way (the water trap, `_water_lure`; hard only).
 ##
 ## It plays through the same controls a person does: each physics frame `drive` returns the input dictionary
 ## (`throttle`, `steer`, `turret`, `primary`, …) the seat's vehicle runs on, and `pool_pick` chooses a bay. It sees
-## everything (the radar shows both vehicles in two-player games anyway); difficulty changes aim and reactions, and on easy a
-## tank doesn't make use of its gun outranging a turret's.
+## everything (the radar shows both vehicles in two-player games anyway); difficulty changes aim and reactions, and on
+## easy it goes straight at a base: no use of a tank's gun outranging a turret's, no clearing of the way there.
 class_name AiPlayer
 extends RefCounted
 
@@ -43,6 +43,8 @@ const HELI_STANDOFF := 7.4
 const HELI_AA_STANDOFF := 12.0
 ## Stay this far from our own pad before firing: a fire button on the armed pad means "take me down".
 const PAD_SAFE := 3.5
+## A drone after us is shot at from this far off (wu); it opens fire itself at 10.
+const DRONE_REACH := 22.0
 ## Per difficulty (easy, normal, hard): aim scatter (wu), reaction before the first shot (s), aim tolerance (rad),
 ## share of deployments that guard / hunt (the rest raid).
 const AIM_SCATTER := [4.5, 2.8, 1.4]
@@ -63,6 +65,20 @@ const TANK_STANDOFF := 25.7
 ## Choosing which turret to knock out next: every other one covering the place to do it from counts as this much
 ## further to go (wu), so a base is taken from the outside in.
 const COVER_COST := 40.0
+## Fire on a way: each of its cells counts once for every enemy turret that reaches it. With more than this on the way
+## to a raid's target, the turrets along the way are knocked out first (not on easy, see `_clear_way`).
+const WAY_FIRE_MAX := 60
+## How much further to go (wu) each count makes a flag house, when choosing one.
+const WAY_FIRE_COST := 1.5
+## With nothing to do outside, look again after this long (s).
+const STAY_IN := 2.0
+## A guard moves on this often (s), at least GUARD_STEP (wu) each time: drones come for whoever stays in a tile for 6 s
+## (`Hazards.DRONE_IDLE_SPAWN`).
+const GUARD_STAY := 4.0
+const GUARD_STEP := 9.0
+## A jeep goes raiding (when there is nothing else left) only where there is no more fire than this on the way: one hit
+## is the end of it.
+const JEEP_FIRE_MAX := 4
 ## Path cost per enemy turret reaching a cell, for a tank or ASV.
 const GROUND_DANGER := 0.8
 ## A tank or ASV thinks of a depot below this share of its fuel or ammo, if it is at most this far off (wu); at the
@@ -76,6 +92,8 @@ const SUPPLY_STOPS: Array[Vector2] = [Vector2(2.9, 0), Vector2(2.9, 0.8), Vector
 	Vector2(2.9, -1.4), Vector2(2.2, 0.8), Vector2(2.2, -0.8)]
 ## A tank or ASV turns back with this many rounds left, for a palm or a wall in the way there.
 const AMMO_RESERVE := 12.0
+## Cut off from home this long (s), a vehicle makes the best of it (`_stranded`).
+const STRANDED_WAIT := 10.0
 ## Out of rounds, what stands in the way is held solid in the path grid this long (s): it goes round.
 const DRY_DETOUR := 60.0
 ## Seconds without getting nearer or anything flowing in before a depot is given up on.
@@ -130,6 +148,13 @@ var _pool_wait := 0.0
 var _pool_thinking := false
 ## What the guns point at: an enemy Vehicle, or a world point (turret / wall cell centre) in `_shoot_cell`.
 var _target: Vehicle
+## Seconds there has been no way home (`_cut_off`), and whether we have given up on this vehicle for it.
+var _stranded := 0.0
+var _scuttle := false
+## The drone we shoot at instead (`Hazards.drone_after`), or {}: one that has found a vehicle never lets go of it.
+var _drone := {}
+## Seconds we have had it in reach (as `_seen` for a vehicle).
+var _drone_seen := 0.0
 var _shoot_cell := Vector2i(-1, -1)
 var _breach := Vector2i(-1, -1)
 var _seen := 0.0
@@ -251,6 +276,10 @@ func pool_pick(dt: float) -> int:
 	# The enemy flag is out (or ours is lying about) and the way looks clear: that is a job for the jeep.
 	if seat.lives.get("jeep", 0) > 0 and (_jeep_run_safe(1 - seat.team) or _jeep_run_safe(seat.team)):
 		return Game.KINDS.find("jeep")
+	if _nothing_to_do():
+		_pool_thinking = true
+		_pool_wait = STAY_IN
+		return -1
 	var weights := _pool_weights()
 	var total := 0.0
 	for k in weights:
@@ -265,6 +294,30 @@ func pool_pick(dt: float) -> int:
 			if roll <= 0.0:
 				return Game.KINDS.find(k)
 	return Game.KINDS.find("tank")
+
+
+## Whether a vehicle sent out now could only stand about till drones got it: nothing for any of ours to raid (what is
+## left is beyond their reach, and the helicopters are gone, say), and no enemy about that comes near our base or that
+## they could get at.
+func _nothing_to_do() -> bool:
+	if game.in_ceasefire():
+		return false
+	var enemy := _enemy()
+	if enemy:
+		var at := Vector2(enemy.x, enemy.z)
+		if enemy.is_airborne() or enemy.carrying_flag or minf(at.distance_to(seat.pad), at.distance_to(_home_flag())) < DEFEND_RADIUS * 1.5:
+			return false
+	var areas := _area_map("tank")
+	var fighters := false
+	for k: String in POOL_WEIGHTS:
+		if seat.lives.get(k, 0) <= 0:
+			continue
+		fighters = true
+		if _best_raid(k, seat.pad).x >= 0:
+			return false
+		if enemy and (k == "helicopter" or _area_at(areas, Vector2(enemy.x, enemy.z)) == _area_at(areas, seat.pad)):
+			return false
+	return fighters or _best_raid("jeep", seat.pad).x < 0
 
 
 ## `POOL_WEIGHTS`, suited to what there is to raid: with nothing a tank could get in range of from our pad (the last
@@ -325,6 +378,10 @@ func drive(dt: float) -> Dictionary:
 		return {}
 	if v.kind == "helicopter" and v.altitude < Vehicle.HELI_CRUISE_ALTITUDE:
 		return {}  # spin-up and climb run on their own
+	if _scuttle:
+		last_input = {"primary": _pulse, "secondary": _pulse, "tertiary": _pulse}  # all three at once: self-destruct
+		return last_input
+	_watch_drones(dt)
 	var input := _fly(dt) if v.kind == "helicopter" else _drive_ground(dt)
 	if not input.has("primary") and not input.has("secondary"):
 		_weapons(input, dt)
@@ -363,6 +420,8 @@ func _new_vehicle(v: Vehicle) -> void:
 	_raid = Vector2i(-1, -1)
 	_no_raid_until = 0.0
 	_air_raid_left = false
+	_stranded = 0.0
+	_scuttle = false
 	_supply = Vector2i(-1, -1)
 	_supply_duds.clear()
 	_spot_for = Vector2i(-1, -1)
@@ -580,6 +639,9 @@ func _decide() -> void:
 			and seat.lives.get("helicopter", 0) > 0:
 		_goal = Goal.HOME  # what is left is out of our reach (on an island, say): swap for the helicopter
 		_goal_pos = seat.pad
+	elif not truce and jeep and enemy == null and seat.has_pad:
+		_goal = Goal.HOME  # nothing a jeep could do
+		_goal_pos = seat.pad
 	else:
 		_goal = Goal.GUARD
 		_bored += 0.0 if truce else THINK_EVERY
@@ -587,9 +649,19 @@ func _decide() -> void:
 			_role = "hunt" if randf() < 0.5 else "raid"
 		_guard_clock -= THINK_EVERY
 		if _guard_pos == Vector2.INF or _guard_clock <= 0.0:
-			_guard_clock = randf_range(8.0, 14.0)
+			_guard_clock = GUARD_STAY
 			_guard_pos = _pick_guard_spot()
 		_goal_pos = _guard_pos
+	_stranded = _stranded + THINK_EVERY if _cut_off() else 0.0
+	_scuttle = false
+	if _goal == Goal.HOME and _stranded >= STRANDED_WAIT and not _vehicle.carrying_flag and not _vehicle.carrying_own_flag:
+		# There is no way home any more (the bridge behind us went down): fight on with what we have, then blow
+		# ourselves up for a new vehicle, as a person would.
+		if not truce and _vehicle.ammo > 0.0 and _vehicle.fuel > 0.0 and _raid_target().x >= 0:
+			_goal = Goal.RAID
+			_goal_pos = _firing_spot(_raid)
+		else:
+			_scuttle = true
 	if _goal != Goal.GUARD:
 		_bored = 0.0
 	_pick_target(enemy)
@@ -597,6 +669,14 @@ func _decide() -> void:
 	if _vehicle.kind != "helicopter" and (_repath <= 0.0 or _path_goal == Vector2.INF or _path_goal.distance_to(_goal_pos) > MapWorld.TILE * 1.5):
 		_repath = REPATH_EVERY
 		_plan(_goal_pos)
+
+
+## Whether no way leads from where this ground vehicle is to our pad.
+func _cut_off() -> bool:
+	if _vehicle.kind == "helicopter" or not seat.has_pad:
+		return false
+	var areas := _area_map(_vehicle.kind)
+	return _area_at(areas, _here()) != _area_at(areas, seat.pad)
 
 
 ## Keeps the water trap going while it makes sense (hard only): a far shore is looked for once, when a tank or ASV
@@ -698,15 +778,64 @@ func _best_raid(kind: String, from: Vector2) -> Vector2i:
 			return world.cell_stage(c.x, c.y) == MapWorld.Stage.INTACT)
 	var house := _easiest_house(houses, kind, from)
 	if house.x < 0:
-		return _nearest_in_reach(_enemy_turrets(), kind, from)
+		return _clear_way(_nearest_in_reach(_enemy_turrets(), kind, from), kind, from)
 	var guard := _outermost(_guards_of(house), kind, from)
-	return guard if guard.x >= 0 else house
+	return _clear_way(guard if guard.x >= 0 else house, kind, from)
+
+
+## `target`, or when the way there leads through too much fire (WAY_FIRE_MAX), a turret to knock out first: of those
+## that reach the first place under fire on it, the outermost. So a long way through turrets is opened up from this
+## end, and is open on the way back too. A jeep can't do that: (−1, −1) (see JEEP_FIRE_MAX).
+func _clear_way(target: Vector2i, kind: String, from: Vector2) -> Vector2i:
+	if target.x < 0 or difficulty == 0:
+		return target
+	var way := _way(kind, from, _spot_in_reach(target, kind, from))
+	if kind == "jeep":
+		return target if _fire_on(way) <= JEEP_FIRE_MAX else Vector2i(-1, -1)
+	if _fire_on(way) <= WAY_FIRE_MAX:
+		return target
+	var tried := 0
+	for c in way:
+		if _danger_at(c) == 0:
+			continue
+		var first := _outermost(_covering(world.cell_center(c.x, c.y)), kind, from)
+		if first.x >= 0:
+			return first
+		tried += 1
+		if tried == 3:
+			break
+	return target
+
+
+## The cells a `kind` passes from `from` to `to`: its planned route, or the straight line for the helicopter.
+func _way(kind: String, from: Vector2, to: Vector2) -> Array[Vector2i]:
+	var start := _clamp_cell(world.cell_at(from.x, from.y))
+	if kind != "helicopter":
+		var g := _grid(kind)
+		var was_solid := g.is_point_solid(start)
+		g.set_point_solid(start, false)
+		var path := g.get_id_path(start, _clamp_cell(world.cell_at(to.x, to.y)), true)
+		g.set_point_solid(start, was_solid)
+		return path
+	var out: Array[Vector2i] = []
+	var steps := maxi(1, ceili(from.distance_to(to) / MapWorld.TILE))
+	for i in steps + 1:
+		var p := from.lerp(to, float(i) / steps)
+		out.append(_clamp_cell(world.cell_at(p.x, p.y)))
+	return out
+
+
+func _fire_on(way: Array[Vector2i]) -> int:
+	var fire := 0
+	for c in way:
+		fire += _danger_at(c)
+	return fire
 
 
 ## Which of `guards` to knock out next: the one with the least fire on the place to do it from, then the nearest. When
-## other turrets cover even that place, they are looked at too. The helicopter goes in over them all: the nearest.
+## other turrets cover even that place, they are looked at too.
 func _outermost(guards: Array, kind: String, from: Vector2) -> Vector2i:
-	if kind == "helicopter" or difficulty == 0:
+	if difficulty == 0:
 		return _nearest_in_reach(guards, kind, from)
 	var best := Vector2i(-1, -1)
 	var best_spot := Vector2.INF
@@ -734,8 +863,21 @@ func _outermost(guards: Array, kind: String, from: Vector2) -> Vector2i:
 
 ## The intact enemy turrets that reach `p`.
 func _covering(p: Vector2) -> Array:
-	return _enemy_turrets().filter(func(c: Vector2i) -> bool:
-		return world.cell_center(c.x, c.y).distance_to(p) <= Turrets.RANGE)
+	var out: Array = []
+	if _danger_near(world.cell_at(p.x, p.y)):
+		for c: Vector2i in _enemy_turrets():
+			if world.cell_center(c.x, c.y).distance_to(p) <= Turrets.RANGE:
+				out.append(c)
+	return out
+
+
+## Whether any turret may reach somewhere in `c` (its own count is for its middle, so the cells round it too).
+func _danger_near(c: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if _danger_at(c + Vector2i(dx, dy)) > 0:
+				return true
+	return false
 
 
 ## How far from its target a `kind` stops to shoot it.
@@ -743,10 +885,18 @@ func _gun_reach(kind: String) -> float:
 	return TANK_STANDOFF if kind == "tank" and difficulty > 0 else RANGE[kind] * 0.92
 
 
+## The enemy turrets still intact (looked up again when one falls: a big map has hundreds).
+var _turrets_left: Array = []
+var _turrets_known := false
+
+
 func _enemy_turrets() -> Array:
-	return world.turrets.filter(func(c: Vector2i) -> bool:
-		var owner := world.cell_owner(c.x, c.y)
-		return owner >= 0 and owner != seat.team and world.cell_stage(c.x, c.y) == MapWorld.Stage.INTACT)
+	if not _turrets_known:
+		_turrets_known = true
+		_turrets_left = world.turrets.filter(func(c: Vector2i) -> bool:
+			var owner := world.cell_owner(c.x, c.y)
+			return owner >= 0 and owner != seat.team and world.cell_stage(c.x, c.y) == MapWorld.Stage.INTACT)
+	return _turrets_left
 
 
 ## The intact enemy turrets within RAID_ESCORT of `house`.
@@ -773,27 +923,20 @@ func _easiest_house(houses: Array, kind: String, from: Vector2) -> Vector2i:
 		var spot := _spot_in_reach(entry[2], kind, from)
 		if spot == Vector2.INF:
 			continue
-		if kind == "helicopter":
-			return entry[2]
 		planned += 1
-		var cost: float = _drive_length(kind, from, spot) + entry[1]
+		var way := _way(kind, from, spot)
+		var cost: float = _length_of(way) + entry[1] + (_fire_on(way) * WAY_FIRE_COST if difficulty > 0 else 0.0)
 		if cost < best_cost:
 			best_cost = cost
 			best = entry[2]
 	return best
 
 
-## How far a `kind` drives (wu) from `from` to `to`.
-func _drive_length(kind: String, from: Vector2, to: Vector2) -> float:
-	var g := _grid(kind)
-	var start := _clamp_cell(world.cell_at(from.x, from.y))
-	var was_solid := g.is_point_solid(start)
-	g.set_point_solid(start, false)
-	var path := g.get_id_path(start, _clamp_cell(world.cell_at(to.x, to.y)), true)
-	g.set_point_solid(start, was_solid)
+## How long a way is (wu).
+func _length_of(way: Array[Vector2i]) -> float:
 	var length := 0.0
-	for i in range(1, path.size()):
-		length += Vector2(path[i] - path[i - 1]).length() * MapWorld.TILE
+	for i in range(1, way.size()):
+		length += Vector2(way[i] - way[i - 1]).length() * MapWorld.TILE
 	return length
 
 
@@ -842,7 +985,14 @@ func _spot_in_reach(target: Vector2i, kind: String, from: Vector2) -> Vector2:
 	var g := _grid(kind)
 	var areas := _area_map(kind)
 	var area := _area_at(areas, from)
+	if _out_of_reach_for != _areas_made:
+		_out_of_reach_for = _areas_made
+		_out_of_reach.clear()
+	var known := Vector4i(target.x, target.y, area, Game.KINDS.find(kind))
+	if _out_of_reach.has(known):
+		return Vector2.INF
 	var reach := _gun_reach(kind)
+	var open := false
 	var r := ceili(reach / MapWorld.TILE)
 	var best := Vector2.INF
 	var best_score := INF
@@ -851,6 +1001,7 @@ func _spot_in_reach(target: Vector2i, kind: String, from: Vector2) -> Vector2:
 			var c := target + Vector2i(dx, dy)
 			if not g.is_in_boundsv(c) or areas[world.idx(c.x, c.y)] != area:
 				continue
+			open = true
 			if g.is_point_solid(c) or g.get_point_weight_scale(c) >= BREACH:
 				continue
 			var p := world.cell_center(c.x, c.y)
@@ -861,7 +1012,15 @@ func _spot_in_reach(target: Vector2i, kind: String, from: Vector2) -> Vector2:
 			if score < best_score:
 				best_score = score
 				best = p
+	if not open:
+		_out_of_reach[known] = true
 	return best
+
+
+## Targets with no ground near them that a kind can drive to from an area (col, row, area, kind), for the areas as they
+## are (`_areas_made`): nothing else can change that.
+var _out_of_reach := {}
+var _out_of_reach_for := -1
 
 
 ## Per grid key: which stretch of connected ground each cell belongs to (numbers from 1; 0 can't be entered), so that
@@ -1046,7 +1205,7 @@ func _nearest(cells: Array, to: Vector2) -> Vector2i:
 
 
 ## On the way in from the enemy base: ahead of our flag, at least four tiles out from our bunker, nudged a little
-## at random, on open ground.
+## at random, on open ground, and some way from where we are (`GUARD_STEP`).
 func _pick_guard_spot() -> Vector2:
 	var flag := _home_flag()
 	var dir := (_enemy_pad() - flag).normalized()
@@ -1055,7 +1214,11 @@ func _pick_guard_spot() -> Vector2:
 		if centre.distance_to(seat.pad) >= 4.0 * MapWorld.TILE:
 			break
 		centre += dir * MapWorld.TILE
-	centre += Vector2(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5)) * MapWorld.TILE
+	var middle := centre
+	for i in 8:
+		centre = middle + Vector2(randf_range(-2.5, 2.5), randf_range(-2.5, 2.5)) * MapWorld.TILE
+		if centre.distance_to(_here()) >= GUARD_STEP:
+			break
 	if _vehicle.kind == "helicopter":
 		return centre
 	var g := _grid(_vehicle.kind)
@@ -1093,7 +1256,7 @@ func _pick_target(enemy: Vehicle) -> void:
 		return
 	if game.in_ceasefire():
 		return
-	if _vehicle.kind == "jeep" or (_vehicle.kind != "helicopter" and _vehicle.ammo <= AMMO_RESERVE):
+	if _vehicle.kind == "jeep" or (_vehicle.kind != "helicopter" and _vehicle.ammo <= AMMO_RESERVE and _stranded < STRANDED_WAIT):
 		return
 	var best := reach * (1.6 if _vehicle.kind == "helicopter" else 1.0)
 	if _goal == Goal.RAID and _raid.x >= 0 and world.cell_center(_raid.x, _raid.y).distance_to(here) < best:
@@ -1106,6 +1269,20 @@ func _pick_target(enemy: Vehicle) -> void:
 		if d < best:
 			best = d
 			_shoot_cell = cell
+
+
+## Our guns go for a drone that is after us, unless there is an enemy vehicle nearer. (A jeep has nothing that reaches
+## one.)
+func _watch_drones(dt: float) -> void:
+	_drone = {}
+	if _vehicle.kind != "jeep" and _vehicle.ammo > 0.0:
+		var here := _here()
+		var d := game.hazards.drone_after(_vehicle)
+		if not d.is_empty():
+			var away := here.distance_to(d["pos"])
+			if away < DRONE_REACH and (_target == null or away < here.distance_to(Vector2(_target.x, _target.z))):
+				_drone = d
+	_drone_seen = _drone_seen + dt if not _drone.is_empty() else 0.0
 
 
 ## Jeep grenades only reach the ground; helicopter shells reach everything.
@@ -1162,6 +1339,8 @@ func _drive_ground(dt: float) -> Dictionary:
 	var fights := _goal == Goal.HUNT or (v.kind == "asv" and _goal in [Goal.GUARD, Goal.RAID])
 	if fights and _target and v.kind != "jeep":
 		hold = here.distance_to(Vector2(_target.x, _target.z)) < RANGE[v.kind] * 0.7
+	if v.kind == "asv" and not _drone.is_empty():
+		hold = true  # (its launcher is fixed: it has to stand and turn to hit one)
 	var low := world.solid_class(_breach.x, _breach.y) if _breach.x >= 0 and v.kind != "jeep" else ""
 	if low == "bush" or (low == "tent" and v.kind == "asv"):
 		# A bush stops a tank or ASV only when it is too slow to crush it, and rounds fly over one that low (the
@@ -1173,6 +1352,9 @@ func _drive_ground(dt: float) -> Dictionary:
 			_bush_tries[_breach] = tries
 			if tries > 2:
 				_block_cell(_breach)  # no run-up room: treat it as solid and find another way
+				if _escape == _breach:
+					_escape = Vector2i(-1, -1)  # (nor shoot at it to get clear: that is what we were at)
+					_stuck_count = 0
 				_breach = Vector2i(-1, -1)
 				return {"throttle": 0.0, "steer": 0.0, "turret": _turret_input()}
 			_unstick = 0.8
@@ -1188,7 +1370,7 @@ func _drive_ground(dt: float) -> Dictionary:
 		var parking := _park_on_pad(here)
 		_watch_stuck(here, parking["throttle"], parking["steer"], dt)
 		return parking
-	if _goal == Goal.GUARD and here.distance_to(_goal_pos) < MapWorld.TILE:
+	if _goal == Goal.GUARD and here.distance_to(_goal_pos) < MapWorld.TILE * 0.5:
 		hold = true
 	if _goal == Goal.SUPPLY and _supply.x >= 0 and here.distance_to(_goal_pos) < MapWorld.TILE * 1.5 and _breach.x < 0:
 		dest = _goal_pos  # the last bit straight onto the depot's pad, and stand there till it has filled us up
@@ -1243,9 +1425,9 @@ func _drive_ground(dt: float) -> Dictionary:
 		if v.kind == "asv":
 			steer = _hull_aim(steer)
 		# Anti-air rounds climb for ~2 tiles (the ASV's ~1) before they reach a helicopter's height: too close, back off.
-		if _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE[v.kind]:
+		if _drone.is_empty() and _target and _target.is_airborne() and here.distance_to(Vector2(_target.x, _target.z)) < AA_MIN_RANGE[v.kind]:
 			throttle = -1.0
-		elif _target and v.kind == "asv" and _target.kind != "asv" and not _target.is_airborne() \
+		elif _drone.is_empty() and _target and v.kind == "asv" and _target.kind != "asv" and not _target.is_airborne() \
 				and here.distance_to(Vector2(_target.x, _target.z)) < ASV_MIN_RANGE:
 			throttle = -1.0
 	elif absf(err) > 1.0:
@@ -1370,13 +1552,23 @@ func _jeep_floats() -> Dictionary:
 	return {}
 
 
+## Where vehicles of ours drowned.
+var _drowned_at: Array[Vector2] = []
+
+
 ## Whatever drowned our last vehicle there (a shore with no shallows, water deeper than the tiles say), the next
-## one of its kind goes round: block the spot and the cells round it for good.
+## one of its kind goes round: block the spot and the cells round it for good. Unless that cuts us off from most of what
+## we could drive to (it slid off the only causeway, say): then it is let go once per place (`_drowned_at`).
 func _remember_drowning(v: Vehicle) -> void:
 	var key := _grid_key(v.kind)
 	if not _grids.has(key):
 		return
 	var c0 := world.cell_at(v.x, v.z)
+	var at := Vector2(v.x, v.z)
+	var again := _drowned_at.any(func(p: Vector2) -> bool: return p.distance_to(at) < MapWorld.TILE * 2.0)
+	_drowned_at.append(at)
+	if not again and _cuts_off(v.kind, c0):
+		return
 	var costs: PackedFloat32Array = _costs[key]
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -1389,6 +1581,26 @@ func _remember_drowning(v: Vehicle) -> void:
 		for dx in range(-2, 3):
 			if world.in_map(c0.x + dx, c0.y + dy):
 				_apply_cell(key, c0.x + dx, c0.y + dy)
+
+
+## Whether closing `c0` and the cells round it leaves less than half of the ground a `kind` can drive to from our pad.
+func _cuts_off(kind: String, c0: Vector2i) -> bool:
+	var key := _grid_key(kind)
+	var areas := _area_map(kind)
+	var before := areas.count(_area_at(areas, seat.pad))
+	var costs: PackedFloat32Array = _costs[key]
+	var shut := costs.duplicate()
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if world.in_map(c0.x + dx, c0.y + dy):
+				shut[world.idx(c0.x + dx, c0.y + dy)] = INF
+	_costs[key] = shut
+	_area_stale[key] = true
+	var closed := _area_map(kind)
+	var after := closed.count(_area_at(closed, seat.pad))
+	_costs[key] = costs
+	_area_stale[key] = true
+	return after * 2 < before
 
 
 func _block_for_jeep(cell: Vector2i) -> void:
@@ -1707,12 +1919,14 @@ func _fly(_dt: float) -> Dictionary:
 		point = seat.pad
 	else:
 		var aim_at := Vector2.INF
-		if _target:
+		if not _drone.is_empty():
+			aim_at = _drone["pos"]
+		elif _target:
 			aim_at = Vector2(_target.x, _target.z)
 		elif _shoot_cell.x >= 0:
 			aim_at = world.cell_box_center(_shoot_cell.x, _shoot_cell.y)
 		if aim_at != Vector2.INF:
-			var standoff := HELI_AA_STANDOFF if _target and _target.is_airborne() else HELI_STANDOFF
+			var standoff := HELI_AA_STANDOFF if not _drone.is_empty() or (_target and _target.is_airborne()) else HELI_STANDOFF
 			var away := (here - aim_at).normalized() if here.distance_to(aim_at) > 0.1 else Vector2(0, -1)
 			point = aim_at + away * standoff
 			face = aim_at
@@ -1743,6 +1957,9 @@ func _fly(_dt: float) -> Dictionary:
 
 ## The point the guns should meet (with lead and this second's scatter), or INF.
 func _aim_point() -> Vector2:
+	if not _drone.is_empty():
+		var at: Vector2 = _drone["pos"]
+		return at + _drone["vel"] * (at.distance_to(_here()) / float(SHOT_SPEED[_vehicle.kind])) + _aim_offset
 	if _target:
 		var p := Vector2(_target.x, _target.z)
 		var t := p.distance_to(_here()) / float(SHOT_SPEED[_vehicle.kind])
@@ -1784,13 +2001,16 @@ func _weapons(input: Dictionary, dt: float) -> void:
 	var p := _aim_point()
 	if p == Vector2.INF:
 		return
-	if _target:
+	if not _drone.is_empty():
+		if _drone_seen < REACTION[difficulty]:
+			return
+	elif _target:
 		_seen += dt
 		if _seen < REACTION[difficulty]:
 			return
 	var to := p - here
 	var dist := to.length()
-	var air := _target != null and _target.is_airborne()
+	var air := not _drone.is_empty() or (_target != null and _target.is_airborne())
 	var button := "secondary" if air else "primary"  # secondary alone fires the anti-air round
 	match v.kind:
 		"jeep":
@@ -2056,6 +2276,7 @@ func _on_cell_changed(col: int, row: int) -> void:
 	_centre_water[world.idx(col, row)] = UNKNOWN
 	_deep_count[world.idx(col, row)] = UNKNOWN
 	var cell := Vector2i(col, row)
+	_turrets_known = false
 	if cell in world.turrets and world.cell_stage(col, row) != MapWorld.Stage.INTACT and not _dead_turrets.has(cell):
 		_dead_turrets[cell] = true
 		var safer := _stamp_danger(cell, -1)
