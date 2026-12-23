@@ -261,7 +261,10 @@ the data folder. Tiles show as the game's own low-poly models (`assets/editor_ti
 the palette offers, are in `data/editor_tiles.json`, written by hand; the editor adds the team colour to team tiles.
 
 The computer (`scripts/ai_player.gd`) plays by the same rules and controls: it guards, hunts or raids, finds your flag
-by shooting flag houses, clears turrets off the route and fetches the flag in a jeep (floats and all); it lays mines
+by shooting flag houses, clears turrets off the route and fetches the flag in a jeep (floats and all). It raids the
+flag house that is the least trouble to get at (the drive, and the turrets round it), takes its turrets from the outside
+in, on normal and hard from just beyond their reach, sends the helicopter for what no tank can drive to, and fills up at
+depots of either side. It lays mines
 with its ASV on the ways in to its base and steers round the mines it sees; in a ceasefire (normal and hard) it moves
 its own flag to a better hiding place when one is in reach. It sees more than a player: every mine on the map, the
 enemy vehicle's health, and which of its own flag houses holds its flag.
@@ -368,6 +371,7 @@ touches gameplay.
 | `achievements_test.gd`    | counters unlock at their goals, wins unlock the right ones                                                 |
 | `depot_test.gd`           | a depot fills a vehicle stopped on its pad side only; destroyed under one filling there, it goes on until it drives off; every depot pad is reachable on every map |
 | `ai_jeep_test.gd`         | the computer's jeep brakes while it still turns to its next waypoint; after a jeep is lost within a gun tower's reach no other is sent until that tower falls; with the flag it goes round a rock beside its pad instead of pushing against it |
+| `ai_raid_test.gd`         | what the computer raids and sends: the flag house with less trouble round it before the nearest, a base from the outside in, the helicopter for an island; it fills up at depots (two with overlapping pads too), turns back with a few rounds left, and out of rounds goes round what it would have to shoot |
 | `ai_test.gd`              | the computer drives out safely, shoots a tank near its base, and wins by flag (it prints its random seed; `-- <seed>` runs the same match again) |
 | `wreck_test.gd`           | wrecks block for 12 s after the vehicle is destroyed, then go; drowned ones leave none                     |
 | `aa_test.gd`              | tank AA waits for the barrel raise; a tank shell reaches a cruising helicopter from 8 units ahead, an ASV missile from 4; the ASV's ground missile passes over a tank closer than 9 |

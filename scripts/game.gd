@@ -896,11 +896,16 @@ func _check_depots(seat: Seat, dt: float) -> void:
 ## Whether a vehicle has pulled onto a depot's pad: its centre within the pad's width, from the pad's inner edge
 ## out to a vehicle length beyond the tile (the nose on the stripes is enough).
 func _on_depot_pad(v: Vehicle, cell: Vector2i) -> bool:
+	return on_depot_pad(Vector2(v.x, v.z), cell)
+
+
+## The same for a place; `margin` makes the pad that much larger all round.
+func on_depot_pad(p: Vector2, cell: Vector2i, margin: float = 0.0) -> bool:
 	var e := world.depot_entry(cell.x, cell.y)
-	var d := Vector2(v.x, v.z) - world.cell_center(cell.x, cell.y)
+	var d := p - world.cell_center(cell.x, cell.y)
 	var along := d.dot(e)
 	var across := absf(d.dot(Vector2(-e.y, e.x)))
-	return across < 1.9 and along > 2.0 - MapWorld.DEPOT_PAD - 0.1 and along < 2.0 + DEPOT_REACH
+	return across < 1.9 + margin and along > 2.0 - MapWorld.DEPOT_PAD - 0.1 - margin and along < 2.0 + DEPOT_REACH + margin
 
 
 func _on_fired(spec: Dictionary) -> void:
