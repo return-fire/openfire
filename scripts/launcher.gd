@@ -26,6 +26,8 @@ const STATUS_H := 40.0
 const PAD := 6.0
 const BOXART := preload("res://assets/launcher/boxart.jpg")
 const LOGO := preload("res://assets/logo.svg")
+## Where HELP sends players without a CD: the European release's disc image (`dumps` in recomplauncher.json).
+const DISC_IMAGE_PAGE := "https://archive.org/details/ReturnFireEuropeEnFrDeEsIt"
 
 const AMBER := Kit.AMBER
 const LAMP := {"red": Color8(255, 74, 58), "amber": Color8(255, 176, 46), "green": Color8(95, 224, 90)}
@@ -367,7 +369,7 @@ func _help_text() -> String:
 		+ "Open Fire plays the maps, sounds, music and films of [b]Return Fire[/b] (Silent Software, 1996, PC). They aren't included: bring your own copy.\n"
 		+ "[ul]the CD, or a copy of its files\na disc image: [b].iso[/b] or [b].cue/.bin[/b]\na [b].zip[/b] holding one of those[/ul]\n"
 		+ "Press [b]L[/b] or drop it on this window.\n\n"
-		+ "[color=#9a978d]Return Fire isn't sold any more. Second-hand CDs turn up online, and disc images are kept by game-preservation archives.[/color]")
+		+ "[color=#9a978d]Return Fire isn't sold any more. Second-hand CDs turn up online, and the Internet Archive keeps a [color=#%s][url=%s]disc image[/url][/color]: download its .zip and pick it as it is.[/color]" % [amber, DISC_IMAGE_PAGE])
 
 
 # ── input ─────────────────────────────────────────────────────────────────────

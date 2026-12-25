@@ -60,7 +60,8 @@ red (no files), amber (reading) or green (ready).
   the original's logos and title film, in its order and with its fades; any key skips it, Configure → Startup turns it
   off) and opens the title menu. A start that goes somewhere directly has no intro; `--screen=intro` shows it.
 - **CONFIGURE** opens the settings in a second window, like the original's setup program. Screen changes wait for PLAY.
-- **HELP** says what the game needs and where a copy might come from.
+- **HELP** says what the game needs and where a copy might come from, with a link to the Internet Archive's disc image
+  (`Launcher.DISC_IMAGE_PAGE`; the same dump as `dumps` in `recomplauncher.json`).
 - An exported game placed in (or next to) the original's install folder finds the files there by itself.
 
 `scripts/game_paths.gd` decides where files come from: the imported copy when there is one, else `media/` in a

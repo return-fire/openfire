@@ -48,6 +48,10 @@ Open Fire ships none of the original's files. It plays the maps, sounds, music a
 of Return Fire for PC (1996). That can be the CD, a copy of its files, or a disc image (`.iso`, or `.cue`/`.bin`, or a
 `.zip` of either).
 
+**No CD?** Return Fire isn't sold any more, but the Internet Archive keeps a
+[disc image of the European release](https://archive.org/details/ReturnFireEuropeEnFrDeEsIt). Download its `.zip`
+(304 MB) and pick it as it is; there is no need to unpack it.
+
 On the first start, the launcher asks for your copy: press **L** (LOCATE) and pick it, or drop it on the window. It
 copies what the game needs into its own data folder, about 120 MB in some 15 seconds, and never needs the copy again.
 Then press **P** to play.
