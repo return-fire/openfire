@@ -437,7 +437,7 @@ have that project.
 
 ## Releases
 
-`.github/workflows/release.yml` builds a release and makes a draft of it, which you publish. To make one:
+`.github/workflows/release.yml` builds and publishes a release. To make one:
 
 1. Set `config/version` in `project.godot` (the version players see in the launcher, on the title and in About) and
    merge that.
@@ -470,31 +470,28 @@ have that project.
    list of changes. The heading matters: the game's update screen shows the lines above the first heading as
    text, and versions up to 0.1.2 would show a picture's line there too. `--cleanup=whitespace` matters as well: without it git takes a
    line that starts with `#` for a comment and drops the heading.
-3. Check the draft on the [releases page](https://github.com/return-fire/openfire/releases) once the workflow is done:
-   the notes, the three files and the VirusTotal table. Only people who can write to the repository see it. Then
-   publish it there (Edit → Publish release), or with `gh release edit v0.2.0 --draft=false`. From then on the game and
-   Recomp Launcher offer it to players.
 
-Releases are immutable: a published release's files can't be changed, though its notes can. If something is wrong with
-the draft's files, delete the draft and make the next version, because the tag can't be moved either.
+The release is public as soon as the workflow has built it, without a draft in between: from then on the game and Recomp
+Launcher offer it to players. Releases are immutable: a published release's files can't be changed, though its notes can,
+and the tag can't be moved either. If something is wrong with a version, make the next one. A trial build before the tag
+(Actions → Release → Run workflow) isn't needed: if the tag's build fails, nothing is published.
 
 The workflow checks the tag against `project.godot`, exports the three presets with Godot 4.8 and its export templates
-(both downloaded from Godot's own GitHub release and checked against their SHA-512), and puts these in the draft:
+(both downloaded from Godot's own GitHub release and checked against their SHA-512), and publishes
 `OpenFire-v<version>-Windows-x64.zip`, `-macOS-universal.zip` and `-Linux-x64.tar.gz`, each with `recomplauncher.json`,
-`LICENSE` and `CREDITS.md` beside the program. A version with a `-` in it (`0.2.0-beta.1`) becomes a
+`LICENSE` and `CREDITS.md` beside the program. A version with a `-` in it (`0.2.0-beta.1`) is published as a
 pre-release, which neither the game nor Recomp Launcher offers to players. Keep those file names: the game's update
 check and Recomp Launcher both pick a file by them. A pull request that changes the workflow, the export presets or
-`recomplauncher.json` runs the build without making a release, and so does Actions → Release → Run workflow, which keeps
-the files as the run's artifact. The `release tags` ruleset stops a `v*` tag being moved or deleted once it's pushed.
+`recomplauncher.json` runs the build without publishing, and so does Actions → Release → Run workflow, which keeps the
+files as the run's artifact. The `release tags` ruleset stops a `v*` tag being moved or deleted once it's pushed.
 
-Once the draft is made, `.github/workflows/virustotal.yml` uploads the three downloads and the program inside each to
+Once the release is out, `.github/workflows/virustotal.yml` uploads the three downloads and the program inside each to
 VirusTotal (`tools/virustotal.py`) and adds a table of the results, with links to the reports, to the end of the release
-notes, after GitHub's list of changes. Recomp Launcher's reviewers check these, so publish the draft when the table is
-there. It takes about 10 minutes, because the free API allows 4 requests a minute, and it needs the `VIRUSTOTAL_API_KEY`
-repository secret. Without the secret it warns and skips the scan. To scan a release again, or one published before the
-workflow existed, use Actions → VirusTotal → Run workflow with its tag. A re-run replaces the table. Large unsigned Godot
-programs sometimes get a flag or two from machine-learning or heuristic engines. Those are worth reporting to the vendor
-as false positives.
+notes, after GitHub's list of changes. Recomp Launcher's reviewers check these. It takes about 10 minutes, because the
+free API allows 4 requests a minute, and it needs the `VIRUSTOTAL_API_KEY` repository secret. Without the secret it
+warns and skips the scan. To scan a release again, or one published before the workflow existed, use Actions →
+VirusTotal → Run workflow with its tag. A re-run replaces the table. Large unsigned Godot programs sometimes get a
+flag or two from machine-learning or heuristic engines. Those are worth reporting to the vendor as false positives.
 
 The export presets (`export_presets.cfg`) write into `export/` (gitignored), each leaving out `media/`, `tests/` and
 `tools/`, so a build carries none of the original's files. To build by hand, install Godot 4.8's export templates

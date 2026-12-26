@@ -1,7 +1,7 @@
 # Uploads a release's three downloads, the program inside each and the WebRTC libraries to VirusTotal and adds a table
 # of the results, with links to the reports, to the end of the release notes (a re-run replaces it). Recomp Launcher's
 # reviewers check these.
-# release.yml runs it on the draft of a release; Actions → VirusTotal → Run workflow runs it for an existing tag.
+# release.yml runs it after publishing a release; Actions → VirusTotal → Run workflow runs it for an existing tag.
 # It needs the VIRUSTOTAL_API_KEY secret (without it, it warns and stops) and takes about 13 minutes, as the free API
 # allows 4 requests a minute. See docs/DEVELOPMENT.md → Releases.
 name: VirusTotal

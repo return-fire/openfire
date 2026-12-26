@@ -1,13 +1,11 @@
-# Builds Open Fire for Windows, macOS and Linux and, for a v* tag, makes a draft GitHub release of the builds, which
-# nobody else sees until it's published by hand. Godot and its export templates come straight from Godot's own release,
-# checked against their SHA-512, as in tests.yml (no third-party Godot actions). Pull requests that change the export
-# set-up build too, without a release, and so does a manual run (Actions → Release → Run workflow), which keeps the
-# builds as the run's artifact. The macOS app is signed with the Developer ID certificate and notarised by Apple on a
-# macOS runner (tools/sign-macos.sh).
+# Builds Open Fire for Windows, macOS and Linux and, for a v* tag, publishes the builds as a GitHub release. Godot and
+# its export templates come straight from Godot's own release, checked against their SHA-512, as in tests.yml (no
+# third-party Godot actions). Pull requests that change the export set-up build too, without publishing, and so does a
+# manual run (Actions → Release → Run workflow), which keeps the builds as the run's artifact. The macOS app is signed
+# with the Developer ID certificate and notarised by Apple on a macOS runner (tools/sign-macos.sh).
 #
-# To release: set config/version in project.godot, merge, tag that commit `v<version>`, push the tag, then check the
-# draft and publish it. An annotated tag's message heads the release notes (and the game's update screen), above
-# GitHub's list of merged PRs.
+# To release: set config/version in project.godot, merge, then tag that commit `v<version>` and push the tag. An
+# annotated tag's message heads the release notes (and the game's update screen), above GitHub's list of merged PRs.
 # See docs/DEVELOPMENT.md → Releases.
 name: Release
 
@@ -230,7 +228,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  draft:
+  publish:
     needs: [build, sign-macos]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -245,9 +243,9 @@ jobs:
       # The notes: an annotated tag's message (what changed, for players), how to play, then GitHub's list of PRs.
       # What the message has from its first heading on (pictures, say) comes after the how-to-play lines: the lines
       # above that heading are what the game's update screen shows.
-      # A published release's files can't be changed any more (the repository's releases are immutable), so it starts as
-      # a draft.
-      - name: Make a draft of the release
+      # The release goes out at once. Its files can't be changed any more (the repository's releases are immutable), only
+      # its notes, where virustotal.yml puts its table afterwards.
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
@@ -272,12 +270,12 @@ jobs:
           } > notes.md
           prerelease=false
           case "$VERSION" in *-*) prerelease=true ;; esac
-          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Open Fire $VERSION" \
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Open Fire $VERSION" \
             --notes "$(cat notes.md)" --generate-notes --prerelease="$prerelease"
 
-  # VirusTotal reports for the draft's files, added to the end of the release notes.
+  # VirusTotal reports for the published files, added to the end of the release notes.
   virustotal:
-    needs: [build, draft]
+    needs: [build, publish]
     permissions:
       contents: write
     uses: ./.github/workflows/virustotal.yml
